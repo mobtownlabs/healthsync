@@ -203,13 +203,16 @@ def create_app() -> Flask:
             rows = list(reversed(queries.doses(s)))[:40]
         return render(
             """<h1>Doses</h1><form method=post><input type=hidden name=csrf value="{{ csrf }}">
-            <input name=drug value="ExampleMed" required> <input name=dose_mg value="2.5" size=5> mg<br>
+            <input name=drug list=meds value="{{ meds[0] if meds else '' }}" placeholder="Medication" required>
+            <datalist id=meds>{% for m in meds %}<option value="{{ m }}">{% endfor %}</datalist>
+            <input name=dose_mg size=5 placeholder="mg"> mg<br>
             <input type=datetime-local name=when value="{{ now }}" required><br>
             <input name=note placeholder="Note (optional)" size=40><br><button>Log dose</button></form>
             <table><tr><th>When</th><th>Drug</th><th>mg</th><th>Note</th></tr>
             {% for d in rows %}<tr><td>{{ d.ts }}</td><td>{{ d.drug }}</td><td>{{ d.dose_mg or '' }}</td><td>{{ d.note }}</td></tr>{% endfor %}</table>""",
             csrf=_csrf(),
             rows=rows,
+            meds=get_settings().medication_list,
             now=datetime.now().strftime("%Y-%m-%dT%H:%M"),
         )
 

@@ -10,6 +10,7 @@ new HealthsyncStack(app, "Healthsync", {
   },
   githubRepo: app.node.tryGetContext("githubRepo"),
   githubBranch: app.node.tryGetContext("githubBranch"),
+  githubImmutableRepo: app.node.tryGetContext("githubImmutableRepo"),
   createGithubOidcProvider: app.node.tryGetContext("createGithubOidcProvider") !== false,
   domain: app.node.tryGetContext("domain"),
 });

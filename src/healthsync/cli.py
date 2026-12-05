@@ -72,7 +72,7 @@ def dose_add(
     when: str = typer.Option("", help="YYYY-MM-DDTHH:MM, default now"),
     note: str = typer.Option(""),
 ) -> None:
-    """Log a dose, for example `healthsync dose add examplemed --mg 2.5`."""
+    """Log a dose, for example `healthsync dose add metformin --mg 500`."""
     ts = datetime.fromisoformat(when) if when else datetime.now().replace(second=0, microsecond=0)
     with session_scope() as session:
         session.add(MedicationDose(ts=ts, drug=drug.lower(), dose_mg=dose_mg, note=note))

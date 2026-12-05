@@ -2,9 +2,11 @@
 
 A personal health data service. It pulls Oura, Garmin and Dexcom Stelo (CGM) data into
 Postgres on one small AWS instance, and exposes it to Claude through a private MCP connector.
-Single user. The data is personal health information, so treat it that way.
+Single user per deployment. The data is personal health information, so treat it that way.
 
-**Start here:** read `docs/HANDOFF.md` for current status, the remaining setup steps and the backlog. Keep it updated as items close.
+**Start here:** if `private/HANDOFF.md` exists, read it for the owner's current status, setup steps, backlog and preferences. Keep it updated as items close. The `private/` folder is gitignored.
+
+**This repo is public.** Never commit personal details: names, medications, appointments, health values, account IDs, hostnames or anything else that identifies the owner. They belong in `private/`, a local `.env`, or SSM parameters under `/healthsync/config/` (`OWNER_NAME`, `MEDICATIONS`, `TIMEZONE`). Test fixtures use made-up data.
 
 ## Layout
 
@@ -53,7 +55,7 @@ Tests use SQLite through the `db` fixture in `tests/conftest.py`, so they need n
 
 ## Rules for changes
 
-- Never commit health data. `*.csv`, `*.pdf` and `*.sqlite` are gitignored. Keep it that way.
+- Never commit health data or personal details (see the note at the top). `*.csv`, `*.pdf` and `*.sqlite` are gitignored. Keep it that way.
 - Secrets come only from SSM under `/healthsync/config/` and `/healthsync/tokens/`, or from a local `.env`. Never put them in code, tests or logs.
 - Keep both auth paths fail-closed. With an empty `HEALTHSYNC_OWNER_PASSPHRASE_HASH`, no one can sign in.
 - `run_sql` must stay read-only, and it must not be able to read the `oauth_*` tables.

@@ -37,7 +37,7 @@ def test_login_and_log_dose(web):
     r = web.post("/login", data={"passphrase": PASS})
     assert r.status_code == 302
     web.get("/dose")
-    r = web.post("/dose", data={"csrf": _csrf(web), "drug": "ExampleMed", "dose_mg": "2.5", "when": "2026-12-01T08:00"})
+    r = web.post("/dose", data={"csrf": _csrf(web), "drug": "ExampleMed", "dose_mg": "10", "when": "2026-12-01T08:00"})
     assert r.status_code == 302
     assert b"ExampleMed" in web.get("/dose").data
 
@@ -58,3 +58,13 @@ def test_lab_upload(web):
         follow_redirects=True,
     )
     assert b"Read 1 lab results" in r.data
+
+
+def test_personal_details_come_from_settings(monkeypatch):
+    from healthsync.config import Settings
+    from healthsync.mcp_server.app import instructions
+
+    s = Settings(owner_name="Pat Example", medications="ExampleMed, OtherMed", timezone="Europe/Paris")
+    text = instructions(s)
+    assert "Pat Example's" in text and "ExampleMed, OtherMed" in text and "Europe/Paris" in text
+    assert "The owner's" in instructions(Settings(owner_name="", medications=""))

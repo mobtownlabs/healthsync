@@ -9,6 +9,11 @@ export interface HealthsyncStackProps extends cdk.StackProps {
   /** owner/name of the GitHub repo allowed to deploy, e.g. mobtownlabs/healthsync */
   githubRepo: string;
   githubBranch: string;
+  /**
+   * The repo as GitHub's immutable OIDC subject names it, owner@ownerId/name@repoId.
+   * Repos with use_immutable_subject send this form instead of owner/name.
+   */
+  githubImmutableRepo?: string;
   /** Set false if the account already has the token.actions.githubusercontent.com provider. */
   createGithubOidcProvider: boolean;
   /** Optional custom hostname. Without one the service uses <elastic-ip>.sslip.io. */
@@ -123,8 +128,12 @@ export class HealthsyncStack extends cdk.Stack {
       roleName: "healthsync-github-deploy",
       maxSessionDuration: cdk.Duration.hours(1),
       assumedBy: new iam.WebIdentityPrincipal(provider.openIdConnectProviderArn, {
-        StringEquals: { "token.actions.githubusercontent.com:aud": "sts.amazonaws.com" },
-        StringLike: { "token.actions.githubusercontent.com:sub": `repo:${props.githubRepo}:ref:refs/heads/${props.githubBranch}` },
+        StringEquals: {
+          "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+          "token.actions.githubusercontent.com:sub": [props.githubRepo, props.githubImmutableRepo]
+            .filter((r): r is string => !!r)
+            .map((r) => `repo:${r}:ref:refs/heads/${props.githubBranch}`),
+        },
       }),
     });
     bucket.grantPut(deployRole, "deploy/*");

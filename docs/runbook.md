@@ -28,6 +28,16 @@ aws ssm put-parameter --type SecureString --name /healthsync/config/OURA_CLIENT_
 aws ssm put-parameter --type SecureString --name /healthsync/config/OURA_CLIENT_SECRET --value '...'
 ```
 
+Optionally, add your personal details the same way. They shape what Claude sees and the dose form, and they stay out of the repo:
+
+```bash
+aws ssm put-parameter --type SecureString --name /healthsync/config/OWNER_NAME --value 'Your Name'
+aws ssm put-parameter --type SecureString --name /healthsync/config/MEDICATIONS --value 'metformin, atorvastatin'
+aws ssm put-parameter --type SecureString --name /healthsync/config/TIMEZONE --value 'America/Chicago'
+```
+
+For local development, put the same values in `.env` (see `.env.example`).
+
 In the Oura developer app at cloud.ouraring.com/oauth/applications, set the redirect URI to `<PublicUrl>/oauth/oura/callback`.
 
 ### 3. Connect GitHub to AWS

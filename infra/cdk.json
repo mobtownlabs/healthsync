@@ -3,6 +3,7 @@
   "context": {
     "githubRepo": "mobtownlabs/healthsync",
     "githubBranch": "main",
+    "githubImmutableRepo": "mobtownlabs@213970/healthsync@1484999640",
     "createGithubOidcProvider": true
   }
 }

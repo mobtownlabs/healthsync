@@ -27,10 +27,13 @@ from healthsync.security import throttle, verify_passphrase
 
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 
-INSTRUCTIONS = """The owner's personal health data: Stelo CGM glucose (every 5 min), meals
+def instructions(settings) -> str:
+    whose = f"{settings.owner_name}'s" if settings.owner_name else "The owner's"
+    meds = f" ({', '.join(settings.medication_list)})" if settings.medication_list else ""
+    return f"""{whose} personal health data: Stelo CGM glucose (every 5 min), meals
 logged in Stelo with descriptions, Oura sleep/readiness/HRV/activity, Garmin HRV, VO2 max,
-weight and workouts, medication doses (as configured) and lab results.
-Dates are ISO (YYYY-MM-DD) in UTC. Glucose is mg/dL. Prefer the specific tools;
+weight and workouts, medication doses{meds} and lab results.
+Dates are ISO (YYYY-MM-DD) in {settings.timezone}. Glucose is mg/dL. Prefer the specific tools;
 use run_sql only when none fits. This is personal health information, not for sharing."""
 
 
@@ -49,8 +52,8 @@ def build_server() -> MCPServer:
     provider = OwnerOAuthProvider()
     server = MCPServer(
         name="healthsync",
-        title="Health data",
-        instructions=INSTRUCTIONS,
+        title=f"{settings.owner_name}'s health data" if settings.owner_name else "Health data",
+        instructions=instructions(settings),
         auth_server_provider=provider,
         auth=AuthSettings(
             issuer_url=base,

@@ -11,6 +11,12 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://healthsync:healthsync@localhost:5432/healthsync"
     timezone: str = "UTC"
 
+    # Personal details stay out of the repo. Set them in a local .env or, on AWS, as SSM
+    # parameters under /healthsync/config/ (OWNER_NAME, MEDICATIONS, TIMEZONE).
+    owner_name: str = ""
+    # Comma-separated, e.g. "metformin, atorvastatin". Shown to Claude and offered on the dose form.
+    medications: str = ""
+
     # Where OAuth tokens live: "file" for local development, "ssm" on AWS.
     token_store: str = "file"
     token_dir: str = "~/.healthsync/tokens"
@@ -36,6 +42,10 @@ class Settings(BaseSettings):
     )
     # S3 bucket for raw uploads and database backups (set on AWS).
     s3_bucket: str = ""
+
+    @property
+    def medication_list(self) -> list[str]:
+        return [m.strip() for m in self.medications.split(",") if m.strip()]
 
     @property
     def allowed_redirects(self) -> list[str]:
