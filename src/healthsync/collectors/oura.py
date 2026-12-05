@@ -19,8 +19,9 @@ from healthsync.store.tokens import TokenStore
 AUTHORIZE_URL = "https://cloud.ouraring.com/oauth/authorize"
 TOKEN_URL = "https://api.ouraring.com/oauth/token"
 API = "https://api.ouraring.com/v2/usercollection"
-# The nine scopes in Oura's OpenAPI spec (v1.43). heart_health covers VO2 max and cardiovascular age.
-SCOPES = "email personal daily heartrate workout tag session spo2 heart_health"
+# Scopes offered on Oura's developer portal (Dec 2026), less ring_configuration, which is unused.
+# heart_health covers VO2 max and cardiovascular age; stress covers daily stress and resilience.
+SCOPES = "email personal daily heartrate workout tag session spo2 heart_health stress"
 # Oura rejects requests without a User-Agent (HTTP 403), so set one explicitly.
 USER_AGENT = "healthsync/0.1"
 TOKEN_NAME = "oura"

@@ -8,7 +8,7 @@ def test_authorize_url_requests_all_current_scopes():
     q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
     assert url.startswith("https://cloud.ouraring.com/oauth/authorize?")
     assert set(q["scope"][0].split()) == {
-        "email", "personal", "daily", "heartrate", "workout", "tag", "session", "spo2", "heart_health"
+        "email", "personal", "daily", "heartrate", "workout", "tag", "session", "spo2", "heart_health", "stress"
     }
     assert q["state"] == [state]
 
