@@ -195,10 +195,10 @@ def hash_passphrase_cmd() -> None:
     """Make the HEALTHSYNC_OWNER_PASSPHRASE_HASH value for the web UI and MCP login."""
     from healthsync.security import hash_passphrase
 
-    first = typer.prompt("New passphrase", hide_input=True)
+    first = typer.prompt("New passphrase", hide_input=True, err=True)
     if len(first) < 12:
         raise typer.Exit("Use at least 12 characters.")
-    if typer.prompt("Repeat it", hide_input=True) != first:
+    if typer.prompt("Repeat it", hide_input=True, err=True) != first:
         raise typer.Exit("The two entries did not match.")
     typer.echo(hash_passphrase(first))
 
