@@ -19,7 +19,10 @@ from healthsync.store.tokens import TokenStore
 AUTHORIZE_URL = "https://cloud.ouraring.com/oauth/authorize"
 TOKEN_URL = "https://api.ouraring.com/oauth/token"
 API = "https://api.ouraring.com/v2/usercollection"
-SCOPES = "email personal daily heartrate workout tag session spo2"
+# The nine scopes in Oura's OpenAPI spec (v1.43). heart_health covers VO2 max and cardiovascular age.
+SCOPES = "email personal daily heartrate workout tag session spo2 heart_health"
+# Oura rejects requests without a User-Agent (HTTP 403), so set one explicitly.
+USER_AGENT = "healthsync/0.1"
 TOKEN_NAME = "oura"
 
 # Date-ranged document collections pulled on every sync.
@@ -57,7 +60,7 @@ def authorize_url(state: str | None = None) -> tuple[str, str]:
 def _token_request(data: dict) -> dict:
     settings = get_settings()
     data = {**data, "client_id": settings.oura_client_id, "client_secret": settings.oura_client_secret}
-    resp = httpx.post(TOKEN_URL, data=data, timeout=30)
+    resp = httpx.post(TOKEN_URL, data=data, headers={"User-Agent": USER_AGENT}, timeout=30)
     resp.raise_for_status()
     tokens = resp.json()
     tokens["expires_at"] = time.time() + int(tokens.get("expires_in", 0)) - 60
@@ -113,7 +116,7 @@ def sync(session, store: TokenStore, start: date, end: date, kinds: list[str] | 
     from healthsync.db.upsert import upsert_raw
 
     counts: dict[str, int] = {}
-    headers = {"Authorization": f"Bearer {access_token(store)}"}
+    headers = {"Authorization": f"Bearer {access_token(store)}", "User-Agent": USER_AGENT}
     with httpx.Client(headers=headers, timeout=60) as client:
         for kind in kinds or DAILY_KINDS:
             rows = []
