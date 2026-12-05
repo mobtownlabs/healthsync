@@ -4,6 +4,8 @@ A personal health data service. It pulls Oura, Garmin and Dexcom Stelo (CGM) dat
 Postgres on one small AWS instance, and exposes it to Claude through a private MCP connector.
 Single user. The data is personal health information, so treat it that way.
 
+**Start here:** read `docs/HANDOFF.md` for current status, the remaining setup steps and the backlog. Keep it updated as items close.
+
 ## Layout
 
 - `src/healthsync/collectors/`: one module per source.
