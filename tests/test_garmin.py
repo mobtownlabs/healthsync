@@ -97,3 +97,40 @@ def test_upsert_raw_tolerates_duplicate_keys(db):
         assert upsert_raw(s, [row, {**row, "payload": {"v": 2}}]) == 1
     with session_scope() as s:
         assert [r.payload for r in s.query(RawRecord).all()] == [{"v": 2}]
+
+
+def test_vo2max_and_activities_dated_from_nested_fields():
+    vo2 = {"generic": {"calendarDate": "2026-01-05", "vo2MaxPreciseValue": 50.1}, "cycling": None}
+    act = {"activityId": 123, "startTimeLocal": "2026-01-06 07:30:00", "activityType": {"typeKey": "running"}}
+    assert garmin._record("vo2max_daily", vo2, date(2026, 1, 1))["day"] == date(2026, 1, 5)
+    rec = garmin._record("activities", act, date(2026, 1, 1))
+    assert rec["day"] == date(2026, 1, 6) and rec["record_id"] == "activities:123"
+
+
+def test_activity_list_pages_until_short_page(monkeypatch):
+    monkeypatch.setattr(garmin, "REQUEST_GAP_S", 0)
+    monkeypatch.setattr(garmin, "ACTIVITY_PAGE", 2)
+    offsets = []
+
+    def handler(req):
+        offset = int(req.url.params["start"])
+        offsets.append(offset)
+        n = 2 if offset < 4 else 1
+        return httpx.Response(200, json=[{"activityId": offset + i} for i in range(n)])
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    docs = list(garmin._activity_pages(client, date(2026, 1, 1), date(2026, 1, 28)))
+    assert offsets == [0, 2, 4] and len(docs) == 5
+
+
+def test_get_retries_after_429(monkeypatch):
+    monkeypatch.setattr(garmin, "REQUEST_GAP_S", 0)
+    monkeypatch.setattr(garmin, "RETRY_WAITS_S", (0, 0))
+    calls = []
+
+    def handler(req):
+        calls.append(1)
+        return httpx.Response(429) if len(calls) < 3 else httpx.Response(200, json=[{"a": 1}])
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    assert garmin._get(client, "/x") == [{"a": 1}] and len(calls) == 3

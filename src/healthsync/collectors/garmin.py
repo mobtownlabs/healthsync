@@ -32,6 +32,10 @@ TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token"
 KEY_NAME = "garmin_api_key"
 TOKEN_NAME = "garmin_token"
 WINDOW_DAYS = 28
+# Garmin answers bursts with 429. A short gap between calls and patient retries keep backfills going.
+REQUEST_GAP_S = 1.0
+RETRY_WAITS_S = (30, 60, 120, 240)
+ACTIVITY_PAGE = 100
 
 
 @dataclass(frozen=True)
@@ -55,8 +59,11 @@ RANGE_ENDPOINTS = [
     RangeEndpoint("stress_daily", "/usersummary-service/stats/stress/daily/{start}/{end}"),
     RangeEndpoint("hydration_daily", "/usersummary-service/stats/hydration/daily/{start}/{end}"),
     RangeEndpoint("weight_range", "/weight-service/weight/range/{start}/{end}"),
-    RangeEndpoint("activity_summary", "/wellnessactivity-service/activity/summary/range/{start}/{end}"),
 ]
+
+# Workouts. The wellness activity summary endpoint returned nothing on a live account over two
+# years, while this list returned the activities, so it replaces it. Paged with start and limit.
+ACTIVITY_LIST = QueryEndpoint("activities", "/activitylist-service/activities/search/activities", "startDate", "endDate")
 
 QUERY_ENDPOINTS = [
     QueryEndpoint("daily_summary", "/usersummary-service/v2/dailysummaries", "startDate", "endDate"),
@@ -104,10 +111,12 @@ def windows(start: date, end: date, size: int = WINDOW_DAYS) -> Iterator[tuple[d
 
 
 def _get(client: httpx.Client, path: str, params: dict | None = None) -> Any:
-    for _attempt in range(4):
+    for wait in (*RETRY_WAITS_S, None):
+        time.sleep(REQUEST_GAP_S)
         resp = client.get(BASE + path, params=params)
-        if resp.status_code == 429:
-            time.sleep(int(resp.headers.get("Retry-After", "30")))
+        if resp.status_code == 429 and wait is not None:
+            retry_after = resp.headers.get("Retry-After", "")
+            time.sleep(max(wait, int(retry_after)) if retry_after.isdigit() else wait)
             continue
         if resp.status_code == 204:
             return []
@@ -138,6 +147,9 @@ DAY_KEYS = (
     "calendarDateString",
     "sleepNeed.calendarDate",
     "latestWeight.calendarDate",
+    "generic.calendarDate",
+    "cycling.calendarDate",
+    "startTimeLocal",
 )
 
 
@@ -167,6 +179,17 @@ def _record(kind: str, doc: dict, fallback_day: date) -> dict:
     return {"source": "garmin", "kind": kind, "record_id": f"{kind}:{ident}", "day": day, "payload": doc}
 
 
+def _activity_pages(client: httpx.Client, start: date, end: date) -> Iterator[dict]:
+    offset = 0
+    while True:
+        params = {"startDate": start.isoformat(), "endDate": end.isoformat(), "start": offset, "limit": ACTIVITY_PAGE}
+        page = _items(_get(client, ACTIVITY_LIST.path, params))
+        yield from page
+        if len(page) < ACTIVITY_PAGE:
+            return
+        offset += ACTIVITY_PAGE
+
+
 def sync(session, store: TokenStore, start: date, end: date, kinds: list[str] | None = None) -> dict:
     """Pull every endpoint for [start, end] and upsert raw documents. Returns counts or errors."""
     from healthsync.db.upsert import upsert_raw
@@ -174,18 +197,20 @@ def sync(session, store: TokenStore, start: date, end: date, kinds: list[str] | 
     results: dict[str, int | str] = {}
     with httpx.Client(timeout=60) as client:
         client.headers["Authorization"] = f"Bearer {access_token(store, client)}"
-        for ep in RANGE_ENDPOINTS + QUERY_ENDPOINTS:
+        for ep in [*RANGE_ENDPOINTS, *QUERY_ENDPOINTS, ACTIVITY_LIST]:
             if kinds and ep.kind not in kinds:
                 continue
             rows: list[dict] = []
             try:
                 for w_start, w_end in windows(start, end):
                     if isinstance(ep, RangeEndpoint):
-                        body = _get(client, ep.path.format(start=w_start, end=w_end))
+                        docs = _items(_get(client, ep.path.format(start=w_start, end=w_end)))
+                    elif ep is ACTIVITY_LIST:
+                        docs = list(_activity_pages(client, w_start, w_end))
                     else:
                         params = {ep.start_param: w_start.isoformat(), ep.end_param: w_end.isoformat()}
-                        body = _get(client, ep.path, params)
-                    rows.extend(_record(ep.kind, doc, w_start) for doc in _items(body))
+                        docs = _items(_get(client, ep.path, params))
+                    rows.extend(_record(ep.kind, doc, w_start) for doc in docs)
                 results[ep.kind] = upsert_raw(session, rows)
             except httpx.HTTPStatusError as exc:
                 log.warning("garmin %s failed: %s", ep.kind, exc)

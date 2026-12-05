@@ -223,13 +223,15 @@ def workouts(session: Session, start: date, end: date) -> list[dict]:
                 "intensity": p.get("intensity"),
             }
         )
-    for r in _raw(session, "garmin", ["activity_summary"], start, end):
+    for r in _raw(session, "garmin", ["activities", "activity_summary"], start, end):
         p = r.payload
         out.append(
             {
                 "day": r.day.isoformat(),
                 "source": "garmin",
                 "activity": _dig(p, "activityType.typeKey", "activityType", "activityName"),
+                "start": p.get("startTimeLocal"),
+                "kcal": _dig(p, "calories"),
                 "duration_min": round((_dig(p, "duration", "durationInSeconds") or 0) / 60, 1) or None,
                 "distance_m": _dig(p, "distance", "distanceInMeters"),
                 "avg_hr_bpm": _dig(p, "averageHR", "averageHeartRateInBeatsPerMinute"),
