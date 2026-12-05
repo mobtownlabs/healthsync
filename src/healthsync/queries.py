@@ -242,16 +242,16 @@ def weight(session: Session, start: date, end: date) -> list[dict]:
     out = []
     for r in _raw(session, "garmin", ["weight_range"], start, end):
         p = r.payload
-        grams = _dig(p, "weight")
+        grams = _dig(p, "weight", "latestWeight.weight")
         if grams:
             kg = grams / 1000 if grams > 1000 else grams
             out.append(
                 {
                     "day": r.day.isoformat(),
                     "weight_lb": round(kg * 2.20462, 1),
-                    "body_fat_pct": _dig(p, "bodyFat"),
-                    "muscle_mass_lb": round(_dig(p, "muscleMass") / 1000 * 2.20462, 1)
-                    if (_dig(p, "muscleMass") or 0) > 1000
+                    "body_fat_pct": _dig(p, "bodyFat", "latestWeight.bodyFat"),
+                    "muscle_mass_lb": round(_dig(p, "muscleMass", "latestWeight.muscleMass") / 1000 * 2.20462, 1)
+                    if (_dig(p, "muscleMass", "latestWeight.muscleMass") or 0) > 1000
                     else None,
                 }
             )

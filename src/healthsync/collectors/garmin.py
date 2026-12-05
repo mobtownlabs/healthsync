@@ -121,19 +121,38 @@ def _items(body: Any) -> list[dict]:
     if isinstance(body, list):
         return [b for b in body if isinstance(b, dict)]
     if isinstance(body, dict):
-        for key in ("data", "items", "dailySummaries", "entries", "dateWeightList", "hrvSummaries"):
+        for key in ("data", "items", "dailySummaries", "dailyWeightSummaries", "entries", "dateWeightList", "hrvSummaries"):
             if isinstance(body.get(key), list):
                 return body[key]
         return [body]
     return []
 
 
-DAY_KEYS = ("calendarDate", "date", "summaryDate", "startDate", "calendarDateString")
+# Dotted paths reach nested dates. Sleep entries carry a non-string top-level calendarDate and
+# the real date (the morning of waking) under sleepNeed; weight summaries nest it under latestWeight.
+DAY_KEYS = (
+    "calendarDate",
+    "date",
+    "summaryDate",
+    "startDate",
+    "calendarDateString",
+    "sleepNeed.calendarDate",
+    "latestWeight.calendarDate",
+)
+
+
+def _lookup(doc: dict, path: str):
+    value: Any = doc
+    for part in path.split("."):
+        if not isinstance(value, dict):
+            return None
+        value = value.get(part)
+    return value
 
 
 def _day(doc: dict) -> date | None:
     for key in DAY_KEYS:
-        value = doc.get(key)
+        value = _lookup(doc, key)
         if isinstance(value, str) and len(value) >= 10:
             try:
                 return date.fromisoformat(value[:10])
