@@ -1,0 +1,8 @@
+{
+  "app": "npx ts-node --prefer-ts-exts bin/healthsync.ts",
+  "context": {
+    "githubRepo": "mobtownlabs/healthsync",
+    "githubBranch": "main",
+    "createGithubOidcProvider": true
+  }
+}

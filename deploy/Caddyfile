@@ -1,0 +1,22 @@
+{$HEALTHSYNC_DOMAIN} {
+	encode gzip
+
+	# MCP server and its OAuth endpoints
+	@mcp path /mcp /mcp/* /mcp-login /authorize /token /register /revoke /.well-known/*
+	handle @mcp {
+		reverse_proxy mcp:8001
+	}
+
+	handle {
+		reverse_proxy web:8000
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	log {
+		output stdout
+		format console
+	}
+}

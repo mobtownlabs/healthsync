@@ -1,0 +1,9 @@
+[Unit]
+Description=healthsync nightly backup
+
+[Timer]
+OnCalendar=*-*-* 03:41:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

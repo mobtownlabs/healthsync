@@ -1,15 +1,14 @@
-"""Scheduled work: pull every source, record the outcome in sync_state, back up the database.
+"""Scheduled work: pull every source and record the outcome in sync_state.
 
-`healthsync sync-all` is what the systemd timer runs every few hours.
+`healthsync sync-all` is what the systemd timer runs every few hours. Database backups are
+deploy/backup.sh, which runs pg_dump inside the Postgres container.
 """
 
 from __future__ import annotations
 
 import logging
-import subprocess
 from datetime import date, datetime, timedelta, timezone
 
-from healthsync.config import get_settings
 from healthsync.db.models import SyncState, session_scope
 from healthsync.store.tokens import get_token_store
 
@@ -64,19 +63,3 @@ def sync_all(days: int = 3) -> dict:
 
     purge_expired()
     return results
-
-
-def backup_to_s3() -> str:
-    """pg_dump the database, gzip it and upload to s3://<bucket>/backups/."""
-    import boto3
-
-    settings = get_settings()
-    if not settings.s3_bucket:
-        raise RuntimeError("HEALTHSYNC_S3_BUCKET is not set.")
-    url = settings.database_url.replace("postgresql+psycopg://", "postgresql://")
-    key = f"backups/healthsync-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.sql.gz"
-    dump = subprocess.run(f"pg_dump --no-owner '{url}' | gzip", shell=True, check=True, capture_output=True).stdout
-    boto3.client("s3", region_name=settings.aws_region).put_object(
-        Bucket=settings.s3_bucket, Key=key, Body=dump, ServerSideEncryption="aws:kms"
-    )
-    return key

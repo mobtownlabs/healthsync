@@ -1,0 +1,9 @@
+[Unit]
+Description=healthsync: database backup to S3
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/healthsync/current/deploy
+EnvironmentFile=/opt/healthsync/current/.env
+ExecStart=/bin/bash /opt/healthsync/current/deploy/backup.sh

@@ -1,0 +1,86 @@
+# Setup and operations
+
+## One-time setup (about 30 minutes)
+
+### 1. Deploy the AWS stack
+
+Run this from a terminal that has AWS credentials for your account, such as AWS CloudShell or your laptop with `aws sso login`.
+
+```bash
+git clone https://github.com/mobtownlabs/healthsync && cd healthsync/infra
+npm ci
+npx cdk bootstrap        # once per account and region
+npx cdk deploy
+```
+
+If the account already has a GitHub OIDC provider, add `-c createGithubOidcProvider=false`. To use your own hostname instead of `<ip>.sslip.io`, add `-c domain=health.example.com` and point an A record at the Elastic IP.
+
+Note the stack outputs: `InstanceId`, `PublicUrl`, `McpUrl`, `Bucket` and `DeployRoleArn`.
+
+### 2. Set the secrets in SSM
+
+The instance creates `POSTGRES_PASSWORD` and `SECRET_KEY` itself. Add the rest with SecureString parameters:
+
+```bash
+pip install -e . && healthsync hash-passphrase     # prints scrypt$...
+aws ssm put-parameter --type SecureString --name /healthsync/config/OWNER_PASSPHRASE_HASH --value 'scrypt$...'
+aws ssm put-parameter --type SecureString --name /healthsync/config/OURA_CLIENT_ID --value '...'
+aws ssm put-parameter --type SecureString --name /healthsync/config/OURA_CLIENT_SECRET --value '...'
+```
+
+In the Oura developer app at cloud.ouraring.com/oauth/applications, set the redirect URI to `<PublicUrl>/oauth/oura/callback`.
+
+### 3. Connect GitHub to AWS
+
+In the repo, go to Settings, then Secrets and variables, then Actions, then Variables. Add:
+
+- `AWS_REGION`, for example `us-east-1`
+- `DEPLOY_ROLE_ARN`, `INSTANCE_ID` and `DATA_BUCKET`, from the stack outputs
+
+Then go to Actions, open Deploy and choose Run workflow. After that, every green push to main deploys on its own.
+
+### 4. Connect the data sources
+
+1. Open `PublicUrl` and sign in with your passphrase.
+2. On the Connections page, choose Connect Oura.
+3. Paste your Garmin key. Create it in Garmin Connect on the web under Settings, Personal API Key.
+4. On the Upload page, add the Clarity CSV, then the Clarity PDF, then the lab CSV.
+5. Backfill history once from a shell on the instance. In the AWS console, go to Systems Manager, Session Manager, and start a session.
+
+   ```bash
+   cd /opt/healthsync/current/deploy
+   sudo -E docker compose --profile prod run --rm web healthsync oura-sync --start 2024-01-01
+   sudo -E docker compose --profile prod run --rm web healthsync garmin-sync --start 2024-01-01
+   ```
+
+### 5. Add the connector to Claude
+
+In Claude, go to Settings, then Connectors, then Add custom connector. Use `McpUrl` as the URL. Claude opens the passphrase page, and once you sign in the connector is live in claude.ai, the apps and Duet.
+
+For Claude Code, run:
+
+```bash
+claude mcp add --transport http healthsync <McpUrl>
+```
+
+## Day to day
+
+- **Sync.** A timer runs `sync-all` every 3 hours. Status shows on the home page and through the `sync_status` tool.
+- **Backups.** `deploy/backup.sh` runs nightly to `s3://<bucket>/backups/`. Backups are kept for 120 days.
+- **Restore.**
+
+  ```bash
+  aws s3 cp s3://<bucket>/backups/<file>.sql.gz - | gunzip | docker compose exec -T db psql -U healthsync healthsync
+  ```
+- **Logs.**
+  - Containers: `docker compose --profile prod logs -f web mcp caddy`
+  - Timers: `journalctl -u healthsync-sync`
+- **Rotate the passphrase.**
+  1. Put a new hash in SSM.
+  2. Re-run the Deploy workflow.
+  3. Reconnect Claude.
+- **Garmin key expiry.** Keys last at most a year. Paste a new one on the Connections page.
+
+## Costs
+
+Roughly $15 to $20 a month: t4g.small, a 30 GB gp3 volume, an Elastic IP and a little S3.

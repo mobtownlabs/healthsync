@@ -1,0 +1,59 @@
+name: Deploy
+
+# Runs after CI passes on main, or by hand. Needs repository variables (Settings >
+# Secrets and variables > Actions > Variables): AWS_REGION, DEPLOY_ROLE_ARN,
+# INSTANCE_ID and DATA_BUCKET, all printed by `cdk deploy` as stack outputs.
+on:
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Upload release
+        run: |
+          git archive --format=tar.gz -o healthsync.tgz HEAD
+          aws s3 cp healthsync.tgz "s3://${{ vars.DATA_BUCKET }}/deploy/healthsync-${SHA}.tgz"
+      - name: Run deploy on the instance
+        run: |
+          CMD_ID=$(aws ssm send-command \
+            --instance-ids "${{ vars.INSTANCE_ID }}" \
+            --document-name AWS-RunShellScript \
+            --comment "healthsync ${SHA}" \
+            --parameters "commands=[\"aws s3 cp s3://${{ vars.DATA_BUCKET }}/deploy/healthsync-${SHA}.tgz /tmp/hs.tgz && mkdir -p /tmp/hs && tar -xzf /tmp/hs.tgz -C /tmp/hs deploy/remote-deploy.sh && AWS_REGION=${AWS_REGION} bash /tmp/hs/deploy/remote-deploy.sh ${{ vars.DATA_BUCKET }} ${SHA}\"]" \
+            --query Command.CommandId --output text)
+          echo "SSM command $CMD_ID"
+          for i in $(seq 1 60); do
+            STATUS=$(aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "${{ vars.INSTANCE_ID }}" --query Status --output text 2>/dev/null || echo Pending)
+            case "$STATUS" in
+              Success) break ;;
+              Failed|Cancelled|TimedOut) break ;;
+            esac
+            sleep 10
+          done
+          aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "${{ vars.INSTANCE_ID }}" \
+            --query '[Status,StandardOutputContent,StandardErrorContent]' --output text | tail -60
+          test "$STATUS" = "Success"

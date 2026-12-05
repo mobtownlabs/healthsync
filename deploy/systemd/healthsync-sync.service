@@ -1,0 +1,9 @@
+[Unit]
+Description=healthsync: pull Oura and Garmin
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/healthsync/current/deploy
+EnvironmentFile=/opt/healthsync/current/.env
+ExecStart=/usr/bin/docker compose --profile prod run --rm web healthsync sync-all --days 3

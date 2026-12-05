@@ -7,3 +7,7 @@ __pycache__/
 !tests/fixtures/*.csv
 .pytest_cache/
 dist/
+infra/node_modules/
+infra/cdk.out/
+infra/build/
+*.pdf

@@ -180,14 +180,6 @@ def sync_all(days: int = typer.Option(3, help="Days back from today")) -> None:
     typer.echo(json.dumps(jobs.sync_all(days), default=str, indent=2))
 
 
-@app.command("backup")
-def backup() -> None:
-    """Dump the database to S3 (needs HEALTHSYNC_S3_BUCKET)."""
-    from healthsync import jobs
-
-    typer.echo(f"Uploaded {jobs.backup_to_s3()}")
-
-
 @app.command("import-labs")
 def import_labs(path: Path) -> None:
     """Load lab results from a CSV (collected, test, analyte, value, units, ref_range, flag, ordering_doctor)."""

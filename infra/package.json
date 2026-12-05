@@ -1,0 +1,22 @@
+{
+  "name": "healthsync-infra",
+  "private": true,
+  "version": "0.1.0",
+  "bin": { "healthsync": "bin/healthsync.ts" },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "synth": "cdk synth",
+    "deploy": "cdk deploy",
+    "test": "tsc --noEmit && cdk synth -q"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "aws-cdk": "^2.1000.0",
+    "ts-node": "^10.9.2",
+    "typescript": "~5.6"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "^2.170.0",
+    "constructs": "^10.4.0"
+  }
+}

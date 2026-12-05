@@ -1,0 +1,65 @@
+# healthsync
+
+A personal health data service. It pulls Oura, Garmin and Dexcom Stelo (CGM) data into
+Postgres on one small AWS instance, and exposes it to Claude through a private MCP connector.
+Single user. The data is personal health information, so treat it that way.
+
+## Layout
+
+- `src/healthsync/collectors/`: one module per source.
+  - `oura.py`: OAuth2. Refresh tokens rotate, so save before use.
+  - `garmin.py`: Personal API key, exchanged for a 24 h bearer token.
+  - `clarity_csv.py`: CGM readings and events.
+  - `clarity_pdf.py`: meal descriptions, which the CSV lacks.
+  - `labs_csv.py`: lab results from a CSV.
+- `src/healthsync/db/models.py`: SQLAlchemy models.
+  - Raw provider JSON lives in `raw_records`.
+  - Typed tables: `glucose_readings`, `health_events`, `medication_doses`, `lab_results`, `sync_state`, and the OAuth tables.
+- `src/healthsync/queries.py`: every read query. The MCP tools and the web UI both call it, so add new metrics here first.
+- `src/healthsync/mcp_server/`:
+  - `app.py` holds the tools and the `/mcp-login` passphrase page.
+  - `oauth.py` is the single-owner OAuth 2.1 server. It allows dynamic registration only for allowlisted redirect URIs and stores hashed codes and tokens.
+- `src/healthsync/web/app.py`: Flask UI for uploads, the dose log, connections and status. It uses the same passphrase, plus CSRF on every POST.
+- `src/healthsync/jobs.py`: `sync-all`, run by the systemd timer.
+- `deploy/`: Dockerfile stack and the scripts that run on the instance.
+  - Containers: `docker-compose.yml` with the `prod` profile.
+  - Caddy: `Caddyfile`.
+  - `fetch-env.sh` builds `.env` from SSM.
+  - `remote-deploy.sh` runs on the instance during each deploy.
+  - `backup.sh` dumps the database nightly to S3.
+  - Timers live in `systemd/`.
+- `infra/`: AWS CDK (TypeScript). It creates the VPC, instance, Elastic IP, S3 bucket, SSM parameters and the GitHub OIDC deploy role.
+- `.github/workflows/`:
+  - `ci.yml` runs ruff, pytest, tsc and cdk synth.
+  - `deploy.yml` runs on green CI on main: it uploads a tarball to S3, then SSM Run Command runs `remote-deploy.sh`.
+
+## Commands
+
+```bash
+pip install -e ".[dev]"
+pytest -q
+ruff check src tests
+docker compose -f deploy/docker-compose.yml up -d db   # local Postgres
+healthsync init-db
+healthsync import-clarity export.csv && healthsync import-clarity-pdf report.pdf
+healthsync web        # http://127.0.0.1:8080
+healthsync mcp        # http://127.0.0.1:8081/mcp
+cd infra && npm ci && npx cdk synth
+```
+
+Tests use SQLite through the `db` fixture in `tests/conftest.py`, so they need no Postgres.
+
+## Rules for changes
+
+- Never commit health data. `*.csv`, `*.pdf` and `*.sqlite` are gitignored. Keep it that way.
+- Secrets come only from SSM under `/healthsync/config/` and `/healthsync/tokens/`, or from a local `.env`. Never put them in code, tests or logs.
+- Keep both auth paths fail-closed. With an empty `HEALTHSYNC_OWNER_PASSPHRASE_HASH`, no one can sign in.
+- `run_sql` must stay read-only, and it must not be able to read the `oauth_*` tables.
+- New MCP tools:
+  - Read-only tools get `READ` annotations.
+  - Tools return plain dicts and lists, built by `queries.py`.
+- Schema changes:
+  - Tables are created with `create_all`, so adding a table or a nullable column is safe.
+  - Renames and type changes need a migration. Adopt Alembic before the first one.
+- Garmin endpoints that take query parameters are listed in `garmin.QUERY_ENDPOINTS`. Their parameter names are unverified, so check them against the first live sync.
+- Writing style for docs and UI text: no colons or double hyphens used as dashes. Use a comma or a new sentence.
