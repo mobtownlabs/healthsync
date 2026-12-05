@@ -104,6 +104,28 @@ class LabResult(Base):
     source: Mapped[str] = mapped_column(String(32), default="portal")
 
 
+class OAuthClient(Base):
+    """A client registered with the MCP server's OAuth endpoints (claude.ai, Claude Code)."""
+
+    __tablename__ = "oauth_clients"
+
+    client_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    info: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class OAuthGrant(Base):
+    """Pending authorizations, codes, access and refresh tokens. Secrets are stored hashed."""
+
+    __tablename__ = "oauth_grants"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16), index=True)  # pending, code, access, refresh
+    client_id: Mapped[str] = mapped_column(String(128), index=True)
+    data: Mapped[dict] = mapped_column(JSON)
+    expires_at: Mapped[float] = mapped_column(Float)
+
+
 class SyncState(Base):
     __tablename__ = "sync_state"
 

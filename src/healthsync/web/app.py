@@ -1,0 +1,263 @@
+"""Small Flask web UI: sign in, upload Clarity exports and lab CSVs, log doses, connect Oura,
+store the Garmin key, and see sync status. Everything except /healthz needs the passphrase.
+
+Run locally with `healthsync web`. On AWS, gunicorn serves it behind Caddy.
+"""
+
+from __future__ import annotations
+
+import functools
+import secrets
+import tempfile
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+from flask import Flask, abort, flash, redirect, render_template_string, request, session, url_for
+
+from healthsync import queries
+from healthsync.config import get_settings
+from healthsync.db.models import session_scope
+from healthsync.security import throttle, verify_passphrase
+from healthsync.store.tokens import get_token_store
+
+PAGE = """<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1">
+<title>healthsync</title><style>
+body{font:16px system-ui;max-width:720px;margin:24px auto;padding:0 16px;color:#222}
+h1{font-size:22px}h2{font-size:18px;margin-top:28px}nav a{margin-right:14px}
+input,select,button{font:inherit;padding:8px;margin:4px 0}table{border-collapse:collapse;width:100%}
+td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left;font-size:14px}.flash{background:#eef6ee;padding:8px}
+.err{background:#fbeaea}</style></head><body>
+{% if signed_in %}<nav><a href="{{ url_for('home') }}">Home</a><a href="{{ url_for('upload') }}">Upload</a>
+<a href="{{ url_for('dose') }}">Doses</a><a href="{{ url_for('connections') }}">Connections</a>
+<form method=post action="{{ url_for('logout') }}" style="display:inline"><input type=hidden name=csrf value="{{ csrf }}"><button>Sign out</button></form></nav>{% endif %}
+{% for cat, msg in get_flashed_messages(with_categories=true) %}<p class="flash {{ cat }}">{{ msg }}</p>{% endfor %}
+{{ body|safe }}</body></html>"""
+
+
+def create_app() -> Flask:
+    settings = get_settings()
+    app = Flask(__name__)
+    app.config.update(
+        SECRET_KEY=settings.secret_key,
+        SESSION_COOKIE_SECURE=settings.public_url.startswith("https://"),
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        PERMANENT_SESSION_LIFETIME=timedelta(days=14),
+        MAX_CONTENT_LENGTH=50 * 1024 * 1024,
+    )
+
+    def render(body: str, **ctx) -> str:
+        return render_template_string(
+            PAGE, body=render_template_string(body, **ctx), signed_in=session.get("owner"), csrf=_csrf()
+        )
+
+    def _csrf() -> str:
+        if "csrf" not in session:
+            session["csrf"] = secrets.token_urlsafe(24)
+        return session["csrf"]
+
+    def login_required(view):
+        @functools.wraps(view)
+        def wrapped(*args, **kwargs):
+            if not session.get("owner"):
+                return redirect(url_for("login", next=request.path))
+            expected = session.get("csrf")
+            if request.method == "POST" and (not expected or not secrets.compare_digest(request.form.get("csrf", ""), expected)):
+                abort(400, "Form expired. Reload the page and try again.")
+            return view(*args, **kwargs)
+
+        return wrapped
+
+    @app.after_request
+    def headers(resp):
+        resp.headers.setdefault("X-Frame-Options", "DENY")
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("Referrer-Policy", "no-referrer")
+        resp.headers.setdefault("Cache-Control", "no-store")
+        return resp
+
+    @app.get("/healthz")
+    def healthz():
+        return "ok"
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        if request.method == "POST":
+            if throttle.blocked():
+                flash("Too many attempts. Try again in 15 minutes.", "err")
+            elif settings.owner_passphrase_hash and verify_passphrase(
+                request.form.get("passphrase", ""), settings.owner_passphrase_hash
+            ):
+                session.clear()
+                session.permanent = True
+                session["owner"] = True
+                nxt = request.args.get("next", "/")
+                return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else "/")
+            else:
+                throttle.fail()
+                flash("That passphrase is not right.", "err")
+        return render(
+            """<h1>healthsync</h1><form method=post><input type=password name=passphrase autofocus
+            placeholder=Passphrase autocomplete=current-password><button>Sign in</button></form>"""
+        )
+
+    @app.post("/logout")
+    @login_required
+    def logout():
+        session.clear()
+        return redirect(url_for("login"))
+
+    @app.get("/")
+    @login_required
+    def home():
+        end = date.today()
+        with session_scope() as s:
+            status = queries.sync_status(s)
+            week = queries.glucose_stats(s, end - timedelta(days=6), end)
+            recent = queries.doses(s, end - timedelta(days=60), end)[-5:]
+        return render(
+            """<h1>healthsync</h1><h2>Last 7 days of glucose</h2>
+            {% if week.readings %}<p>Mean {{ week.mean_mg_dl }} mg/dL, GMI {{ week.gmi_pct }}%,
+            {{ week.time_70_140_pct }}% in 70 to 140, {{ week.readings }} readings.</p>
+            {% else %}<p>No glucose readings this week. Upload a Clarity export.</p>{% endif %}
+            <h2>Sync status</h2><table><tr><th>Source</th><th>Last success</th><th>Last error</th></tr>
+            {% for r in status %}<tr><td>{{ r.source }}</td><td>{{ r.last_success or '' }}</td><td>{{ r.last_error or '' }}</td></tr>{% endfor %}</table>
+            <h2>Recent doses</h2><table>{% for d in recent %}<tr><td>{{ d.ts }}</td><td>{{ d.drug }}</td><td>{{ d.dose_mg or '' }} mg</td></tr>{% endfor %}</table>""",
+            week=week,
+            status=status,
+            recent=recent,
+        )
+
+    @app.route("/upload", methods=["GET", "POST"])
+    @login_required
+    def upload():
+        if request.method == "POST":
+            f = request.files.get("file")
+            kind = request.form.get("kind")
+            if not f or not f.filename:
+                flash("Choose a file first.", "err")
+                return redirect(url_for("upload"))
+            suffix = Path(f.filename).suffix.lower()
+            with tempfile.NamedTemporaryFile(suffix=suffix, delete=True) as tmp:
+                f.save(tmp.name)
+                _archive(tmp.name, kind or "upload", f.filename)
+                try:
+                    msg = _import(kind, tmp.name)
+                    flash(msg)
+                except Exception as exc:
+                    flash(f"Import failed: {exc}", "err")
+            return redirect(url_for("upload"))
+        return render(
+            """<h1>Upload</h1><form method=post enctype=multipart/form-data>
+            <input type=hidden name=csrf value="{{ csrf }}">
+            <select name=kind><option value=clarity_csv>Clarity CSV export</option>
+            <option value=clarity_pdf>Clarity PDF report (meal descriptions)</option>
+            <option value=labs_csv>Lab results CSV</option></select><br>
+            <input type=file name=file accept=".csv,.pdf"><br><button>Import</button></form>
+            <p>Upload the Clarity CSV first, then the PDF, so meal notes attach to the right meals.</p>""",
+            csrf=_csrf(),
+        )
+
+    def _import(kind: str | None, path: str) -> str:
+        with session_scope() as s:
+            if kind == "clarity_csv":
+                from healthsync.collectors import clarity_csv
+
+                parsed = clarity_csv.load(path, s)
+                return f"Read {len(parsed.readings)} readings and {len(parsed.events)} events. Duplicates skipped."
+            if kind == "clarity_pdf":
+                from healthsync.collectors import clarity_pdf
+
+                r = clarity_pdf.load(path, s)
+                return f"{r['meals']} meals in the report: {r['matched']} matched, {r['added']} added, {r['unchanged']} already had notes."
+            if kind == "labs_csv":
+                from healthsync.collectors import labs_csv
+
+                return f"Read {labs_csv.load(path, s)} lab results. Duplicates skipped."
+        raise ValueError("Unknown upload type.")
+
+    def _archive(path: str, kind: str, name: str) -> None:
+        if not settings.s3_bucket:
+            return
+        import boto3
+
+        key = f"uploads/{kind}/{datetime.now():%Y%m%dT%H%M%S}-{Path(name).name}"
+        boto3.client("s3", region_name=settings.aws_region).upload_file(
+            path, settings.s3_bucket, key, ExtraArgs={"ServerSideEncryption": "aws:kms"}
+        )
+
+    @app.route("/dose", methods=["GET", "POST"])
+    @login_required
+    def dose():
+        if request.method == "POST":
+            try:
+                ts = datetime.fromisoformat(request.form["when"])
+                mg = float(request.form["dose_mg"]) if request.form.get("dose_mg") else None
+                with session_scope() as s:
+                    queries.log_dose(s, request.form["drug"].strip(), ts, mg, request.form.get("note", ""), "web")
+                flash(f"Logged {request.form['drug']} at {ts:%b %d %H:%M}.")
+            except (KeyError, ValueError) as exc:
+                flash(f"Could not log that dose: {exc}", "err")
+            return redirect(url_for("dose"))
+        with session_scope() as s:
+            rows = list(reversed(queries.doses(s)))[:40]
+        return render(
+            """<h1>Doses</h1><form method=post><input type=hidden name=csrf value="{{ csrf }}">
+            <input name=drug value="ExampleMed" required> <input name=dose_mg value="2.5" size=5> mg<br>
+            <input type=datetime-local name=when value="{{ now }}" required><br>
+            <input name=note placeholder="Note (optional)" size=40><br><button>Log dose</button></form>
+            <table><tr><th>When</th><th>Drug</th><th>mg</th><th>Note</th></tr>
+            {% for d in rows %}<tr><td>{{ d.ts }}</td><td>{{ d.drug }}</td><td>{{ d.dose_mg or '' }}</td><td>{{ d.note }}</td></tr>{% endfor %}</table>""",
+            csrf=_csrf(),
+            rows=rows,
+            now=datetime.now().strftime("%Y-%m-%dT%H:%M"),
+        )
+
+    @app.route("/connections", methods=["GET", "POST"])
+    @login_required
+    def connections():
+        store = get_token_store()
+        if request.method == "POST":
+            key = request.form.get("garmin_key", "").strip()
+            if key:
+                store.save("garmin_api_key", {"key": key, "saved_at": datetime.now().isoformat()})
+                store.save("garmin_token", {})
+                flash("Garmin key saved. It is stored encrypted and never shown again.")
+            return redirect(url_for("connections"))
+        return render(
+            """<h1>Connections</h1>
+            <h2>Oura</h2><p>{{ 'Connected.' if oura else 'Not connected.' }}</p>
+            <form method=get action="{{ url_for('oura_start') }}"><button>{{ 'Reconnect' if oura else 'Connect' }} Oura</button></form>
+            <h2>Garmin</h2><p>{{ 'Key stored.' if garmin else 'No key yet.' }} Create one in Garmin Connect on the web,
+            Settings, Personal API Key.</p>
+            <form method=post><input type=hidden name=csrf value="{{ csrf }}">
+            <input type=password name=garmin_key placeholder="Paste Garmin personal API key" size=40 autocomplete=off>
+            <button>Save key</button></form>""",
+            oura=bool(store.load("oura")),
+            garmin=bool(store.load("garmin_api_key")),
+            csrf=_csrf(),
+        )
+
+    @app.get("/oauth/oura/start")
+    @login_required
+    def oura_start():
+        from healthsync.collectors import oura
+
+        url, state = oura.authorize_url()
+        session["oura_state"] = state
+        return redirect(url)
+
+    @app.get("/oauth/oura/callback")
+    @login_required
+    def oura_callback():
+        from healthsync.collectors import oura
+
+        if not request.args.get("state") or request.args.get("state") != session.pop("oura_state", None):
+            abort(400, "State mismatch. Start the Oura connection again.")
+        if "code" not in request.args:
+            abort(400, request.args.get("error", "No code returned."))
+        oura.exchange_code(request.args["code"], get_token_store())
+        flash("Oura connected. The first sync runs on the next timer, or run a backfill.")
+        return redirect(url_for("connections"))
+
+    return app

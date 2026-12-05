@@ -1,0 +1,174 @@
+"""Garmin Connect Personal API collector.
+
+Auth: a personal API key (Garmin Connect web > Settings > Personal API Key) is exchanged
+for a short-lived bearer token. The token response is JWT text, valid for up to 24 hours,
+and there is no refresh token, so a new one is requested with the key when it expires.
+
+Endpoints come from the Personal API Swagger page
+(developer.garmin.com/gc-developer-program/personal/swagger-docs/). Range endpoints take the
+dates in the path and are pulled in windows of at most 28 days. Endpoints that take query
+parameters are listed in QUERY_ENDPOINTS; their parameter names were not visible in the
+docs, so the first live run logs any 4xx and the names can be fixed in one place.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import time
+from dataclasses import dataclass
+from datetime import date, timedelta
+from typing import Any, Iterator
+
+import httpx
+
+from healthsync.store.tokens import TokenStore
+
+log = logging.getLogger(__name__)
+
+BASE = "https://personal.connectapi.garmin.com"
+TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token"
+KEY_NAME = "garmin_api_key"
+TOKEN_NAME = "garmin_token"
+WINDOW_DAYS = 28
+
+
+@dataclass(frozen=True)
+class RangeEndpoint:
+    kind: str
+    path: str  # with {start} and {end} placeholders
+
+
+@dataclass(frozen=True)
+class QueryEndpoint:
+    kind: str
+    path: str
+    start_param: str
+    end_param: str
+
+
+RANGE_ENDPOINTS = [
+    RangeEndpoint("hrv_daily", "/hrv-service/hrv/daily/{start}/{end}"),
+    RangeEndpoint("vo2max_daily", "/metrics-service/metrics/maxmet/daily/{start}/{end}"),
+    RangeEndpoint("steps_daily", "/usersummary-service/stats/steps/daily/{start}/{end}"),
+    RangeEndpoint("stress_daily", "/usersummary-service/stats/stress/daily/{start}/{end}"),
+    RangeEndpoint("hydration_daily", "/usersummary-service/stats/hydration/daily/{start}/{end}"),
+    RangeEndpoint("weight_range", "/weight-service/weight/range/{start}/{end}"),
+    RangeEndpoint("activity_summary", "/wellnessactivity-service/activity/summary/range/{start}/{end}"),
+]
+
+QUERY_ENDPOINTS = [
+    QueryEndpoint("daily_summary", "/usersummary-service/v2/dailysummaries", "startDate", "endDate"),
+    QueryEndpoint("sleep_daily", "/sleep-service/sleep/dailySleepSummariesByDate", "startDate", "endDate"),
+    QueryEndpoint("body_battery", "/wellness-service/wellness/bodyBattery/reports/daily", "startDate", "endDate"),
+]
+
+
+def _jwtExpiry(token: str) -> float:
+    """Read `exp` from a JWT without verifying it; fall back to 23 hours."""
+    try:
+        payload = token.split(".")[1]
+        payload += "=" * (-len(payload) % 4)
+        return float(json.loads(base64.urlsafe_b64decode(payload))["exp"]) - 300
+    except Exception:
+        return time.time() + 23 * 3600
+
+
+def access_token(store: TokenStore, client: httpx.Client | None = None) -> str:
+    cached = store.load(TOKEN_NAME)
+    if cached and time.time() < cached.get("expires_at", 0):
+        return cached["token"]
+    key = (store.load(KEY_NAME) or {}).get("key")
+    if not key:
+        raise RuntimeError("No Garmin API key stored. Run `healthsync garmin-key` first.")
+    http = client or httpx.Client(timeout=30)
+    resp = http.post(BASE + TOKEN_PATH, headers={"Authorization": f"ApiKey {key}"})
+    resp.raise_for_status()
+    text = resp.text.strip().strip('"')
+    if text.startswith("{"):
+        body = resp.json()
+        text = body.get("access_token") or body.get("token") or ""
+    if not text:
+        raise RuntimeError("Garmin token response was empty.")
+    store.save(TOKEN_NAME, {"token": text, "expires_at": _jwtExpiry(text)})
+    return text
+
+
+def windows(start: date, end: date, size: int = WINDOW_DAYS) -> Iterator[tuple[date, date]]:
+    cur = start
+    while cur <= end:
+        stop = min(cur + timedelta(days=size - 1), end)
+        yield cur, stop
+        cur = stop + timedelta(days=1)
+
+
+def _get(client: httpx.Client, path: str, params: dict | None = None) -> Any:
+    for _attempt in range(4):
+        resp = client.get(BASE + path, params=params)
+        if resp.status_code == 429:
+            time.sleep(int(resp.headers.get("Retry-After", "30")))
+            continue
+        if resp.status_code == 204:
+            return []
+        resp.raise_for_status()
+        return resp.json() if resp.content else []
+    resp.raise_for_status()
+    return []
+
+
+def _items(body: Any) -> list[dict]:
+    if isinstance(body, list):
+        return [b for b in body if isinstance(b, dict)]
+    if isinstance(body, dict):
+        for key in ("data", "items", "dailySummaries", "entries", "dateWeightList", "hrvSummaries"):
+            if isinstance(body.get(key), list):
+                return body[key]
+        return [body]
+    return []
+
+
+DAY_KEYS = ("calendarDate", "date", "summaryDate", "startDate", "calendarDateString")
+
+
+def _day(doc: dict) -> date | None:
+    for key in DAY_KEYS:
+        value = doc.get(key)
+        if isinstance(value, str) and len(value) >= 10:
+            try:
+                return date.fromisoformat(value[:10])
+            except ValueError:
+                continue
+    return None
+
+
+def _record(kind: str, doc: dict, fallback_day: date) -> dict:
+    day = _day(doc) or fallback_day
+    ident = doc.get("activityId") or doc.get("samplePk") or doc.get("id") or day.isoformat()
+    return {"source": "garmin", "kind": kind, "record_id": f"{kind}:{ident}", "day": day, "payload": doc}
+
+
+def sync(session, store: TokenStore, start: date, end: date, kinds: list[str] | None = None) -> dict:
+    """Pull every endpoint for [start, end] and upsert raw documents. Returns counts or errors."""
+    from healthsync.db.upsert import upsert_raw
+
+    results: dict[str, int | str] = {}
+    with httpx.Client(timeout=60) as client:
+        client.headers["Authorization"] = f"Bearer {access_token(store, client)}"
+        for ep in RANGE_ENDPOINTS + QUERY_ENDPOINTS:
+            if kinds and ep.kind not in kinds:
+                continue
+            rows: list[dict] = []
+            try:
+                for w_start, w_end in windows(start, end):
+                    if isinstance(ep, RangeEndpoint):
+                        body = _get(client, ep.path.format(start=w_start, end=w_end))
+                    else:
+                        params = {ep.start_param: w_start.isoformat(), ep.end_param: w_end.isoformat()}
+                        body = _get(client, ep.path, params)
+                    rows.extend(_record(ep.kind, doc, w_start) for doc in _items(body))
+                results[ep.kind] = upsert_raw(session, rows)
+            except httpx.HTTPStatusError as exc:
+                log.warning("garmin %s failed: %s", ep.kind, exc)
+                results[ep.kind] = f"error {exc.response.status_code}"
+    return results

@@ -141,6 +141,92 @@ def oura_sync(
         typer.echo(f"{kind:28s} {n}")
 
 
+@app.command("garmin-key")
+def garmin_key() -> None:
+    """Store your Garmin personal API key (prompted, not echoed)."""
+    from healthsync.store.tokens import get_token_store
+
+    key = typer.prompt("Garmin personal API key", hide_input=True).strip()
+    store = get_token_store()
+    store.save("garmin_api_key", {"key": key, "saved_at": datetime.now().isoformat()})
+    store.save("garmin_token", {})
+    typer.echo("Garmin key saved.")
+
+
+@app.command("garmin-sync")
+def garmin_sync(
+    days: int = typer.Option(3, help="Days back from today"),
+    start: str = typer.Option("", help="YYYY-MM-DD; overrides --days for backfills"),
+) -> None:
+    """Pull Garmin Personal API documents into raw_records."""
+    from healthsync.collectors import garmin
+    from healthsync.store.tokens import get_token_store
+
+    end = date.today()
+    first = date.fromisoformat(start) if start else end - timedelta(days=days)
+    with session_scope() as session:
+        result = garmin.sync(session, get_token_store(), first, end)
+    for kind, n in result.items():
+        typer.echo(f"{kind:20s} {n}")
+
+
+@app.command("sync-all")
+def sync_all(days: int = typer.Option(3, help="Days back from today")) -> None:
+    """Pull every connected source and record the outcome. Run by the systemd timer."""
+    import json
+
+    from healthsync import jobs
+
+    typer.echo(json.dumps(jobs.sync_all(days), default=str, indent=2))
+
+
+@app.command("backup")
+def backup() -> None:
+    """Dump the database to S3 (needs HEALTHSYNC_S3_BUCKET)."""
+    from healthsync import jobs
+
+    typer.echo(f"Uploaded {jobs.backup_to_s3()}")
+
+
+@app.command("import-labs")
+def import_labs(path: Path) -> None:
+    """Load lab results from a CSV (collected, test, analyte, value, units, ref_range, flag, ordering_doctor)."""
+    from healthsync.collectors import labs_csv
+
+    with session_scope() as session:
+        n = labs_csv.load(path, session)
+    typer.echo(f"Read {n} lab results. Duplicates skipped.")
+
+
+@app.command("hash-passphrase")
+def hash_passphrase_cmd() -> None:
+    """Make the HEALTHSYNC_OWNER_PASSPHRASE_HASH value for the web UI and MCP login."""
+    from healthsync.security import hash_passphrase
+
+    first = typer.prompt("New passphrase", hide_input=True)
+    if len(first) < 12:
+        raise typer.Exit("Use at least 12 characters.")
+    if typer.prompt("Repeat it", hide_input=True) != first:
+        raise typer.Exit("The two entries did not match.")
+    typer.echo(hash_passphrase(first))
+
+
+@app.command("web")
+def web(port: int = 8080) -> None:
+    """Run the web UI locally (development server)."""
+    from healthsync.web.app import create_app
+
+    create_app().run(host="127.0.0.1", port=port, debug=False)
+
+
+@app.command("mcp")
+def mcp(port: int = 8081) -> None:
+    """Run the MCP server locally."""
+    import uvicorn
+
+    uvicorn.run("healthsync.mcp_server.app:asgi_app", factory=True, host="127.0.0.1", port=port)
+
+
 @app.command("status")
 def status() -> None:
     """Row counts per table."""

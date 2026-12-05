@@ -1,0 +1,137 @@
+import base64
+import hashlib
+import json
+import secrets
+import urllib.parse
+from datetime import datetime, timedelta
+
+import pytest
+from starlette.testclient import TestClient
+
+from healthsync import config
+from healthsync.security import hash_passphrase
+
+PASS = "correct horse battery staple"
+REDIRECT = "https://claude.ai/api/mcp/auth_callback"
+
+
+@pytest.fixture
+def client(db, monkeypatch):
+    monkeypatch.setenv("HEALTHSYNC_OWNER_PASSPHRASE_HASH", hash_passphrase(PASS))
+    config.get_settings.cache_clear()
+    from healthsync.db.models import GlucoseReading, session_scope
+
+    now = datetime.now().replace(second=0, microsecond=0)
+    with session_scope() as s:
+        for i in range(48):
+            s.add(GlucoseReading(ts=now - timedelta(minutes=5 * i), mg_dl=100 + i % 10, device="test", source="test"))
+    from healthsync.mcp_server.app import build_server
+    from healthsync.security import throttle
+
+    throttle.failures.clear()
+    app = build_server().streamable_http_app(host="0.0.0.0")
+    with TestClient(app, base_url="https://health.test") as c:
+        yield c
+
+
+def _register(c):
+    r = c.post(
+        "/register",
+        json={
+            "redirect_uris": [REDIRECT],
+            "client_name": "Claude",
+            "token_endpoint_auth_method": "none",
+            "grant_types": ["authorization_code", "refresh_token"],
+            "response_types": ["code"],
+        },
+    )
+    assert r.status_code == 201, r.text
+    return r.json()["client_id"]
+
+
+def _authorize(c, client_id, passphrase):
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    r = c.get(
+        "/authorize",
+        params={
+            "response_type": "code",
+            "client_id": client_id,
+            "redirect_uri": REDIRECT,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "state": "xyz",
+            "scope": "health",
+            "resource": "https://health.test/mcp",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 302, r.text
+    login = urllib.parse.urlparse(r.headers["location"])
+    assert login.path == "/mcp-login"
+    r = c.post(f"/mcp-login?{login.query}", data={"passphrase": passphrase}, follow_redirects=False)
+    return r, verifier
+
+
+def test_unregistered_redirect_refused(client):
+    r = client.post("/register", json={"redirect_uris": ["https://evil.test/cb"], "token_endpoint_auth_method": "none"})
+    assert r.status_code == 400
+
+
+def test_wrong_passphrase_gets_no_code(client):
+    r, _ = _authorize(client, _register(client), "wrong")
+    assert r.status_code == 200 and "not right" in r.text
+
+
+def test_full_flow_and_tool_call(client):
+    client_id = _register(client)
+    r, verifier = _authorize(client, client_id, PASS)
+    assert r.status_code == 302
+    back = urllib.parse.urlparse(r.headers["location"])
+    q = urllib.parse.parse_qs(back.query)
+    assert back.geturl().startswith(REDIRECT) and q["state"] == ["xyz"]
+    tok = client.post(
+        "/token",
+        data={
+            "grant_type": "authorization_code",
+            "code": q["code"][0],
+            "redirect_uri": REDIRECT,
+            "client_id": client_id,
+            "code_verifier": verifier,
+            "resource": "https://health.test/mcp",
+        },
+    )
+    assert tok.status_code == 200, tok.text
+    access = tok.json()["access_token"]
+    # The code is single use.
+    again = client.post("/token", data={"grant_type": "authorization_code", "code": q["code"][0], "redirect_uri": REDIRECT, "client_id": client_id, "code_verifier": verifier})
+    assert again.status_code == 400
+
+    h = {"Authorization": f"Bearer {access}", "Accept": "application/json, text/event-stream"}
+    init = client.post(
+        "/mcp",
+        headers=h,
+        json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}},
+    )
+    assert init.status_code == 200, init.text
+    sid = init.headers.get("mcp-session-id")
+    if sid:
+        h["mcp-session-id"] = sid
+    client.post("/mcp", headers=h, json={"jsonrpc": "2.0", "method": "notifications/initialized"})
+    call = client.post("/mcp", headers=h, json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "glucose_summary", "arguments": {}}})
+    assert call.status_code == 200, call.text
+    body = call.text
+    if body.startswith("event:") or "data:" in body:
+        body = [line[5:] for line in body.splitlines() if line.startswith("data:")][-1]
+    result = json.loads(body)["result"]
+    assert not result.get("isError"), result
+    assert "mean_mg_dl" in json.dumps(result)
+
+
+def test_readonly_sql_guard(db):
+    from healthsync.mcp_server.app import run_readonly_sql
+
+    assert "error" in run_readonly_sql("DELETE FROM glucose_readings")
+    assert "error" in run_readonly_sql("select 1; drop table x")
+    assert "error" in run_readonly_sql("select * from oauth_grants")
+    assert run_readonly_sql("select 1 as one")["rows"] == [{"one": 1}]

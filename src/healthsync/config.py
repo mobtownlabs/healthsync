@@ -21,6 +21,26 @@ class Settings(BaseSettings):
     oura_client_secret: str = ""
     oura_redirect_uri: str = "http://localhost:8080/oauth/oura/callback"
 
+    # Public base URL of the service, e.g. https://health.example.com
+    public_url: str = "http://localhost:8080"
+    # Flask session signing key. Generate with `python -c "import secrets; print(secrets.token_hex(32))"`.
+    secret_key: str = "dev-only-change-me"
+    # scrypt hash of the owner's passphrase, from `healthsync hash-passphrase`. Gates the web UI
+    # and the MCP OAuth login. Empty means login is impossible (fail closed).
+    owner_passphrase_hash: str = ""
+    # Redirect URIs that MCP clients may register. Anything else is refused at registration.
+    mcp_allowed_redirects: str = (
+        "https://claude.ai/api/mcp/auth_callback,"
+        "https://claude.com/api/mcp/auth_callback,"
+        "http://localhost,http://127.0.0.1"
+    )
+    # S3 bucket for raw uploads and database backups (set on AWS).
+    s3_bucket: str = ""
+
+    @property
+    def allowed_redirects(self) -> list[str]:
+        return [r.strip() for r in self.mcp_allowed_redirects.split(",") if r.strip()]
+
 
 @lru_cache
 def get_settings() -> Settings:

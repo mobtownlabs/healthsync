@@ -10,6 +10,10 @@ dependencies = [
     "pydantic-settings>=2.4",
     "typer>=0.12",
     "boto3>=1.35",
+    "flask>=3.0",
+    "gunicorn>=22",
+    "mcp>=2.3,<3",
+    "uvicorn>=0.30",
 ]
 
 [project.optional-dependencies]
@@ -30,4 +34,8 @@ pythonpath = ["src"]
 testpaths = ["tests"]
 
 [tool.ruff]
-line-length = 100
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]
+ignore = ["E501", "B008"]

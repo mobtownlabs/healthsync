@@ -1,0 +1,233 @@
+"""The private MCP connector: health tools over Streamable HTTP at /mcp, behind OAuth.
+
+Run locally with `healthsync mcp --port 8081`. On AWS, Caddy sends /mcp, /mcp-login,
+/authorize, /token, /register, /revoke and /.well-known/* here.
+"""
+
+from __future__ import annotations
+
+import html
+import re
+from datetime import date, datetime, timedelta
+from typing import Any
+
+from mcp.server.auth.provider import AuthorizeError
+from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
+from mcp.server.mcpserver import MCPServer
+from mcp.types import ToolAnnotations
+from sqlalchemy import text
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, RedirectResponse, Response
+
+from healthsync import queries
+from healthsync.config import get_settings
+from healthsync.db.models import session_scope
+from healthsync.mcp_server.oauth import SCOPE, OwnerOAuthProvider
+from healthsync.security import throttle, verify_passphrase
+
+READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+
+INSTRUCTIONS = """The owner's personal health data: Stelo CGM glucose (every 5 min), meals
+logged in Stelo with descriptions, Oura sleep/readiness/HRV/activity, Garmin HRV, VO2 max,
+weight and workouts, medication doses (as configured) and lab results.
+Dates are ISO (YYYY-MM-DD) in UTC. Glucose is mg/dL. Prefer the specific tools;
+use run_sql only when none fits. This is personal health information, not for sharing."""
+
+
+def _d(value: str | None, default: date) -> date:
+    return date.fromisoformat(value) if value else default
+
+
+def _range(start: str | None, end: str | None, days: int) -> tuple[date, date]:
+    end_d = _d(end, date.today())
+    return _d(start, end_d - timedelta(days=days - 1)), end_d
+
+
+def build_server() -> MCPServer:
+    settings = get_settings()
+    base = settings.public_url.rstrip("/")
+    provider = OwnerOAuthProvider()
+    server = MCPServer(
+        name="healthsync",
+        title="Health data",
+        instructions=INSTRUCTIONS,
+        auth_server_provider=provider,
+        auth=AuthSettings(
+            issuer_url=base,
+            resource_server_url=f"{base}/mcp",
+            required_scopes=[SCOPE],
+            client_registration_options=ClientRegistrationOptions(
+                enabled=True, valid_scopes=[SCOPE], default_scopes=[SCOPE]
+            ),
+            revocation_options=RevocationOptions(enabled=True),
+            validate_token_resource=True,
+        ),
+    )
+
+    # ------------------------------------------------------------ owner login page
+
+    @server.custom_route("/mcp-login", methods=["GET", "POST"])
+    async def mcp_login(request: Request) -> Response:
+        request_id = request.query_params.get("request", "")
+        error = ""
+        if request.method == "POST":
+            form = await request.form()
+            if throttle.blocked():
+                error = "Too many attempts. Try again in 15 minutes."
+            elif settings.owner_passphrase_hash and verify_passphrase(
+                str(form.get("passphrase", "")), settings.owner_passphrase_hash
+            ):
+                try:
+                    return RedirectResponse(provider.complete_authorization(request_id), status_code=302)
+                except AuthorizeError as exc:
+                    error = exc.error_description or "Login request expired."
+            else:
+                throttle.fail()
+                error = "That passphrase is not right."
+        page = f"""<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1">
+<title>healthsync sign in</title><style>body{{font:16px system-ui;max-width:360px;margin:15vh auto;padding:0 16px}}
+input,button{{font:inherit;width:100%;padding:10px;margin-top:8px;box-sizing:border-box}}.e{{color:#b00}}</style></head>
+<body><h2>Connect Claude to your health data</h2><p>Enter your healthsync passphrase to let this Claude
+client read your data.</p>{f'<p class=e>{html.escape(error)}</p>' if error else ''}
+<form method=post action="/mcp-login?request={html.escape(request_id)}">
+<input type=password name=passphrase autofocus autocomplete=current-password>
+<button>Allow</button></form></body></html>"""
+        return HTMLResponse(page, headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"})
+
+    @server.custom_route("/healthz", methods=["GET"])
+    async def healthz(request: Request) -> Response:
+        return Response("ok")
+
+    # ------------------------------------------------------------ tools
+
+    @server.tool(annotations=READ)
+    def daily_summary(day: str | None = None) -> dict:
+        """Everything for one day (default today): glucose stats, meals with glucose rise,
+        sleep and recovery, activity, workouts and doses."""
+        with session_scope() as s:
+            return queries.daily_summary(s, _d(day, date.today()))
+
+    @server.tool(annotations=READ)
+    def glucose_summary(start: str | None = None, end: str | None = None) -> dict:
+        """CGM summary for a date range (default last 14 days): mean, GMI, SD, CV, time in
+        70-140 and 70-145, time above 180, overnight (2-6 am) median."""
+        a, b = _range(start, end, 14)
+        with session_scope() as s:
+            return queries.glucose_stats(s, a, b)
+
+    @server.tool(annotations=READ)
+    def glucose_trend(start: str | None = None, end: str | None = None, period: str = "week") -> list[dict]:
+        """Glucose stats per 'day' or 'week' (weeks start Sunday). Default last 90 days."""
+        a, b = _range(start, end, 90)
+        with session_scope() as s:
+            return queries.glucose_by_period(s, a, b, "day" if period == "day" else "week")
+
+    @server.tool(annotations=READ)
+    def glucose_by_hour(start: str | None = None, end: str | None = None) -> list[dict]:
+        """25th, 50th and 75th percentile glucose by hour of day. Default last 30 days."""
+        a, b = _range(start, end, 30)
+        with session_scope() as s:
+            return queries.glucose_by_hour(s, a, b)
+
+    @server.tool(annotations=READ)
+    def meal_responses(start: str | None = None, end: str | None = None, sort: str = "time") -> list[dict]:
+        """Logged meals with pre-meal glucose, 2-hour peak, rise and minutes to peak.
+        sort: 'time' or 'rise' (largest rise first). Default last 30 days."""
+        a, b = _range(start, end, 30)
+        with session_scope() as s:
+            rows = queries.meal_responses(s, a, b)
+        return sorted(rows, key=lambda r: -r["rise_mg_dl"]) if sort == "rise" else rows
+
+    @server.tool(annotations=READ)
+    def sleep_recovery(start: str | None = None, end: str | None = None) -> list[dict]:
+        """Per night from Oura: sleep score, readiness, hours, HRV, lowest and average HR,
+        temperature deviation. Default last 30 days."""
+        a, b = _range(start, end, 30)
+        with session_scope() as s:
+            return queries.sleep_recovery(s, a, b)
+
+    @server.tool(annotations=READ)
+    def activity(start: str | None = None, end: str | None = None) -> list[dict]:
+        """Per day steps, active calories, Garmin stress and resting HR. Default last 30 days."""
+        a, b = _range(start, end, 30)
+        with session_scope() as s:
+            return queries.activity(s, a, b)
+
+    @server.tool(annotations=READ)
+    def workouts(start: str | None = None, end: str | None = None) -> list[dict]:
+        """Workouts from Oura and Garmin. Default last 30 days."""
+        a, b = _range(start, end, 30)
+        with session_scope() as s:
+            return queries.workouts(s, a, b)
+
+    @server.tool(annotations=READ)
+    def body_and_fitness(start: str | None = None, end: str | None = None) -> dict:
+        """Weight and body fat (Garmin scale), VO2 max and HRV (Garmin, Oura). Default 180 days."""
+        a, b = _range(start, end, 180)
+        with session_scope() as s:
+            return {"weight": queries.weight(s, a, b), "fitness": queries.fitness(s, a, b)}
+
+    @server.tool(annotations=READ)
+    def medication_doses(start: str | None = None, end: str | None = None, drug: str | None = None) -> list[dict]:
+        """Logged medication doses, optionally filtered by drug name and dates."""
+        with session_scope() as s:
+            return queries.doses(s, _d(start, date(2000, 1, 1)), _d(end, date.today()), drug)
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True))
+    def log_dose(drug: str, when: str, dose_mg: float | None = None, note: str = "") -> dict:
+        """Record a medication dose. `when` is ISO local time, e.g. 2026-12-05T08:00."""
+        ts = datetime.fromisoformat(when)
+        with session_scope() as s:
+            return queries.log_dose(s, drug, ts, dose_mg, note, source="mcp")
+
+    @server.tool(annotations=READ)
+    def lab_results(analyte: str | None = None) -> list[dict]:
+        """Lab results over time, optionally filtered by analyte name (e.g. 'A1c', 'LDL')."""
+        with session_scope() as s:
+            return queries.labs(s, analyte)
+
+    @server.tool(annotations=READ)
+    def sync_status() -> list[dict]:
+        """When each data source last synced and any error."""
+        with session_scope() as s:
+            return queries.sync_status(s)
+
+    @server.tool(annotations=READ)
+    def run_sql(query: str, limit: int = 200) -> dict:
+        """Read-only SQL against the database (Postgres). Tables: glucose_readings, health_events,
+        medication_doses, lab_results, raw_records (source, kind, day, payload JSON), sync_state.
+        Only one SELECT or WITH statement. At most 500 rows."""
+        return run_readonly_sql(query, limit)
+
+    return server
+
+
+_FORBIDDEN = re.compile(r"\b(insert|update|delete|drop|alter|create|grant|revoke|truncate|copy|call|do|vacuum|set|reset|lock)\b", re.I)
+
+
+def run_readonly_sql(query: str, limit: int = 200) -> dict:
+    q = query.strip().rstrip(";")
+    if ";" in q or not re.match(r"^(select|with)\b", q, re.I) or _FORBIDDEN.search(q) or "oauth_" in q.lower():
+        return {"error": "Only a single read-only SELECT or WITH statement is allowed (OAuth tables are off limits)."}
+    limit = max(1, min(int(limit), 500))
+    with session_scope() as s:
+        if s.get_bind().dialect.name == "postgresql":
+            s.execute(text("SET TRANSACTION READ ONLY"))
+            s.execute(text("SET LOCAL statement_timeout = '10s'"))
+        result = s.execute(text(q))
+        cols = list(result.keys())
+        rows = [dict(zip(cols, _jsonable(r), strict=True)) for r in result.fetchmany(limit)]
+        s.rollback()
+    return {"columns": cols, "rows": rows, "truncated": len(rows) == limit}
+
+
+def _jsonable(row: Any) -> list:
+    out = []
+    for v in row:
+        out.append(v.isoformat() if hasattr(v, "isoformat") else v)
+    return out
+
+
+def asgi_app():
+    """ASGI entry point for uvicorn: `uvicorn healthsync.mcp_server.app:asgi_app --factory`."""
+    return build_server().streamable_http_app(host="0.0.0.0")
