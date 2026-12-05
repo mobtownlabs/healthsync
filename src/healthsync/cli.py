@@ -36,6 +36,19 @@ def import_clarity(path: Path) -> None:
         typer.echo(f"Span: {span[0]:%Y-%m-%d %H:%M} to {span[1]:%Y-%m-%d %H:%M}")
 
 
+@app.command("import-clarity-pdf")
+def import_clarity_pdf(path: Path) -> None:
+    """Add meal descriptions from a Clarity PDF report. Run after import-clarity."""
+    from healthsync.collectors import clarity_pdf
+
+    with session_scope() as session:
+        result = clarity_pdf.load(path, session)
+    typer.echo(
+        f"{result['meals']} meals in the PDF. {result['matched']} matched to CSV meals, "
+        f"{result['added']} added, {result['unchanged']} already had descriptions."
+    )
+
+
 @app.command("glucose-weekly")
 def glucose_weekly(since: str = typer.Option("", help="YYYY-MM-DD")) -> None:
     """Print weekly mean glucose and time in 70 to 140."""
