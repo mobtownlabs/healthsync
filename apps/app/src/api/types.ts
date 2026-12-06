@@ -1,0 +1,33 @@
+import type { components } from './schema';
+
+type S = components['schemas'];
+
+export type Me = S['Me'];
+export type Role = Me['role'];
+export type Dashboard = S['Dashboard'];
+export type Dose = S['Dose'];
+export type DoseLogged = S['DoseLogged'];
+export type UploadRecord = S['UploadRecord'];
+export type SyncSource = S['SyncSource'];
+export type Light = S['Light'];
+export type LightLevel = Light['level'];
+export type Connections = S['Connections'];
+export type AdminUser = S['AdminUser'];
+export type AccountEvent = S['AccountEvent'];
+export type PendingInvite = S['PendingInvite'];
+export type LegalText = S['LegalText'];
+export type LegalSection = S['LegalSection'];
+export type ProfilePatch = S['ProfilePatch'];
+
+/** Home page highlights: each key measure against the person's own baseline. */
+export type Highlights = S['Highlights'];
+export type HighlightMetric = S['HighlightMetric'];
+export type HighlightDirection = HighlightMetric['direction'];
+
+/**
+ * The dashboard, with highlights optional so the app still works against a server from before
+ * they were added.
+ */
+export type DashboardWithHighlights = Omit<Dashboard, 'highlights'> & {
+  highlights?: Highlights | null;
+};

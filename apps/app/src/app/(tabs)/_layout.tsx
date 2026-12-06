@@ -1,0 +1,72 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Tabs } from 'expo-router/js-tabs';
+import { Platform, useWindowDimensions } from 'react-native';
+
+import { useAuth } from '@/auth/AuthProvider';
+import {
+  TAB_ROUTES,
+  TAB_TITLES,
+  WIDE_BREAKPOINT,
+  visibleTabs,
+  type TabRoute,
+} from '@/navigation/tabs';
+import { type, useTheme } from '@/theme';
+
+const ICONS: Record<TabRoute, keyof typeof Ionicons.glyphMap> = {
+  index: 'home-outline',
+  charts: 'analytics-outline',
+  meals: 'restaurant-outline',
+  doses: 'medkit-outline',
+  connections: 'link-outline',
+  profile: 'person-circle-outline',
+  admin: 'people-outline',
+  readout: 'document-text-outline',
+  upload: 'cloud-upload-outline',
+  more: 'ellipsis-horizontal-circle-outline',
+};
+
+export default function TabLayout() {
+  const { me } = useAuth();
+  const theme = useTheme();
+  const { width } = useWindowDimensions();
+  const wide = width >= WIDE_BREAKPOINT;
+  const shown = new Set(visibleTabs(me, wide));
+
+  return (
+    <Tabs
+      screenOptions={{
+        headerShown: false,
+        tabBarPosition: wide ? 'left' : 'bottom',
+        tabBarVariant: wide ? 'material' : 'uikit',
+        tabBarActiveTintColor: theme.series,
+        tabBarInactiveTintColor: theme.textSecondary,
+        tabBarStyle: [
+          { backgroundColor: theme.surface, borderColor: theme.border },
+          // On the web the bar has no safe-area inset to grow into, and its default height
+          // clips the labels under the icons.
+          !wide && Platform.OS === 'web' ? { height: 62, paddingBottom: 6 } : null,
+        ],
+        tabBarLabelStyle: { fontSize: wide ? type.small : 12, lineHeight: wide ? 20 : 16 },
+        tabBarLabelPosition: wide ? 'beside-icon' : 'below-icon',
+        sceneStyle: { backgroundColor: theme.background },
+      }}
+    >
+      {TAB_ROUTES.map((name) => (
+        <Tabs.Screen
+          key={name}
+          name={name}
+          options={{
+            title: TAB_TITLES[name],
+            // Hidden screens stay in the navigator, so links, bookmarks and reloads still open
+            // them. (href: null would remove the route and send those URLs back to Home.)
+            tabBarButton: shown.has(name) ? undefined : () => null,
+            tabBarItemStyle: shown.has(name) ? undefined : { display: 'none' },
+            tabBarIcon: ({ color, size }) => (
+              <Ionicons name={ICONS[name]} color={String(color)} size={size} />
+            ),
+          }}
+        />
+      ))}
+    </Tabs>
+  );
+}
