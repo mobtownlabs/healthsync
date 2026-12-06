@@ -416,15 +416,54 @@ def body_tab(session: Session, today: date | None = None) -> list[dict]:
                                           "HRV", "ms", hrv, ["Week of", "ms"]), "hrv"))
 
     sleep = _weekly_mean([(as_day(n), n.get("sleep_hours")) for n in nights])
+    stages = queries.sleep_stages(session, start, end)
+    oxygen = queries.spo2(session, start, end)
+    step_days = queries.steps(session, start, end)
+    intensity = queries.intensity_minutes(session, start, end)
     training: dict[date, float] = defaultdict(float)
     for w in queries.workouts(session, start, end):
         if w.get("duration_min"):
             training[_week(date.fromisoformat(w["day"]))] += w["duration_min"] / 60
-    if sleep or training:
-        section("Sleep and activity")
+    if sleep or stages or oxygen:
+        section("Sleep")
     if sleep:
         charts.append(_zoned(_simple_line("sleep", "Sleep", "Oura total sleep per night, weekly mean, hours", "Sleep", "h", sleep,
                                           ["Week of", "Hours"]), "sleep_hours"))
+    if stages:
+        for key, cid, title, metric in (("deep_pct", "deep-sleep", "Deep sleep", "deep_pct"), ("rem_pct", "rem-sleep", "REM sleep", "rem_pct")):
+            pts = _weekly_mean([(date.fromisoformat(n["day"]), n[key]) for n in stages])
+            spec = _simple_line(cid, title, "Oura estimate, share of total sleep, weekly mean, %", title, "%", pts, ["Week of", "%"])
+            minutes = key.replace("_pct", "_min")
+            spec["table"] = {"columns": ["Night", "% of sleep", "Minutes"], "rows": [[n["day"], n[key], n[minutes]] for n in stages]}
+            charts.append(_zoned(spec, metric))
+    if oxygen:
+        pts = _weekly_mean([(date.fromisoformat(o["day"]), o["spo2_avg_pct"]) for o in oxygen])
+        if pts:
+            spec = _simple_line("spo2", "Overnight blood oxygen", "Oura nightly average SpO2, weekly mean, %", "SpO2", "%", pts, ["Week of", "%"])
+            spec["table"] = {"columns": ["Night", "Average SpO2 %", "Breathing disturbance index"],
+                             "rows": [[o["day"], o["spo2_avg_pct"], o["breathing_disturbance_index"]] for o in oxygen]}
+            charts.append(_zoned(spec, "spo2"))
+        bdi = _weekly_mean([(date.fromisoformat(o["day"]), o["breathing_disturbance_index"]) for o in oxygen])
+        if bdi:
+            charts.append(_zoned(_simple_line("bdi", "Breathing disturbances", "Oura breathing disturbance index, weekly mean",
+                                              "Breathing disturbance index", "", bdi, ["Week of", "Index"]), "bdi"))
+
+    if step_days or intensity or training:
+        section("Activity")
+    if step_days:
+        pts = _weekly_mean([(date.fromisoformat(d["day"]), d["steps"]) for d in step_days])
+        spec = _simple_line("steps", "Daily steps", "Garmin, average steps per day each week", "Steps", "steps", pts, ["Week of", "Steps per day"])
+        spec["y"]["min"] = 0
+        charts.append(_zoned(spec, "steps"))
+    if intensity:
+        weekly: dict[date, float] = defaultdict(float)
+        for d in intensity:
+            weekly[_week(date.fromisoformat(d["day"]))] += d["equivalent"]
+        pts = [[k.isoformat(), v] for k, v in sorted(weekly.items())]
+        spec = _simple_line("intensity", "Intensity minutes", "Garmin moderate minutes plus vigorous minutes counted twice, per week",
+                            "Intensity minutes", "min", pts, ["Week of", "Minutes"])
+        spec["y"]["min"] = 0
+        charts.append(_zoned(spec, "intensity_minutes"))
     if training:
         weeks, d = [], min(training)
         while d <= _week(end):

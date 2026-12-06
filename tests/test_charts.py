@@ -263,3 +263,33 @@ def test_garmin_bp_collector_with_fake_client(db):
         assert garmin_bp.sync(s, store, date(2026, 10, 1), date(2026, 11, 15), factory=FakeGarmin)["already_stored"] == 4
     with session_scope() as s, pytest.raises(RuntimeError, match="garmin-login"):
         garmin_bp.sync(s, Store.__new__(Store) if False else type("E", (), {"load": lambda self, n: None})(), date(2026, 10, 1), date(2026, 10, 2))
+
+
+def test_steps_intensity_spo2_and_sleep_stage_charts(db):
+    from healthsync import queries
+
+    rows = []
+    for i in range(14):
+        d = date(2026, 11, 1) + timedelta(days=i)
+        rows += [
+            {"source": "garmin", "kind": "steps_daily", "record_id": f"st{i}", "day": d, "payload": {"calendarDate": d.isoformat(), "totalSteps": 8000 + 100 * i}},
+            {"source": "garmin", "kind": "daily_summary", "record_id": f"ds{i}", "day": d, "payload": {"intensityMinutes": {"moderate": 20, "vigorous": 5}}},
+            {"source": "oura", "kind": "daily_spo2", "record_id": f"o{i}", "day": d, "payload": {"spo2_percentage": {"average": 96.5}, "breathing_disturbance_index": 4}},
+            {"source": "oura", "kind": "sleep", "record_id": f"sl{i}", "day": d, "payload": {"type": "long_sleep", "total_sleep_duration": 25200,
+             "deep_sleep_duration": 3600, "rem_sleep_duration": 5400, "light_sleep_duration": 16200}},
+        ]
+    rows.append({"source": "oura", "kind": "sleep", "record_id": "nap", "day": date(2026, 11, 3),
+                 "payload": {"type": "long_sleep", "total_sleep_duration": 3000, "deep_sleep_duration": 2000}})  # partial, skipped
+    with session_scope() as s:
+        upsert_raw(s, rows)
+    with session_scope() as s:
+        st = queries.sleep_stages(s, date(2026, 11, 1), date(2026, 11, 14))
+        assert len(st) == 14 and st[0]["deep_pct"] == 14.3 and st[0]["rem_pct"] == 21.4 and st[0]["deep_min"] == 60
+        assert queries.intensity_minutes(s, date(2026, 11, 1), date(2026, 11, 1))[0]["equivalent"] == 30
+        body = charts.build(s, "body", ) if False else charts.body_tab(s, today=date(2026, 11, 14))
+    ids = [c["id"] for c in body if c["type"] != "heading"]
+    assert {"deep-sleep", "rem-sleep", "spo2", "bdi", "steps", "intensity"} <= set(ids)
+    intensity = next(c for c in body if c.get("id") == "intensity")
+    assert intensity["series"][0]["points"][0] == ["2026-11-01", 210.0]  # 7 days x (20 + 2 x 5)
+    headings = [c["title"] for c in body if c["type"] == "heading"]
+    assert headings.index("Sleep") < headings.index("Activity")
