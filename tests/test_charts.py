@@ -293,3 +293,18 @@ def test_steps_intensity_spo2_and_sleep_stage_charts(db):
     assert intensity["series"][0]["points"][0] == ["2026-11-01", 210.0]  # 7 days x (20 + 2 x 5)
     headings = [c["title"] for c in body if c["type"] == "heading"]
     assert headings.index("Sleep") < headings.index("Activity")
+
+
+def test_sleep_oxygen_activity_zones(monkeypatch):
+    from healthsync.body_references import zones_for
+
+    monkeypatch.setenv("HEALTHSYNC_BIRTH_DATE", (date.today().replace(year=date.today().year - 47)).isoformat())
+    config.get_settings.cache_clear()
+    st = config.get_settings()
+    assert [z.get("max") for z in zones_for("spo2", st)["zones"]] == [88, 90, 94, None]
+    assert [z["label"] for z in zones_for("bdi", st)["zones"]] == ["Normal", "Mild", "Moderate", "Severe"]
+    assert zones_for("deep_pct", st)["zones"][-1] == {"label": "Typical", "min": 13, "level": "good"}
+    assert zones_for("steps", st)["zones"][-1]["min"] == 8000
+    monkeypatch.setenv("HEALTHSYNC_BIRTH_DATE", (date.today().replace(year=date.today().year - 65)).isoformat())
+    config.get_settings.cache_clear()
+    assert zones_for("steps", config.get_settings())["zones"][-1]["min"] == 6000  # plateau from 60
