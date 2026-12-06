@@ -149,7 +149,9 @@ def store(parsed: ClarityImport, session) -> ClarityImport:
         for i in range(0, len(drop), 500):
             session.execute(delete(GlucoseReading).where(GlucoseReading.id.in_(drop[i : i + 500])))
         if new:
-            session.execute(insert(GlucoseReading), new)
+            from healthsync.tenancy import owned
+
+            session.execute(insert(GlucoseReading), owned(new))
         parsed.added_readings = len(new)
         parsed.replaced_readings = len(drop)
 

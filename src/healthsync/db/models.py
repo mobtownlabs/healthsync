@@ -10,9 +10,11 @@ from typing import Iterator
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     Date,
     DateTime,
     Float,
+    ForeignKey,
     Integer,
     String,
     Text,
@@ -30,11 +32,62 @@ class Base(DeclarativeBase):
     pass
 
 
-class RawRecord(Base):
+class User(Base):
+    """One person. Their health data, tokens and Claude connection are all keyed to this row."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True)  # stored lowercase
+    password_hash: Mapped[str] = mapped_column(String(255))
+    name: Mapped[str] = mapped_column(String(128), default="")
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Profile, used for personal healthy ranges and display.
+    sex: Mapped[str] = mapped_column(String(16), default="")
+    birth_date: Mapped[str] = mapped_column(String(10), default="")
+    height_cm: Mapped[float] = mapped_column(Float, default=0.0)
+    timezone: Mapped[str] = mapped_column(String(64), default="UTC")
+    medications: Mapped[str] = mapped_column(Text, default="")
+    drug_aliases: Mapped[str] = mapped_column(Text, default="")
+
+
+class Invite(Base):
+    """A one-time sign-up invitation. Only the hash of the token is stored."""
+
+    __tablename__ = "invites"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), default="")
+    created_by: Mapped[int | None] = mapped_column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[float] = mapped_column(Float)
+    used_by: Mapped[int | None] = mapped_column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class PasswordReset(Base):
+    """A one-time password reset link. Only the hash of the token is stored."""
+
+    __tablename__ = "password_resets"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[float] = mapped_column(Float)
+    used: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class UserOwned:
+    """Mixin for every table of personal data. Queries are filtered to the signed-in user
+    automatically (healthsync.tenancy), and new rows are stamped with that user."""
+
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+
+
+class RawRecord(UserOwned, Base):
     """One provider document (an Oura daily_sleep row, a Garmin daily summary, ...)."""
 
     __tablename__ = "raw_records"
-    __table_args__ = (UniqueConstraint("source", "kind", "record_id", name="uq_raw_record"),)
+    __table_args__ = (UniqueConstraint("user_id", "source", "kind", "record_id", name="uq_raw_record"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     source: Mapped[str] = mapped_column(String(32))
@@ -45,11 +98,11 @@ class RawRecord(Base):
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
-class GlucoseReading(Base):
+class GlucoseReading(UserOwned, Base):
     """One CGM reading. `ts` is local wall-clock time as the device reports it."""
 
     __tablename__ = "glucose_readings"
-    __table_args__ = (UniqueConstraint("device", "ts", name="uq_glucose_device_ts"),)
+    __table_args__ = (UniqueConstraint("user_id", "device", "ts", name="uq_glucose_device_ts"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     ts: Mapped[datetime] = mapped_column(DateTime, index=True)
@@ -59,7 +112,7 @@ class GlucoseReading(Base):
     flag: Mapped[str | None] = mapped_column(String(16))  # "low" or "high" when out of sensor range
 
 
-class HealthEvent(Base):
+class HealthEvent(UserOwned, Base):
     """Meals, activities and notes logged against the CGM.
 
     Imports treat two events of the same kind within two minutes as one (see db/dedupe.py).
@@ -67,7 +120,7 @@ class HealthEvent(Base):
     """
 
     __tablename__ = "health_events"
-    __table_args__ = (UniqueConstraint("kind", "ts", name="uq_event_kind_ts"),)
+    __table_args__ = (UniqueConstraint("user_id", "kind", "ts", name="uq_event_kind_ts"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     ts: Mapped[datetime] = mapped_column(DateTime, index=True)
@@ -82,11 +135,11 @@ class HealthEvent(Base):
     food_tags: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
 
 
-class BloodPressure(Base):
+class BloodPressure(UserOwned, Base):
     """One blood pressure reading (a cuff such as Garmin Index BPM, or a clinic visit)."""
 
     __tablename__ = "blood_pressure"
-    __table_args__ = (UniqueConstraint("ts", name="uq_blood_pressure_ts"),)
+    __table_args__ = (UniqueConstraint("user_id", "ts", name="uq_blood_pressure_ts"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     ts: Mapped[datetime] = mapped_column(DateTime, index=True)
@@ -97,20 +150,22 @@ class BloodPressure(Base):
     note: Mapped[str] = mapped_column(Text, default="")
 
 
-class FoodGroup(Base):
+class FoodGroup(UserOwned, Base):
     """Which broad group a specific food tag belongs to ("eggs and toast" -> "Egg dishes")."""
 
     __tablename__ = "food_groups"
+    __table_args__ = (UniqueConstraint("user_id", "tag", name="uq_food_group"),)
 
-    tag: Mapped[str] = mapped_column(String(100), primary_key=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tag: Mapped[str] = mapped_column(String(100))
     group_name: Mapped[str] = mapped_column(String(100))
 
 
-class MedicationDose(Base):
+class MedicationDose(UserOwned, Base):
     """`drug` holds the normalized name (queries.normalize_drug)."""
 
     __tablename__ = "medication_doses"
-    __table_args__ = (UniqueConstraint("drug", "ts", name="uq_dose"),)
+    __table_args__ = (UniqueConstraint("user_id", "drug", "ts", name="uq_dose"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     ts: Mapped[datetime] = mapped_column(DateTime, index=True)
@@ -120,9 +175,9 @@ class MedicationDose(Base):
     source: Mapped[str] = mapped_column(String(32), default="manual")
 
 
-class LabResult(Base):
+class LabResult(UserOwned, Base):
     __tablename__ = "lab_results"
-    __table_args__ = (UniqueConstraint("collected", "test", "analyte", name="uq_lab"),)
+    __table_args__ = (UniqueConstraint("user_id", "collected", "test", "analyte", name="uq_lab"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     collected: Mapped[date] = mapped_column(Date, index=True)
@@ -159,7 +214,7 @@ class OAuthGrant(Base):
     expires_at: Mapped[float] = mapped_column(Float)
 
 
-class Upload(Base):
+class Upload(UserOwned, Base):
     """Every upload attempt from the web page, successful or not."""
 
     __tablename__ = "uploads"
@@ -176,10 +231,12 @@ class Upload(Base):
     s3_key: Mapped[str | None] = mapped_column(String(512))
 
 
-class SyncState(Base):
+class SyncState(UserOwned, Base):
     __tablename__ = "sync_state"
+    __table_args__ = (UniqueConstraint("user_id", "source", name="uq_sync_state"),)
 
-    source: Mapped[str] = mapped_column(String(32), primary_key=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source: Mapped[str] = mapped_column(String(32))
     last_success: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(Text)
     cursor: Mapped[str | None] = mapped_column(String(64))
@@ -191,8 +248,14 @@ _engine: Engine | None = None
 def get_engine(url: str | None = None) -> Engine:
     global _engine
     if url is not None:
+        from healthsync import tenancy
+
+        tenancy.install()
         return create_engine(url, future=True)
     if _engine is None:
+        from healthsync import tenancy
+
+        tenancy.install()
         _engine = create_engine(get_settings().database_url, future=True)
     return _engine
 

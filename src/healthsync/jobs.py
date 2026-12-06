@@ -10,27 +10,31 @@ import logging
 from datetime import date, datetime, timedelta, timezone
 
 from healthsync.db.models import SyncState, session_scope
-from healthsync.store.tokens import get_token_store
+from healthsync.tenancy import as_user, user_token_store
 
 log = logging.getLogger(__name__)
 
 
 def _record(source: str, error: str | None) -> None:
+    from sqlalchemy import select
+
     with session_scope() as s:
-        state = s.get(SyncState, source) or SyncState(source=source)
+        state = s.scalar(select(SyncState).where(SyncState.source == source))
+        if state is None:
+            state = SyncState(source=source)
+            s.add(state)
         if error:
             state.last_error = error[:2000]
         else:
             state.last_success = datetime.now(timezone.utc)
             state.last_error = None
-        s.merge(state)
 
 
 def sync_source(source: str, days: int = 3) -> dict:
     """Pull the last `days` days for one source. Overlap is harmless: rows upsert."""
     end = date.today()
     start = end - timedelta(days=days - 1)
-    store = get_token_store()
+    store = user_token_store()
     try:
         with session_scope() as s:
             if source == "oura":
@@ -56,15 +60,31 @@ def sync_source(source: str, days: int = 3) -> dict:
         return {"error": str(exc)}
 
 
-def sync_all(days: int = 3) -> dict:
+def sync_user(days: int = 3) -> dict:
+    """Pull every connected source for the current user."""
     results = {}
-    store = get_token_store()
+    store = user_token_store()
     if store.load("oura"):
         results["oura"] = sync_source("oura", days)
     if store.load("garmin_api_key"):
         results["garmin"] = sync_source("garmin", days)
-    if store.load("garmin_connect"):
+    if (store.load("garmin_connect") or {}).get("tokens"):
         results["garmin_bp"] = sync_source("garmin_bp", days)
+    return results
+
+
+def sync_all(days: int = 3) -> dict:
+    """Every user, one after another. One user's failure never stops the next."""
+    from healthsync import accounts
+
+    results = {}
+    for user in accounts.all_users():
+        with as_user(user.id):
+            try:
+                results[user.email] = sync_user(days)
+            except Exception as exc:  # recorded per source inside; this catches anything else
+                log.exception("sync for user %s failed", user.id)
+                results[user.email] = {"error": str(exc)}
     from healthsync.mcp_server.oauth import purge_expired
 
     purge_expired()

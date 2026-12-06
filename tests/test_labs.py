@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from healthsync import labs
 from healthsync.collectors import labs_csv
 from healthsync.db.models import LabResult, Upload, session_scope
-from tests.test_web import PASS, _csrf, web  # noqa: F401  (fixture)
+from tests.test_web import LOGIN, PASS, _csrf, login, web  # noqa: F401  (fixture)
 
 
 def test_guide_variants():
@@ -63,7 +63,7 @@ def test_add_results(db):
 
 def test_prompt_download_and_csv_upload(web):  # noqa: F811
     assert web.get("/labs/prompt.md").status_code == 302
-    web.post("/login", data={"passphrase": PASS})
+    login(web)
     r = web.get("/labs/prompt.md")
     assert r.status_code == 200 and "attachment" in r.headers["Content-Disposition"] and b"collected,test,analyte" in r.data
     assert b"download the lab prompt" in web.get("/upload").data
@@ -143,10 +143,10 @@ def test_reference_lookup_units_and_sex():
 
 
 def test_lab_charts_get_zones_and_calculated_non_hdl(db, monkeypatch):
-    from healthsync import charts, config
+    from healthsync import charts
+    from tests.conftest import set_profile
 
-    monkeypatch.setenv("HEALTHSYNC_SEX", "male")
-    config.get_settings.cache_clear()
+    set_profile(sex="male")
     rows = []
     for d, total, hdl in [("2024-07-19", 252, 37), ("2025-12-01", 222, 37), ("2026-07-09", 209, 38)]:
         rows += [{"collected": d, "test": "Lipid panel", "analyte": "Total cholesterol", "value": str(total), "units": "mg/dL"},

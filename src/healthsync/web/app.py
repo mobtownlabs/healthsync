@@ -1,5 +1,6 @@
 """Small Flask web UI: sign in, upload Clarity exports and lab CSVs, log doses, connect Oura,
-store the Garmin key, and see sync status. Everything except /healthz needs the passphrase.
+store the Garmin key, and see sync status. Everything except /healthz needs a signed-in account;
+each request runs as that user, so every query sees only their data (healthsync.tenancy).
 
 Run locally with `healthsync web`. On AWS, gunicorn serves it behind Caddy.
 """
@@ -24,11 +25,11 @@ from flask import (
     url_for,
 )
 
-from healthsync import queries
+from healthsync import accounts, queries, tenancy
 from healthsync.config import get_settings
 from healthsync.db.models import session_scope
-from healthsync.security import throttle, verify_passphrase
-from healthsync.store.tokens import get_token_store
+from healthsync.security import throttle
+from healthsync.tenancy import user_token_store
 from healthsync.uploads import KINDS, detect_kind, file_facts
 
 
@@ -97,7 +98,8 @@ def create_app() -> Flask:
 
     def render(body: str, **ctx) -> str:
         return render_template_string(
-            PAGE, body=render_template_string(body, **ctx), signed_in=session.get("owner"), csrf=_csrf()
+            PAGE, body=render_template_string(body, **ctx), signed_in=session.get("user_id"), csrf=_csrf(),
+            me=session.get("email", ""), is_admin=session.get("is_admin", False)
         )
 
     def _csrf() -> str:
@@ -108,7 +110,8 @@ def create_app() -> Flask:
     def login_required(view):
         @functools.wraps(view)
         def wrapped(*args, **kwargs):
-            if not session.get("owner"):
+            if not session.get("user_id") or accounts.get(session["user_id"]) is None:
+                session.clear()
                 return redirect(url_for("login", next=request.path))
             expected = session.get("csrf")
             if request.method == "POST" and (not expected or not secrets.compare_digest(request.form.get("csrf", ""), expected)):
@@ -116,6 +119,22 @@ def create_app() -> Flask:
             return view(*args, **kwargs)
 
         return wrapped
+
+    @app.before_request
+    def bind_user():
+        # Every request runs as the signed-in user; queries on personal data are scoped to them.
+        from flask import g
+
+        uid = session.get("user_id")
+        g.user_token = tenancy._current.set(int(uid)) if uid else None
+
+    @app.teardown_request
+    def unbind_user(_exc=None):
+        from flask import g
+
+        token = g.pop("user_token", None)
+        if token is not None:
+            tenancy._current.reset(token)
 
     @app.after_request
     def headers(resp):
@@ -196,22 +215,26 @@ def create_app() -> Flask:
     @app.route("/login", methods=["GET", "POST"])
     def login():
         if request.method == "POST":
+            expected = session.get("csrf")
+            if not expected or not secrets.compare_digest(request.form.get("csrf", ""), expected):
+                abort(400, "Form expired. Reload the page and try again.")
+            user = None if throttle.blocked() else accounts.authenticate(request.form.get("email", ""), request.form.get("password", ""))
             if throttle.blocked():
                 flash("Too many attempts. Try again in 15 minutes.", "err")
-            elif settings.owner_passphrase_hash and verify_passphrase(
-                request.form.get("passphrase", ""), settings.owner_passphrase_hash
-            ):
+            elif user:
                 session.clear()
                 session.permanent = True
-                session["owner"] = True
+                session.update(user_id=user.id, email=user.email, is_admin=bool(user.is_admin))
                 nxt = request.args.get("next", "/")
                 return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else "/")
             else:
                 throttle.fail()
-                flash("That passphrase is not right.", "err")
+                flash("That email and password do not match.", "err")
         return render(
-            """<h1>healthsync</h1><form method=post><input type=password name=passphrase autofocus
-            placeholder=Passphrase autocomplete=current-password><button>Sign in</button></form>"""
+            """<h1>healthsync</h1><form method=post><input type=hidden name=csrf value="{{ csrf }}">
+            <p><input type=email name=email placeholder=Email autofocus autocomplete=username required size=32></p>
+            <p><input type=password name=password placeholder=Password autocomplete=current-password required size=32></p>
+            <button>Sign in</button></form>"""
         )
 
     @app.post("/logout")
@@ -432,7 +455,7 @@ def create_app() -> Flask:
 
     @app.errorhandler(413)
     def too_large(_exc):
-        if session.get("owner"):
+        if session.get("user_id"):
             with session_scope() as s:
                 queries.record_upload(
                     s,
@@ -473,7 +496,7 @@ def create_app() -> Flask:
             return redirect(url_for("dose"))
         with session_scope() as s:
             rows = list(reversed(queries.doses(s)))[:40]
-        meds = get_settings().medication_list
+        meds = tenancy.current_profile().medication_list
         return render(
             """<h1>Doses</h1><form method=post><input type=hidden name=csrf value="{{ csrf }}">
             <p><label>Medication<br><input name=drug list=meds value="{{ meds[0] if meds else '' }}" placeholder="Medication" size=28 required></label>
@@ -497,7 +520,7 @@ def create_app() -> Flask:
     @app.route("/connections", methods=["GET", "POST"])
     @login_required
     def connections():
-        store = get_token_store()
+        store = user_token_store()
         if request.method == "POST":
             key = request.form.get("garmin_key", "").strip()
             if key:
@@ -565,7 +588,7 @@ docker run -it --rm -v ~/.aws:/home/app/.aws:ro -e AWS_REGION={{ region }} healt
             abort(400, "State mismatch. Start the Oura connection again.")
         if "code" not in request.args:
             abort(400, request.args.get("error", "No code returned."))
-        oura.exchange_code(request.args["code"], get_token_store())
+        oura.exchange_code(request.args["code"], user_token_store())
         flash("Oura connected. The first sync runs on the next timer, or run a backfill.")
         return redirect(url_for("connections"))
 

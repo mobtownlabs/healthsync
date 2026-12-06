@@ -6,7 +6,7 @@ from datetime import date, datetime
 
 from sqlalchemy import func, select
 
-from healthsync import config, queries
+from healthsync import queries
 from healthsync.collectors import clarity_csv, clarity_pdf, garmin
 from healthsync.db import dedupe
 from healthsync.db.models import GlucoseReading, HealthEvent, MedicationDose, RawRecord, session_scope
@@ -111,8 +111,9 @@ def test_glucose_dedupes_across_devices_with_source_priority(db, tmp_path):
 
 
 def test_doses_normalized_and_six_hour_duplicates(db, monkeypatch):
-    monkeypatch.setenv("HEALTHSYNC_DRUG_ALIASES", "brandmed=examplemed, Other Brand = othermed")
-    config.get_settings.cache_clear()
+    from tests.conftest import set_profile
+
+    set_profile(drug_aliases="brandmed=examplemed, Other Brand = othermed")
     with session_scope() as s:
         a = queries.log_dose(s, "  ExampleMed ", datetime(2026, 12, 1, 8, 0), 5)
         b = queries.log_dose(s, "BRANDMED", datetime(2026, 12, 1, 13, 59), 5)

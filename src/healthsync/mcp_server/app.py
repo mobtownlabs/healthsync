@@ -9,22 +9,20 @@ from __future__ import annotations
 import html
 import re
 from datetime import date, datetime, timedelta
-from typing import Any
 
 from mcp.server.auth.provider import AuthorizeError
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
-from sqlalchemy import text
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
-from healthsync import queries
+from healthsync import accounts, queries
 from healthsync.config import get_settings
 from healthsync.db.models import session_scope
 from healthsync.mcp_server.oauth import SCOPE, OwnerOAuthProvider
-from healthsync.security import throttle, verify_passphrase
+from healthsync.security import throttle
 
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 
@@ -53,17 +51,16 @@ class LabRow(BaseModel):
     ordering_doctor: str = Field("", description="Ordering clinician, if shown")
     source: str = Field("", description="portal, pdf, screenshot or spreadsheet")
 
-def instructions(settings) -> str:
-    whose = f"{settings.owner_name}'s" if settings.owner_name else "The owner's"
-    meds = f" ({', '.join(settings.medication_list)})" if settings.medication_list else ""
-    return f"""{whose} personal health data: Stelo CGM glucose (every 5 min), meals
-logged in Stelo with descriptions, Oura sleep/readiness/HRV/activity, Garmin HRV, VO2 max,
-weight and workouts, medication doses{meds} and lab results. To load lab results from a patient
-portal, reports or a spreadsheet, call lab_import_guide first and follow it. Blood pressure readings
-(a Garmin Index BPM cuff via the Garmin Connect blood pressure page, or clinic visits) go to
-add_blood_pressure.
-Dates are ISO (YYYY-MM-DD) in {settings.timezone}. Glucose is mg/dL. Prefer the specific tools;
-use run_sql only when none fits. This is personal health information, not for sharing."""
+def instructions(settings=None) -> str:
+    return """The signed-in user's personal health data: Stelo CGM glucose (every 5 min), meals logged in
+Stelo with descriptions, Oura sleep/readiness/HRV/activity/blood oxygen, Garmin steps, intensity
+minutes, VO2 max, weight and body composition, blood pressure, medication doses and lab results.
+Call `my_profile` for the user's time zone, age, sex and medications before interpreting results.
+Dates are ISO (YYYY-MM-DD) in the user's time zone. Glucose is mg/dL. Prefer the specific tools;
+use run_sql only when none fits. To load lab results from a patient portal, reports or a
+spreadsheet, call lab_import_guide first and follow it. Blood pressure readings (clinic visits,
+or a cuff not synced automatically) go to add_blood_pressure. This is personal health information,
+not for sharing."""
 
 
 def _d(value: str | None, default: date) -> date:
@@ -81,8 +78,8 @@ def build_server() -> MCPServer:
     provider = OwnerOAuthProvider()
     server = MCPServer(
         name="healthsync",
-        title=f"{settings.owner_name}'s health data" if settings.owner_name else "Health data",
-        instructions=instructions(settings),
+        title="healthsync",
+        instructions=instructions(),
         auth_server_provider=provider,
         auth=AuthSettings(
             issuer_url=base,
@@ -104,25 +101,25 @@ def build_server() -> MCPServer:
         error = ""
         if request.method == "POST":
             form = await request.form()
+            user = None if throttle.blocked() else accounts.authenticate(str(form.get("email", "")), str(form.get("password", "")))
             if throttle.blocked():
                 error = "Too many attempts. Try again in 15 minutes."
-            elif settings.owner_passphrase_hash and verify_passphrase(
-                str(form.get("passphrase", "")), settings.owner_passphrase_hash
-            ):
+            elif user:
                 try:
-                    return RedirectResponse(provider.complete_authorization(request_id), status_code=302)
+                    return RedirectResponse(provider.complete_authorization(request_id, user.id), status_code=302)
                 except AuthorizeError as exc:
                     error = exc.error_description or "Login request expired."
             else:
                 throttle.fail()
-                error = "That passphrase is not right."
+                error = "That email and password do not match."
         page = f"""<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1">
 <title>healthsync sign in</title><style>body{{font:16px system-ui;max-width:360px;margin:15vh auto;padding:0 16px}}
 input,button{{font:inherit;width:100%;padding:10px;margin-top:8px;box-sizing:border-box}}.e{{color:#b00}}</style></head>
-<body><h2>Connect Claude to your health data</h2><p>Enter your healthsync passphrase to let this Claude
+<body><h2>Connect Claude to your health data</h2><p>Sign in with your healthsync account to let this Claude
 client read your data.</p>{f'<p class=e>{html.escape(error)}</p>' if error else ''}
 <form method=post action="/mcp-login?request={html.escape(request_id)}">
-<input type=password name=passphrase autofocus autocomplete=current-password>
+<input type=email name=email placeholder=Email autofocus autocomplete=username required>
+<input type=password name=password placeholder=Password autocomplete=current-password required>
 <button>Allow</button></form></body></html>"""
         return HTMLResponse(page, headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"})
 
@@ -289,6 +286,16 @@ client read your data.</p>{f'<p class=e>{html.escape(error)}</p>' if error else 
         return result
 
     @server.tool(annotations=READ)
+    def my_profile() -> dict:
+        """The signed-in user's profile: name, time zone, age, sex, height and medications. Use it to
+        interpret results (healthy ranges depend on age and sex) and to read dates in their time zone."""
+        from healthsync.tenancy import current_profile
+
+        p = current_profile()
+        return {"name": p.owner_name, "timezone": p.timezone, "age": p.age, "sex": p.sex or None,
+                "height_cm": p.height_cm or None, "medications": p.medication_list}
+
+    @server.tool(annotations=READ)
     def sync_status() -> dict:
         """When each data source last synced and any error, plus the latest uploads."""
         with session_scope() as s:
@@ -303,8 +310,9 @@ client read your data.</p>{f'<p class=e>{html.escape(error)}</p>' if error else 
 
     @server.tool(annotations=READ)
     def run_sql(query: str, limit: int = 200) -> dict:
-        """Read-only SQL against the database (Postgres). Tables: glucose_readings, health_events,
-        medication_doses, lab_results, blood_pressure, raw_records (source, kind, day, payload JSON), sync_state, uploads.
+        """Read-only SQL over the signed-in user's own data (Postgres). Tables: glucose_readings, health_events,
+        medication_doses, lab_results, blood_pressure, raw_records (source, kind, day, payload JSON), sync_state,
+        uploads, food_groups; every row is the user's own.
         Only one SELECT or WITH statement. At most 500 rows."""
         return run_readonly_sql(query, limit)
 
@@ -315,26 +323,12 @@ _FORBIDDEN = re.compile(r"\b(insert|update|delete|drop|alter|create|grant|revoke
 
 
 def run_readonly_sql(query: str, limit: int = 200) -> dict:
-    q = query.strip().rstrip(";")
-    if ";" in q or not re.match(r"^(select|with)\b", q, re.I) or _FORBIDDEN.search(q) or "oauth_" in q.lower():
-        return {"error": "Only a single read-only SELECT or WITH statement is allowed (OAuth tables are off limits)."}
-    limit = max(1, min(int(limit), 500))
-    with session_scope() as s:
-        if s.get_bind().dialect.name == "postgresql":
-            s.execute(text("SET TRANSACTION READ ONLY"))
-            s.execute(text("SET LOCAL statement_timeout = '10s'"))
-        result = s.execute(text(q))
-        cols = list(result.keys())
-        rows = [dict(zip(cols, _jsonable(r), strict=True)) for r in result.fetchmany(limit)]
-        s.rollback()
-    return {"columns": cols, "rows": rows, "truncated": len(rows) == limit}
+    """Read-only SQL limited to the signed-in user's rows (see healthsync.sql_sandbox)."""
+    from healthsync import sql_sandbox
+    from healthsync.db.models import get_engine
+    from healthsync.tenancy import require_user_id
 
-
-def _jsonable(row: Any) -> list:
-    out = []
-    for v in row:
-        out.append(v.isoformat() if hasattr(v, "isoformat") else v)
-    return out
+    return sql_sandbox.run(get_engine(), require_user_id(), query, limit)
 
 
 def asgi_app():

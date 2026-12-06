@@ -36,4 +36,25 @@ def upgrade(url: str | None = None, revision: str = "head") -> str:
         command.stamp(cfg, BASELINE)
         note = f"Existing schema stamped at {BASELINE}. "
     command.upgrade(cfg, revision)
-    return note + f"Database at {revision}."
+    return note + f"Database at {revision}." + refresh_sql_views(cfg.get_main_option("sqlalchemy.url").replace("%%", "%"))
+
+
+def refresh_sql_views(url: str) -> str:
+    """Rebuild each user's run_sql views so they match the current tables (Postgres only)."""
+    from sqlalchemy import text
+
+    from healthsync import sql_sandbox
+
+    engine = create_engine(url)
+    try:
+        if engine.dialect.name != "postgresql":
+            return ""
+        with engine.begin() as conn:
+            if "users" not in inspect(conn).get_table_names():
+                return ""
+            ids = [r[0] for r in conn.execute(text("SELECT id FROM users"))]
+            for uid in ids:
+                sql_sandbox.ensure_user_views(conn, uid)
+        return f" SQL views refreshed for {len(ids)} users."
+    finally:
+        engine.dispose()

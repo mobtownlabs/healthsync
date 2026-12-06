@@ -28,7 +28,10 @@ class FileTokenStore:
         os.chmod(self.directory, 0o700)
 
     def _path(self, name: str) -> Path:
-        return self.directory / f"{name}.json"
+        return self.directory / f"{name.replace('/', '__')}.json"
+
+    def delete(self, name: str) -> None:
+        self._path(name).unlink(missing_ok=True)
 
     def load(self, name: str) -> dict | None:
         path = self._path(name)
@@ -60,6 +63,12 @@ class SsmTokenStore:
         except self.client.exceptions.ParameterNotFound:
             return None
         return json.loads(resp["Parameter"]["Value"])
+
+    def delete(self, name: str) -> None:
+        try:
+            self.client.delete_parameter(Name=self._name(name))
+        except self.client.exceptions.ParameterNotFound:
+            pass
 
     def save(self, name: str, tokens: dict) -> None:
         self.client.put_parameter(

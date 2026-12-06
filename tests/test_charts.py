@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from healthsync import charts, config, meal_tags
 from healthsync.db.models import FoodGroup, GlucoseReading, HealthEvent, LabResult, MedicationDose, session_scope
 from healthsync.db.upsert import upsert_raw
-from tests.test_web import PASS, web  # noqa: F401  (fixture)
+from tests.test_web import LOGIN, PASS, login, web  # noqa: F401  (fixture)
 
 START = datetime(2026, 9, 7)
 
@@ -87,7 +87,7 @@ def test_chart_pages_and_icons(web):  # noqa: F811
     assert web.get("/favicon.ico").status_code == 200
     assert web.get("/apple-touch-icon.png").headers["Content-Type"] == "image/png"
     assert web.get("/charts/glucose").status_code == 302  # login required
-    web.post("/login", data={"passphrase": PASS})
+    login(web)
     _seed()
     for tab in charts.TABS:
         r = web.get(f"/charts/{tab}")
@@ -155,7 +155,7 @@ def test_meal_tagging_refusal_and_missing_key(db, monkeypatch):
     config.get_settings.cache_clear()
     with session_scope() as s:
         r = meal_tags.tag_meals(s)
-    assert r["pending"] == 1 and "No Claude API key" in r["skipped"]
+    assert r["pending"] == 1 and "No Anthropic API key" in r["skipped"]
 
 
 def test_body_zones_follow_age_sex_and_height(db, monkeypatch):
