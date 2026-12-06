@@ -81,6 +81,15 @@ class HealthEvent(Base):
     food_tags: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
 
+class FoodGroup(Base):
+    """Which broad group a specific food tag belongs to ("eggs and toast" -> "Egg dishes")."""
+
+    __tablename__ = "food_groups"
+
+    tag: Mapped[str] = mapped_column(String(100), primary_key=True)
+    group_name: Mapped[str] = mapped_column(String(100))
+
+
 class MedicationDose(Base):
     """`drug` holds the normalized name (queries.normalize_drug)."""
 

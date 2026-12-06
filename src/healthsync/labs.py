@@ -1,0 +1,155 @@
+"""Lab results: standard analyte names, row checks, imports from Claude, and the extraction guide.
+
+Claude reads lab results from a patient portal, PDFs or a tracking sheet and either writes a CSV
+for the Upload page or sends rows straight to the `add_lab_results` MCP tool. Both paths use the
+same columns and the standard names below, so every result lands on the right chart.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date
+from importlib import resources
+
+from sqlalchemy import func, select
+
+# Standard name -> other names labs use. The guide's table is generated from this.
+ANALYTES: dict[str, list[str]] = {
+    "Hemoglobin A1c": ["HbA1c", "A1C", "Glycohemoglobin", "Hemoglobin A1C"],
+    "Glucose": ["Glucose fasting", "Glucose serum", "GLU"],
+    "Total cholesterol": ["Cholesterol", "Cholesterol total"],
+    "LDL cholesterol": ["LDL", "LDL-C", "LDL calculated", "LDL direct"],
+    "HDL cholesterol": ["HDL", "HDL-C"],
+    "Triglycerides": ["TRIG", "Triglyceride"],
+    "Non-HDL cholesterol": ["Non-HDL", "Non HDL cholesterol"],
+    "Apolipoprotein B": ["ApoB", "Apo B"],
+    "Lipoprotein(a)": ["Lp(a)", "Lipoprotein a"],
+    "Insulin": ["Insulin fasting"],
+    "C-peptide": ["C peptide"],
+    "ALT": ["SGPT", "Alanine aminotransferase"],
+    "AST": ["SGOT", "Aspartate aminotransferase"],
+    "Creatinine": ["Creatinine, serum"],
+    "eGFR": ["estimated GFR"],
+    "TSH": ["Thyroid stimulating hormone"],
+    "Vitamin D, 25-OH": ["Vitamin D 25-hydroxy", "25(OH)D"],
+    "Vitamin B12": ["B12", "Cobalamin"],
+    "Testosterone, total": ["Testosterone", "Testosterone total"],
+    "hs-CRP": ["High-sensitivity CRP", "CRP high sensitivity"],
+}
+
+_KEY = re.compile(r"[^a-z0-9()]+")
+
+
+def _key(name: str) -> str:
+    return _KEY.sub(" ", name.casefold()).strip()
+
+
+ALIASES = {_key(alias): std for std, others in ANALYTES.items() for alias in [std, *others]}
+
+LIMITS = {"test": 128, "analyte": 128, "value": 32, "units": 32, "ref_range": 64, "flag": 8, "ordering_doctor": 128, "source": 32}
+FLAGS = {"H", "L", "A", "C", "HH", "LL"}
+
+
+def standard_analyte(name: str) -> str:
+    """The standard name for an analyte, or the name as given when it is not in the table."""
+    clean = " ".join((name or "").split())
+    return ALIASES.get(_key(clean), clean)
+
+
+def _num(value: str) -> float | None:
+    m = re.search(r"-?\d+(\.\d+)?", value or "")
+    return float(m.group()) if m else None
+
+
+def check_row(raw: dict) -> tuple[dict | None, str | None]:
+    """Validate and normalize one row. Returns (row for lab_results, None) or (None, reason)."""
+    get = lambda k: str(raw.get(k) or "").strip()  # noqa: E731
+    try:
+        collected = date.fromisoformat(get("collected"))
+    except ValueError:
+        return None, f"collected must be YYYY-MM-DD, got {get('collected')!r}"
+    if collected > date.today():
+        return None, "collected is in the future"
+    analyte, value = standard_analyte(get("analyte")), get("value")
+    if not analyte:
+        return None, "analyte is empty"
+    if not value:
+        return None, "value is empty"
+    row = {
+        "collected": collected,
+        "test": get("test") or analyte,
+        "analyte": analyte,
+        "value": value,
+        "value_num": _num(value),
+        "units": get("units"),
+        "ref_range": get("ref_range"),
+        "flag": get("flag").upper() or None,
+        "ordering_doctor": get("ordering_doctor"),
+        "source": get("source") or "claude",
+    }
+    for field, limit in LIMITS.items():
+        if row[field] and len(row[field]) > limit:
+            return None, f"{field} is longer than {limit} characters"
+    if row["flag"] and row["flag"] not in FLAGS:
+        return None, f"flag must be one of H, L, A, C or blank, got {row['flag']!r}"
+    return row, None
+
+
+def add_results(session, rows: list[dict], dry_run: bool = False) -> dict:
+    """Check rows and store the valid new ones. Repeats of stored results are skipped."""
+    from healthsync.db.models import LabResult
+    from healthsync.db.upsert import insert_ignore
+
+    good, rejected, seen = [], [], set()
+    for i, raw in enumerate(rows):
+        row, reason = check_row(raw)
+        if reason:
+            rejected.append({"row": i, "reason": reason})
+            continue
+        key = (row["collected"], row["test"], row["analyte"])
+        if key in seen:
+            rejected.append({"row": i, "reason": "repeats an earlier row in this batch (same collected, test, analyte)"})
+            continue
+        seen.add(key)
+        good.append(row)
+    stored = 0
+    if good:
+        existing = set(
+            session.execute(
+                select(LabResult.collected, LabResult.test, LabResult.analyte).where(
+                    LabResult.collected.in_({r["collected"] for r in good})
+                )
+            ).all()
+        )
+        stored = sum(1 for r in good if (r["collected"], r["test"], r["analyte"]) in existing)
+    added = len(good) - stored
+    if good and not dry_run:
+        before = session.scalar(select(func.count()).select_from(LabResult))
+        insert_ignore(session, LabResult, good)
+        session.flush()
+        added = session.scalar(select(func.count()).select_from(LabResult)) - before
+    dates = sorted({r["collected"] for r in good})
+    return {
+        "dry_run": dry_run,
+        "received": len(rows),
+        "added": added,
+        "already_stored": len(good) - added if not dry_run else stored,
+        "rejected": rejected,
+        "renamed_to_standard": sorted({r["analyte"] for r in good if r["analyte"] in ANALYTES}),
+        "dates": [dates[0].isoformat(), dates[-1].isoformat()] if dates else [],
+    }
+
+
+def _analyte_table() -> str:
+    lines = ["| Use this name | Labs may call it |", "|---|---|"]
+    lines += [f"| {std} | {', '.join(others)} |" for std, others in ANALYTES.items()]
+    return "\n".join(lines)
+
+
+def guide(delivery: str = "csv") -> str:
+    """The extraction instructions, for a CSV file ("csv") or the add_lab_results tool ("mcp")."""
+    text = resources.files("healthsync.prompts").joinpath("lab_extraction.md").read_text(encoding="utf-8")
+    text = text.replace("{{ANALYTE_TABLE}}", _analyte_table())
+    other = "mcp" if delivery == "csv" else "csv"
+    text = re.sub(rf"<!-- delivery:{other} -->.*?<!-- /delivery -->\n?", "", text, flags=re.S)
+    return re.sub(r"<!-- /?delivery(:\w+)? -->\n?", "", text)

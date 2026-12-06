@@ -32,11 +32,16 @@ def migrate() -> None:
 
 
 @app.command("group-meals")
-def group_meals(limit: int = typer.Option(0, help="Tag at most this many meals; 0 for all")) -> None:
-    """Group meal descriptions into foods with the Claude API, for the meal charts."""
+def group_meals(
+    limit: int = typer.Option(0, help="Tag at most this many meals; 0 for all"),
+    redo: bool = typer.Option(False, help="Forget existing tags and groups and start over"),
+) -> None:
+    """Group meal descriptions into foods, and foods into groups, with the Claude API."""
     from healthsync import meal_tags
 
     with session_scope() as session:
+        if redo:
+            meal_tags.reset(session)
         result = meal_tags.tag_meals(session, limit=limit or None)
     typer.echo(json.dumps(result))
 

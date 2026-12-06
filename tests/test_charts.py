@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from healthsync import charts, config, meal_tags
-from healthsync.db.models import GlucoseReading, HealthEvent, LabResult, MedicationDose, session_scope
+from healthsync.db.models import FoodGroup, GlucoseReading, HealthEvent, LabResult, MedicationDose, session_scope
 from healthsync.db.upsert import upsert_raw
 from tests.test_web import PASS, web  # noqa: F401  (fixture)
 
@@ -26,11 +26,14 @@ def _seed():
                 (8, "Toast, banana, coffee", 40, ["toast"]),
                 (19, "Rice bowl with beans", 60, ["rice bowl"]),
             ]
-        ]
+        ] + [(START + timedelta(days=1, hours=12), "Rye crackers", 20, ["rye crackers"])]
         for ts, desc, carbs, tags in meals:
             s.add(HealthEvent(ts=ts, kind="meal", detail=desc, carbs_g=carbs, source="clarity_csv", food_tags=tags))
         for k in range(6):
             s.add(MedicationDose(ts=datetime(2026, 7, 1) + timedelta(days=10 * k + (30 if k >= 4 else 0)), drug="examplemed", dose_mg=5, note="", source="web"))
+        s.add(FoodGroup(tag="toast", group_name="Breads"))
+        s.add(FoodGroup(tag="rye crackers", group_name="Breads"))
+        s.add(FoodGroup(tag="rice bowl", group_name="Grain bowls"))
         s.add(LabResult(collected=date(2025, 12, 1), test="Panel", analyte="Hemoglobin A1c", value="5.7", value_num=5.7, units="%", ref_range="<5.7", ordering_doctor="", source="csv"))
         s.add(LabResult(collected=date(2026, 7, 9), test="Panel", analyte="Hemoglobin A1c", value="5.4", value_num=5.4, units="%", ref_range="<5.7", ordering_doctor="", source="csv"))
     with session_scope() as s:
@@ -56,7 +59,12 @@ def test_tabs_build_from_data(db):
     assert len(by_hour["series"][0]["points"]) == 24 and by_hour["refs"][0]["y"] == 145
     assert g[2]["spans"] and g[2]["spans"][0]["label"] == "No examplemed doses"
     rise = next(c for c in m if c["id"] == "rise-by-food")
-    assert {r["label"] for r in rise["rows"]} == {"Toast", "Rice bowl"} and rise["ref"]["value"] is not None
+    tiers = [(r["level"], r["label"], r["few"]) for r in rise["rows"]]
+    groups = [t for t in tiers if t[0] == 0]
+    assert {g[1] for g in groups} == {"Breads", "Grain bowls"}
+    breads = tiers.index((0, "Breads", False))
+    assert tiers[breads + 1] == (1, "Toast", False) and tiers[breads + 2] == (1, "Rye crackers", True)  # small sample last, marked
+    assert rise["ref"]["value"] is not None and rise["table"]["columns"] == ["Group", "Food", "Median rise", "Meals"]
     assert next(c for c in m if c["id"] == "meal-slots")["rows"][0]["label"] == "Breakfast"
     assert {c["id"] for c in b} >= {"weight", "resting-hr", "hrv", "sleep"}
     assert lab[0]["id"] == "lab-a1c" and lab[0]["refs"] == [{"y": 5.7, "label": "under 5.7"}]
@@ -90,7 +98,12 @@ class FakeClient:
 
     def create(self, **kw):
         self.calls.append(kw)
-        ids = [int(line.split(":")[0]) for line in kw["messages"][0]["content"].split("\n") if line[:1].isdigit()]
+        prompt = kw["messages"][0]["content"]
+        if "Food tags to assign" in prompt:
+            tags = prompt.split("Food tags to assign, one per line:\n")[1].split("\n")
+            text = json.dumps({"tags": [{"tag": t, "group": "test group"} for t in tags if t]})
+            return SimpleNamespace(stop_reason=self.stop, content=[SimpleNamespace(type="text", text=text)])
+        ids = [int(line.split(":")[0]) for line in prompt.split("\n") if line[:1].isdigit()]
         text = json.dumps({"meals": [{"id": i, "tags": self.reply} for i in ids]})
         return SimpleNamespace(stop_reason=self.stop, content=[SimpleNamespace(type="text", text=text)])
 
@@ -102,7 +115,7 @@ def test_meal_tagging(db):
         s.add(HealthEvent(ts=START + timedelta(hours=9), kind="meal", detail="", source="clarity_csv"))
     client = FakeClient([" Chicken Wrap ", "x", "y", "z"])
     with session_scope() as s:
-        assert meal_tags.tag_meals(s, client=client) == {"tagged": 1, "pending": 0}
+        assert meal_tags.tag_meals(s, client=client) == {"tagged": 1, "pending": 0, "grouped": 4}
     sent = client.calls[0]
     assert "eggs and toast" in sent["messages"][0]["content"]  # existing vocabulary offered
     assert "Chicken wrap" in sent["messages"][0]["content"] and "2026" not in sent["messages"][0]["content"]
@@ -111,8 +124,14 @@ def test_meal_tagging(db):
         tags = {e.detail: e.food_tags for e in s.query(HealthEvent)}
     assert tags["Chicken wrap"] == ["chicken wrap", "x", "y"]
     with session_scope() as s:
-        assert meal_tags.tag_meals(s, client=client) == {"tagged": 0, "pending": 0}  # nothing left to do
-    assert len(client.calls) == 1
+        assert meal_tags.tag_meals(s, client=client) == {"tagged": 0, "pending": 0, "grouped": 0}  # nothing left to do
+        groups = {g.tag: g.group_name for g in s.query(FoodGroup)}
+    assert len(client.calls) == 2  # one tagging call, one grouping call
+    assert groups == {"chicken wrap": "Test group", "x": "Test group", "y": "Test group", "eggs and toast": "Test group"}
+    with session_scope() as s:
+        meal_tags.reset(s)
+    with session_scope() as s:
+        assert s.query(FoodGroup).count() == 0 and all(e.food_tags is None for e in s.query(HealthEvent))
 
 
 def test_meal_tagging_refusal_and_missing_key(db, monkeypatch):

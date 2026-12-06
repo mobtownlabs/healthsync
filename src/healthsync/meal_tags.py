@@ -1,9 +1,12 @@
-"""Group meal descriptions into foods with one Claude API call per batch of new meals.
+"""Group meal descriptions into foods, and foods into broad groups, with the Claude API.
 
 The meal charts compare glucose rises by food ("tortilla chips", "eggs and toast"), which needs
 the free-text descriptions typed into the Stelo app sorted into a stable set of groups. Only the
 descriptions and the tags already in use are sent: no dates, glucose values or names. Each meal is
 tagged once and the tags are stored, so charts never call the API.
+
+Two tiers: each meal gets specific food tags ("eggs and toast"), and each tag is mapped once to a
+broad group ("Egg dishes") in the food_groups table. The meal chart shows both.
 """
 
 from __future__ import annotations
@@ -15,7 +18,7 @@ import anthropic
 from sqlalchemy import select
 
 from healthsync.config import get_settings
-from healthsync.db.models import HealthEvent
+from healthsync.db.models import FoodGroup, HealthEvent
 
 log = logging.getLogger(__name__)
 
@@ -23,7 +26,30 @@ BATCH = 60
 
 SYSTEM = """You sort short meal descriptions, typed by one person into a glucose-monitor app, into food groups for charts that compare blood-glucose rises by food.
 
-For each meal, return 1 to 3 tags naming its main carbohydrate-relevant foods or dish types, the parts most likely to recur and to move glucose. Tags are lowercase, 1 to 4 words, and specific enough to act on ("blue tortilla chips", "eggs and rye toast", "chicken caesar wrap", "salad", "protein shake", "omelet or frittata", "pizza", "oat milk coffee drink"). Reuse a tag from the existing list whenever it fits, spelled exactly as listed, so the same food is grouped the same way every time. Make a new tag only when none fits. Leave out minor toppings and condiments."""
+For each meal, return 1 to 3 tags naming its main carbohydrate-relevant foods or dish types, the parts most likely to recur and to move glucose. Tags are lowercase, 1 to 4 words, and specific enough to act on ("blue tortilla chips", "eggs and rye toast", "chicken caesar wrap", "salad", "protein shake", "omelet or frittata", "pizza", "oat milk coffee drink").
+
+Use one name for all variants of the same food, so repeats add up: any protein, seed or fruit shake is "protein shake"; any egg dish without bread is "omelet or frittata"; eggs with any bread or toast are "eggs and toast"; any green or grain salad is "salad". Name the food, not its ingredients or brand. Reuse a tag from the existing list whenever it fits, spelled exactly as listed. Make a new tag only when no existing tag is the same food. Leave out minor toppings and condiments."""
+
+GROUP_SYSTEM = """You sort food tags from one person's meal log into broad groups, so a chart can compare blood-glucose rises for each group and for each food within it.
+
+Assign every tag to exactly one group. Use 6 to 12 groups in total, named in sentence case with 1 to 4 words, for example "Egg dishes", "Breads and toast", "Chips and tortillas", "Wraps and sandwiches", "Salads", "Shakes and smoothies", "Coffee and milk drinks", "Yogurt and cereal", "Pizza and pasta", "Mexican dishes", "Desserts and sweets", "Meat and protein plates". Group by what drives the glucose response (the main carbohydrate or the dish type). Reuse a group from the existing list whenever it fits, spelled exactly as listed."""
+
+GROUP_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "tags": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"tag": {"type": "string"}, "group": {"type": "string"}},
+                "required": ["tag", "group"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["tags"],
+    "additionalProperties": False,
+}
 
 SCHEMA = {
     "type": "object",
@@ -53,6 +79,23 @@ def existing_tags(session) -> list[str]:
     return sorted(tags)
 
 
+def _structured(client: anthropic.Anthropic, model: str, system: str, schema: dict, prompt: str) -> dict:
+    response = client.beta.messages.create(
+        model=model,
+        max_tokens=16000,
+        betas=["server-side-fallback-2026-07-01"],
+        fallbacks="default",
+        system=system,
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema}},
+        messages=[{"role": "user", "content": prompt}],
+    )
+    if response.stop_reason == "refusal":
+        raise RuntimeError("Claude declined to group these meals.")
+    if response.stop_reason == "max_tokens":
+        raise RuntimeError("The meal grouping response was cut off.")
+    return json.loads(next(b.text for b in response.content if b.type == "text"))
+
+
 def _ask(client: anthropic.Anthropic, model: str, vocabulary: list[str], meals: list[HealthEvent]) -> dict[int, list[str]]:
     listing = "\n".join(f"{m.id}: {' '.join(m.detail.split())}" for m in meals)
     prompt = (
@@ -61,31 +104,53 @@ def _ask(client: anthropic.Anthropic, model: str, vocabulary: list[str], meals: 
         + "\n\nMeals, one per line as id: description:\n"
         + listing
     )
-    response = client.beta.messages.create(
-        model=model,
-        max_tokens=16000,
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",
-        system=SYSTEM,
-        output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
-        messages=[{"role": "user", "content": prompt}],
-    )
-    if response.stop_reason == "refusal":
-        raise RuntimeError("Claude declined to group these meals.")
-    if response.stop_reason == "max_tokens":
-        raise RuntimeError("The meal grouping response was cut off.")
-    text = next(b.text for b in response.content if b.type == "text")
+    data = _structured(client, model, SYSTEM, SCHEMA, prompt)
     wanted = {m.id for m in meals}
     out: dict[int, list[str]] = {}
-    for item in json.loads(text)["meals"]:
+    for item in data["meals"]:
         if item["id"] in wanted:
             tags = [" ".join(t.lower().split()) for t in item["tags"] if t.strip()][:3]
             out[item["id"]] = tags
     return out
 
 
+def group_tags(session, client: anthropic.Anthropic, model: str) -> int:
+    """Map food tags that have no group yet to a broad group. Returns how many were mapped."""
+    mapped = {g.tag for g in session.scalars(select(FoodGroup))}
+    unmapped = [t for t in existing_tags(session) if t not in mapped]
+    if not unmapped:
+        return 0
+    groups = sorted({g.group_name for g in session.scalars(select(FoodGroup))})
+    prompt = (
+        "Existing groups (reuse these when they fit):\n"
+        + ("\n".join(groups) if groups else "(none yet)")
+        + "\n\nFood tags to assign, one per line:\n"
+        + "\n".join(unmapped)
+    )
+    data = _structured(client, model, GROUP_SYSTEM, GROUP_SCHEMA, prompt)
+    wanted = set(unmapped)
+    count = 0
+    for item in data["tags"]:
+        tag, group = item["tag"].strip().lower(), " ".join(item["group"].split())
+        if tag in wanted and group:
+            session.merge(FoodGroup(tag=tag, group_name=group[:1].upper() + group[1:]))
+            wanted.discard(tag)
+            count += 1
+    session.flush()
+    return count
+
+
+def reset(session) -> None:
+    """Forget all tags and groups, so the next tag_meals run starts fresh."""
+    session.query(FoodGroup).delete()
+    for meal in session.scalars(select(HealthEvent).where(HealthEvent.food_tags.is_not(None))):
+        meal.food_tags = None
+    session.flush()
+
+
 def tag_meals(session, client: anthropic.Anthropic | None = None, limit: int | None = None) -> dict:
-    """Tag meals that have a description and no tags yet. Returns counts; never raises for a missing key."""
+    """Tag meals that have a description and no tags yet, then group new tags.
+    Returns counts; never raises for a missing key."""
     settings = get_settings()
     pending = session.scalars(
         select(HealthEvent)
@@ -93,10 +158,10 @@ def tag_meals(session, client: anthropic.Anthropic | None = None, limit: int | N
         .order_by(HealthEvent.ts)
         .limit(limit)
     ).all()
-    if not pending:
-        return {"tagged": 0, "pending": 0}
     if client is None:
         if not settings.anthropic_api_key:
+            if not pending:
+                return {"tagged": 0, "pending": 0}
             return {"tagged": 0, "pending": len(pending), "skipped": "No Claude API key is set."}
         client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
     tagged = 0
@@ -108,4 +173,5 @@ def tag_meals(session, client: anthropic.Anthropic | None = None, limit: int | N
                 meal.food_tags = result[meal.id]
                 tagged += 1
         session.flush()
-    return {"tagged": tagged, "pending": len(pending) - tagged}
+    grouped = group_tags(session, client, settings.meal_tag_model)
+    return {"tagged": tagged, "pending": len(pending) - tagged, "grouped": grouped}
