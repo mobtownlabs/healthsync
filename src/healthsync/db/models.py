@@ -82,6 +82,21 @@ class HealthEvent(Base):
     food_tags: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
 
 
+class BloodPressure(Base):
+    """One blood pressure reading (a cuff such as Garmin Index BPM, or a clinic visit)."""
+
+    __tablename__ = "blood_pressure"
+    __table_args__ = (UniqueConstraint("ts", name="uq_blood_pressure_ts"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime, index=True)
+    systolic: Mapped[int] = mapped_column(Integer)
+    diastolic: Mapped[int] = mapped_column(Integer)
+    pulse: Mapped[int | None] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(32), default="manual")
+    note: Mapped[str] = mapped_column(Text, default="")
+
+
 class FoodGroup(Base):
     """Which broad group a specific food tag belongs to ("eggs and toast" -> "Egg dishes")."""
 

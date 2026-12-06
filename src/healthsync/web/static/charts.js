@@ -370,6 +370,7 @@
       tile.appendChild(html("div", "viz-tile-label", t.label));
       tile.appendChild(html("div", "viz-tile-value", t.value));
       tile.appendChild(html("div", "viz-tile-context", t.context));
+      if (t.status) tile.appendChild(html("div", "viz-tile-status", t.status));
       wrap.appendChild(tile);
     });
     root.appendChild(wrap);

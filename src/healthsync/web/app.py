@@ -223,7 +223,7 @@ def create_app() -> Flask:
             status=status,
             recent=recent,
             uploads=uploads,
-            kinds={**KINDS, "labs_mcp": "Lab results from Claude", "unknown": "Unknown"},
+            kinds={**KINDS, "labs_mcp": "Lab results from Claude", "bp_mcp": "Blood pressure from Claude", "unknown": "Unknown"},
         )
 
     @app.route("/upload", methods=["GET", "POST"])

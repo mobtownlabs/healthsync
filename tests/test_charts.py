@@ -55,9 +55,12 @@ def test_tabs_build_from_data(db):
         m = charts.build(s, "meals")
         b = charts.build(s, "body")
         lab = charts.build(s, "labs")
-    assert [c["id"] for c in g] == ["glucose-tiles", "glucose-by-hour", "glucose-weekly", "glucose-tir-daily"]
+    assert [c["id"] for c in g] == ["glucose-tiles", "glucose-by-hour", "glucose-weekly", "glucose-overnight", "glucose-tir-daily"]
     by_hour = g[1]
-    assert len(by_hour["series"][0]["points"]) == 24 and by_hour["refs"][0]["y"] == 145
+    assert len(by_hour["series"][0]["points"]) == 24
+    assert {"label": "Healthy range", "min": 70, "max": 140, "level": "good"} in by_hour["zones"] and "Stelo" in by_hour["zone_source"]
+    assert all(t["status"] for t in g[0]["tiles"])  # each tile names its zone
+    assert g[3]["zones"] and g[4]["zones"] and "70 to 140" in g[4]["subtitle"]
     assert g[2]["spans"] and g[2]["spans"][0]["label"] == "No examplemed doses"
     rise = next(c for c in m if c["id"] == "rise-by-food")
     tiers = [(r["level"], r["label"], r["few"]) for r in rise["rows"]]
@@ -153,3 +156,65 @@ def test_meal_tagging_refusal_and_missing_key(db, monkeypatch):
     with session_scope() as s:
         r = meal_tags.tag_meals(s)
     assert r["pending"] == 1 and "No Claude API key" in r["skipped"]
+
+
+def test_body_zones_follow_age_sex_and_height(db, monkeypatch):
+    from healthsync.body_references import zones_for
+
+    monkeypatch.setenv("HEALTHSYNC_SEX", "male")
+    monkeypatch.setenv("HEALTHSYNC_BIRTH_DATE", (date.today().replace(year=date.today().year - 47)).isoformat())
+    monkeypatch.setenv("HEALTHSYNC_HEIGHT_CM", str(66 * 2.54))
+    config.get_settings.cache_clear()
+    st = config.get_settings()
+    assert st.age == 47
+    weight = zones_for("weight_lb", st)
+    healthy = next(z for z in weight["zones"] if z["label"] == "Healthy weight")
+    assert (healthy["min"], healthy["max"]) == (114.6, 154.9)  # BMI 18.5 and 25 at 5 ft 6 in
+    vo2 = zones_for("vo2max", st)
+    assert [z.get("min") for z in vo2["zones"]] == [None, 38.5, 42.4, 46.4, 52.5] and "40 to 49" in vo2["note"]
+    assert zones_for("sleep_hours", st)["zones"][2] == {"label": "Recommended", "min": 7, "max": 9.5, "level": "good"}
+    monkeypatch.setenv("HEALTHSYNC_SEX", "")
+    monkeypatch.setenv("HEALTHSYNC_HEIGHT_CM", "0")
+    config.get_settings.cache_clear()
+    assert zones_for("vo2max", config.get_settings()) is None and zones_for("weight_lb", config.get_settings()) is None
+
+
+def test_blood_pressure_tool_and_charts(db):
+    from healthsync import vitals
+
+    readings = [
+        {"when": "2026-11-20T07:30", "systolic": 124, "diastolic": 79, "pulse": 56, "source": "garmin_bpm"},
+        {"when": "2026-11-21T07:31", "systolic": 131, "diastolic": 84},
+        {"when": "2026-11-21T07:31", "systolic": 130, "diastolic": 83},  # same time
+        {"when": "2026-11-22T07:30", "systolic": 70, "diastolic": 90},  # diastolic above systolic
+    ]
+    with session_scope() as s:
+        dry = vitals.add_readings(s, readings, dry_run=True)
+    assert (dry["added"], [r["row"] for r in dry["rejected"]]) == (2, [2, 3])
+    with session_scope() as s:
+        assert vitals.add_readings(s, readings)["added"] == 2
+    with session_scope() as s:
+        again = vitals.add_readings(s, readings[:1])
+        body = charts.build(s, "body")
+    assert (again["added"], again["already_stored"]) == (0, 1)
+    sysc = next(c for c in body if c.get("id") == "bp-systolic")
+    assert [p[1] for p in sysc["series"][0]["points"]] == [124, 131] and sysc["zones"][1]["label"] == "Normal"
+    assert any(c.get("title") == "Blood pressure" for c in body if c["type"] == "heading")
+
+
+def test_heart_zones_by_age_and_sex(monkeypatch):
+    from healthsync.body_references import zones_for
+
+    monkeypatch.setenv("HEALTHSYNC_SEX", "male")
+    monkeypatch.setenv("HEALTHSYNC_BIRTH_DATE", (date.today().replace(year=date.today().year - 47)).isoformat())
+    config.get_settings.cache_clear()
+    st = config.get_settings()
+    hr = zones_for("lowest_hr", st)
+    assert [z.get("max") for z in hr["zones"]] == [40, 61, 70, 85, None]
+    hrv = zones_for("hrv", st)
+    assert [z.get("max") for z in hrv["zones"]] == [12, 17, 25, None] and "40s" in hrv["note"]
+    for metric in ("bmi", "body_fat_pct", "sleep_hours", "training_hours", "systolic", "diastolic", "glucose_level",
+                   "mean_glucose", "gmi", "tir_pct", "cv_pct", "overnight_median"):
+        zones = zones_for(metric, st)["zones"]
+        assert zones[0].get("min") is None and zones[-1].get("max") is None, metric
+        assert all(a["max"] == b["min"] for a, b in zip(zones, zones[1:], strict=False)), metric

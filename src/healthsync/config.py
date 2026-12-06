@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     timezone: str = "UTC"
     # "male" or "female": picks sex-specific lab reference zones. Empty shows only zones that apply to both.
     sex: str = ""
+    # For age- and height-based healthy ranges. Birth date as YYYY-MM-DD; height in centimetres.
+    birth_date: str = ""
+    height_cm: float = 0.0
 
     # Personal details stay out of the repo. Set them in a local .env or, on AWS, as SSM
     # parameters under /healthsync/config/ (OWNER_NAME, MEDICATIONS, TIMEZONE).
@@ -50,6 +53,17 @@ class Settings(BaseSettings):
     meal_tag_model: str = "claude-opus-5-5"
     # S3 bucket for raw uploads and database backups (set on AWS).
     s3_bucket: str = ""
+
+    @property
+    def age(self) -> int | None:
+        from datetime import date
+
+        try:
+            b = date.fromisoformat(self.birth_date)
+        except ValueError:
+            return None
+        t = date.today()
+        return t.year - b.year - ((t.month, t.day) < (b.month, b.day))
 
     @property
     def medication_list(self) -> list[str]:

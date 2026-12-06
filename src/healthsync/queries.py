@@ -281,23 +281,47 @@ def workouts(session: Session, start: date, end: date) -> list[dict]:
 
 
 def weight(session: Session, start: date, end: date) -> list[dict]:
+    """Each Garmin weigh-in with the scale's body composition, oldest first."""
+    g_to_lb = 2.20462 / 1000
     out = []
     for r in _raw(session, "garmin", ["weight_range"], start, end):
         p = r.payload
         grams = _dig(p, "weight", "latestWeight.weight")
-        if grams:
-            kg = grams / 1000 if grams > 1000 else grams
-            out.append(
-                {
-                    "day": r.day.isoformat(),
-                    "weight_lb": round(kg * 2.20462, 1),
-                    "body_fat_pct": _dig(p, "bodyFat", "latestWeight.bodyFat"),
-                    "muscle_mass_lb": round(_dig(p, "muscleMass", "latestWeight.muscleMass") / 1000 * 2.20462, 1)
-                    if (_dig(p, "muscleMass", "latestWeight.muscleMass") or 0) > 1000
-                    else None,
-                }
-            )
+        if not grams:
+            continue
+        kg = grams / 1000 if grams > 1000 else grams
+        muscle = _dig(p, "muscleMass", "latestWeight.muscleMass")
+        bone = _dig(p, "boneMass", "latestWeight.boneMass")
+        out.append(
+            {
+                "day": r.day.isoformat(),
+                "ts": _dig(p, "timestampGMT", "date") or 0,
+                "weight_lb": round(kg * 2.20462, 1),
+                "bmi": round(_dig(p, "bmi", "latestWeight.bmi"), 1) if _dig(p, "bmi", "latestWeight.bmi") else None,
+                "body_fat_pct": _dig(p, "bodyFat", "latestWeight.bodyFat"),
+                "body_water_pct": _dig(p, "bodyWater", "latestWeight.bodyWater"),
+                "muscle_mass_lb": round(muscle * g_to_lb, 1) if (muscle or 0) > 1000 else None,
+                "bone_mass_lb": round(bone * g_to_lb, 1) if (bone or 0) > 100 else None,
+            }
+        )
+    out.sort(key=lambda w: (w["day"], w["ts"]))
+    for w in out:
+        w.pop("ts")
     return out
+
+
+def blood_pressure(session: Session, start: date, end: date) -> list[dict]:
+    from healthsync.db.models import BloodPressure
+
+    rows = session.scalars(
+        select(BloodPressure)
+        .where(BloodPressure.ts >= datetime.combine(start, time()), BloodPressure.ts < datetime.combine(end + timedelta(days=1), time()))
+        .order_by(BloodPressure.ts)
+    )
+    return [
+        {"ts": r.ts.isoformat(timespec="minutes"), "systolic": r.systolic, "diastolic": r.diastolic, "pulse": r.pulse, "source": r.source}
+        for r in rows
+    ]
 
 
 def fitness(session: Session, start: date, end: date) -> list[dict]:

@@ -29,6 +29,17 @@ from healthsync.security import throttle, verify_passphrase
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 
 
+class BPReading(BaseModel):
+    """One blood pressure reading."""
+
+    when: str = Field(description="Local date and time of the reading, e.g. 2026-11-20T07:30")
+    systolic: int = Field(description="Systolic pressure, mmHg")
+    diastolic: int = Field(description="Diastolic pressure, mmHg")
+    pulse: int | None = Field(None, description="Pulse, bpm, if shown")
+    source: str = Field("", description="garmin_bpm, clinic, or another short source name")
+    note: str = Field("", description="Optional note, e.g. arm or position")
+
+
 class LabRow(BaseModel):
     """One lab result. Only collected, analyte and value are required."""
 
@@ -48,7 +59,9 @@ def instructions(settings) -> str:
     return f"""{whose} personal health data: Stelo CGM glucose (every 5 min), meals
 logged in Stelo with descriptions, Oura sleep/readiness/HRV/activity, Garmin HRV, VO2 max,
 weight and workouts, medication doses{meds} and lab results. To load lab results from a patient
-portal, reports or a spreadsheet, call lab_import_guide first and follow it.
+portal, reports or a spreadsheet, call lab_import_guide first and follow it. Blood pressure readings
+(a Garmin Index BPM cuff via the Garmin Connect blood pressure page, or clinic visits) go to
+add_blood_pressure.
 Dates are ISO (YYYY-MM-DD) in {settings.timezone}. Glucose is mg/dL. Prefer the specific tools;
 use run_sql only when none fits. This is personal health information, not for sharing."""
 
@@ -244,6 +257,38 @@ client read your data.</p>{f'<p class=e>{html.escape(error)}</p>' if error else 
         return result
 
     @server.tool(annotations=READ)
+    def blood_pressure(start: str | None = None, end: str | None = None) -> list[dict]:
+        """Blood pressure readings (systolic, diastolic, pulse, source), default the last 365 days."""
+        s_d, e_d = _range(start, end, 365)
+        with session_scope() as s:
+            return queries.blood_pressure(s, s_d, e_d)
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True))
+    def add_blood_pressure(readings: list[BPReading], dry_run: bool = False) -> dict:
+        """Store blood pressure readings in healthsync. Garmin's API does not share blood pressure, so
+        readings from a Garmin Index BPM cuff come from the Garmin Connect blood pressure page or app,
+        and clinic readings from visit notes. Send readings here directly rather than uploading a file.
+        Each reading is checked; invalid ones come back in `rejected`, and a reading at the same time
+        as a stored one is skipped. dry_run true saves nothing. At most 500 readings per call."""
+        from healthsync import vitals
+
+        if len(readings) > 500:
+            return {"error": "Send at most 500 readings per call."}
+        with session_scope() as s:
+            result = vitals.add_readings(s, [r.model_dump() for r in readings], dry_run=dry_run)
+            if not dry_run:
+                queries.record_upload(
+                    s,
+                    kind="bp_mcp",
+                    filename="",
+                    status="ok" if result["added"] or not result["rejected"] else "failed",
+                    summary=f"{result['added']} blood pressure readings added, {result['already_stored']} already stored, "
+                    f"{len(result['rejected'])} rejected.",
+                    error="; ".join(f"row {r['row']}: {r['reason']}" for r in result["rejected"][:10]),
+                )
+        return result
+
+    @server.tool(annotations=READ)
     def sync_status() -> dict:
         """When each data source last synced and any error, plus the latest uploads."""
         with session_scope() as s:
@@ -259,7 +304,7 @@ client read your data.</p>{f'<p class=e>{html.escape(error)}</p>' if error else 
     @server.tool(annotations=READ)
     def run_sql(query: str, limit: int = 200) -> dict:
         """Read-only SQL against the database (Postgres). Tables: glucose_readings, health_events,
-        medication_doses, lab_results, raw_records (source, kind, day, payload JSON), sync_state, uploads.
+        medication_doses, lab_results, blood_pressure, raw_records (source, kind, day, payload JSON), sync_state, uploads.
         Only one SELECT or WITH statement. At most 500 rows."""
         return run_readonly_sql(query, limit)
 
