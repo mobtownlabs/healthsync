@@ -4086,6 +4086,10 @@
           "glucose": {
             "$ref": "#/components/schemas/DashboardGlucose"
           },
+          "highlights": {
+            "$ref": "#/components/schemas/Highlights",
+            "description": "Key measures against the person's own recent baseline, for the home screen"
+          },
           "recent_uploads": {
             "items": {
               "$ref": "#/components/schemas/UploadRecord"
@@ -4113,6 +4117,7 @@
         "required": [
           "sync",
           "glucose",
+          "highlights",
           "recent_uploads",
           "recent_doses",
           "schedule",
@@ -4434,6 +4439,241 @@
           "message"
         ],
         "title": "GarminLoginResult",
+        "type": "object"
+      },
+      "HighlightMetric": {
+        "properties": {
+          "key": {
+            "description": "tir, sleep, hrv, resting_hr, steps, weight or systolic",
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "link": {
+            "description": "Where the tile leads, for example charts/glucose or charts/body",
+            "title": "Link",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Average over the recent window, or null with no recent data",
+            "title": "Value"
+          },
+          "baseline": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Average over the baseline window just before it",
+            "title": "Baseline"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "enum": [
+                  "better",
+                  "worse",
+                  "steady"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when there is no baseline or no healthy range to judge by",
+            "title": "Direction"
+          },
+          "display": {
+            "description": "The value ready to show, or 'No recent data'",
+            "title": "Display",
+            "type": "string"
+          },
+          "change_text": {
+            "description": "For example 'up 4 ms from your previous 4 weeks'",
+            "title": "Change Text",
+            "type": "string"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HighlightZone"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest day with data; the windows end here",
+            "title": "As Of"
+          },
+          "spark": {
+            "description": "Daily values over both windows, for a sparkline",
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Spark",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "unit",
+          "link",
+          "value",
+          "baseline",
+          "change",
+          "direction",
+          "display",
+          "change_text",
+          "zone",
+          "as_of",
+          "spark"
+        ],
+        "title": "HighlightMetric",
+        "type": "object"
+      },
+      "HighlightSummary": {
+        "properties": {
+          "improving": {
+            "title": "Improving",
+            "type": "integer"
+          },
+          "worse": {
+            "title": "Worse",
+            "type": "integer"
+          },
+          "steady": {
+            "title": "Steady",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "improving",
+          "worse",
+          "steady",
+          "total",
+          "text"
+        ],
+        "title": "HighlightSummary",
+        "type": "object"
+      },
+      "HighlightWindow": {
+        "properties": {
+          "recent_days": {
+            "title": "Recent Days",
+            "type": "integer"
+          },
+          "baseline_days": {
+            "title": "Baseline Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "recent_days",
+          "baseline_days"
+        ],
+        "title": "HighlightWindow",
+        "type": "object"
+      },
+      "HighlightZone": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "level": {
+            "description": "good, warning, serious or critical",
+            "title": "Level",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "level"
+        ],
+        "title": "HighlightZone",
+        "type": "object"
+      },
+      "Highlights": {
+        "properties": {
+          "window": {
+            "$ref": "#/components/schemas/HighlightWindow"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/HighlightSummary"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/HighlightMetric"
+            },
+            "title": "Metrics",
+            "type": "array"
+          }
+        },
+        "required": [
+          "window",
+          "summary",
+          "metrics"
+        ],
+        "title": "Highlights",
         "type": "object"
       },
       "InviteIn": {

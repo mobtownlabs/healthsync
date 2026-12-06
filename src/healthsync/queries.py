@@ -1073,6 +1073,142 @@ def profile_summary() -> dict:
 STALE_GLUCOSE_DAYS = 7
 
 
+# ---------------------------------------------------------------- home page highlights
+
+# Each highlight: label, unit, how to show the value, the healthy-range metric for its zone,
+# which way is better ("up", "down" or "range": toward the good zone), what counts as no real
+# change (absolute, or relative when rel=True), the recent and baseline windows in days, and
+# where the tile links.
+HIGHLIGHTS = [
+    {"key": "tir", "label": "Glucose in range", "unit": "%", "fmt": "{:.0f}%", "zone": "tir_pct", "better": "up",
+     "steady": 2, "recent": 7, "baseline": 28, "link": "charts/glucose", "change_fmt": "{:.0f} points"},
+    {"key": "sleep", "label": "Sleep", "unit": "h", "fmt": "{:.1f} h", "zone": "sleep_hours", "better": "range",
+     "steady": 0.25, "recent": 7, "baseline": 28, "link": "charts/body"},
+    {"key": "hrv", "label": "HRV", "unit": "ms", "fmt": "{:.0f} ms", "zone": "hrv", "better": "up",
+     "steady": 0.05, "rel": True, "recent": 7, "baseline": 28, "link": "charts/body"},
+    {"key": "resting_hr", "label": "Resting heart rate", "unit": "bpm", "fmt": "{:.0f} bpm", "zone": "lowest_hr", "better": "down",
+     "steady": 1.5, "recent": 7, "baseline": 28, "link": "charts/body"},
+    {"key": "steps", "label": "Steps", "unit": "steps", "fmt": "{:,.0f}", "zone": "steps", "better": "up",
+     "steady": 0.07, "rel": True, "recent": 7, "baseline": 28, "link": "charts/body"},
+    {"key": "weight", "label": "Weight", "unit": "lb", "fmt": "{:.1f} lb", "zone": "weight_lb", "better": "range",
+     "steady": 0.005, "rel": True, "recent": 7, "baseline": 28, "link": "charts/body", "min_baseline": 1, "stale": 21},
+    {"key": "systolic", "label": "Blood pressure (systolic)", "unit": "mmHg", "fmt": "{:.0f} mmHg", "zone": "systolic", "better": "down",
+     "steady": 3, "recent": 30, "baseline": 90, "link": "charts/body", "min_baseline": 1, "stale": 45},
+]
+HIGHLIGHT_STALE_DAYS = 10  # older than this, a metric shows as "no recent data" (unless it sets its own "stale")
+
+
+def _daily_series(session: Session, key: str, start: date, end: date) -> list[tuple[date, float]]:
+    """One value per day for a highlight (days without data are left out)."""
+    by_day: dict[date, list[float]] = defaultdict(list)
+    if key == "tir":
+        for d in glucose_by_period(session, start, end, "day"):
+            if d.get("time_70_140_pct") is not None:
+                by_day[date.fromisoformat(d["period_start"])].append(d["time_70_140_pct"])
+    elif key in ("sleep", "hrv", "resting_hr"):
+        field = {"sleep": "sleep_hours", "hrv": "avg_hrv_ms", "resting_hr": "lowest_hr_bpm"}[key]
+        for n in sleep_recovery(session, start, end):
+            if n.get(field):
+                by_day[date.fromisoformat(n["day"])].append(float(n[field]))
+    elif key == "steps":
+        for r in steps(session, start, end):
+            by_day[date.fromisoformat(r["day"])].append(float(r["steps"]))
+    elif key == "weight":
+        for w in weight(session, start, end):
+            if w.get("weight_lb"):
+                by_day[date.fromisoformat(w["day"][:10])].append(float(w["weight_lb"]))
+    elif key == "systolic":
+        for r in blood_pressure(session, start, end):
+            by_day[date.fromisoformat(r["ts"][:10])].append(float(r["systolic"]))
+    return sorted((d, statistics.fmean(v)) for d, v in by_day.items())
+
+
+def _zone(metric: str, value: float | None) -> dict | None:
+    from healthsync.body_references import zones_for
+    from healthsync.tenancy import current_profile
+
+    ref = zones_for(metric, current_profile()) if value is not None else None
+    for z in (ref or {}).get("zones", []):
+        if (z.get("min") is None or value >= z["min"]) and (z.get("max") is None or value < z["max"]):
+            return {"label": z["label"], "level": z.get("level", "")}
+    return None
+
+
+def _distance_to_good(metric: str, value: float) -> float | None:
+    """How far a value is from the nearest good zone (0 inside it), or None without zones."""
+    from healthsync.body_references import zones_for
+    from healthsync.tenancy import current_profile
+
+    goods = [z for z in (zones_for(metric, current_profile()) or {}).get("zones", []) if z.get("level") == "good"]
+    if not goods:
+        return None
+    return min(max((z.get("min") if z.get("min") is not None else value) - value, 0)
+               + max(value - (z.get("max") if z.get("max") is not None else value), 0) for z in goods)
+
+
+def home_highlights(session: Session, today: date | None = None) -> dict:
+    """Key measures for the home page: each one's recent average against the person's own
+    baseline just before it, whether that is better, worse or steady, its healthy-range zone,
+    and a short daily series for a sparkline. Each measure's window ends at its own latest data,
+    so a glucose upload from a few days ago still counts. Data older than ten days (21 for weight,
+    45 for blood pressure, which are measured less often) counts as no recent data."""
+    today = today or date.today()
+    metrics, judged = [], []
+    for h in HIGHLIGHTS:
+        span = h["recent"] + h["baseline"]
+        stale_after = h.get("stale", HIGHLIGHT_STALE_DAYS)
+        series = _daily_series(session, h["key"], today - timedelta(days=span + stale_after), today)
+        item = {"key": h["key"], "label": h["label"], "unit": h["unit"], "link": h["link"], "value": None, "baseline": None,
+                "change": None, "direction": None, "display": "", "change_text": "", "zone": None, "as_of": None, "spark": []}
+        if not series or (today - series[-1][0]).days > stale_after:
+            item["display"] = "No recent data"
+            metrics.append(item)
+            continue
+        anchor = series[-1][0]
+        recent = [v for d, v in series if (anchor - d).days < h["recent"]]
+        base = [v for d, v in series if h["recent"] <= (anchor - d).days < span]
+        value = statistics.fmean(recent)
+        item.update(value=round(value, 2), as_of=anchor.isoformat(), display=h["fmt"].format(value), zone=_zone(h["zone"], value),
+                    spark=[[d.isoformat(), round(v, 2)] for d, v in series if (anchor - d).days < span])
+        if len(base) >= h.get("min_baseline", 3):
+            baseline = statistics.fmean(base)
+            change = value - baseline
+            item.update(baseline=round(baseline, 2), change=round(change, 2))
+            limit = h["steady"] * abs(baseline) if h.get("rel") else h["steady"]
+            if abs(change) <= limit:
+                direction = "steady"
+            elif h["better"] == "range":
+                near_now, near_before = _distance_to_good(h["zone"], value), _distance_to_good(h["zone"], baseline)
+                if near_now is None:
+                    direction = None  # no healthy range to judge by (for example, no height set)
+                elif near_now < near_before:
+                    direction = "better"
+                elif near_now > near_before:
+                    direction = "worse"
+                else:
+                    direction = "steady"  # moved within the healthy range
+            else:
+                direction = "better" if (change > 0) == (h["better"] == "up") else "worse"
+            item["direction"] = direction
+            amount = h.get("change_fmt", h["fmt"]).format(abs(change))
+            item["change_text"] = (f"{'up' if change > 0 else 'down'} {amount} from your previous "
+                                   f"{h['baseline'] // 7 if h['baseline'] % 7 == 0 else h['baseline']} "
+                                   f"{'weeks' if h['baseline'] % 7 == 0 else 'days'}") if direction != "steady" else "about the same as before"
+            if direction is not None:
+                judged.append(direction)
+        metrics.append(item)
+    better, worse, steady = judged.count("better"), judged.count("worse"), judged.count("steady")
+    if judged:
+        text = f"Better on {better} of {len(judged)} measures than your own recent baseline"
+        text += f", worse on {worse}" if worse else ""
+        text += f", steady on {steady}." if steady else "."
+    else:
+        text = "Not enough recent data to compare yet. Connect your devices and check back in a week."
+    return {"window": {"recent_days": 7, "baseline_days": 28},
+            "summary": {"improving": better, "worse": worse, "steady": steady, "total": len(judged), "text": text},
+            "metrics": metrics}
+
+
 def dashboard(session: Session, now: datetime | None = None) -> dict:
     """What the home page shows: each automatic source with its traffic light, glucose freshness
     and the latest 7 days of readings, recent uploads and doses, and the sync schedule."""
@@ -1096,6 +1232,7 @@ def dashboard(session: Session, now: datetime | None = None) -> dict:
             "stale": latest is not None and (now - latest).days >= STALE_GLUCOSE_DAYS,
             "last_7_days": week,
         },
+        "highlights": home_highlights(session, (now or datetime.now()).date()),
         "recent_uploads": upload_history(session, 10),
         "recent_doses": list(reversed(doses(session, date.today() - timedelta(days=60), date.today())[-5:])),
         "schedule": timefmt.schedule_text(),
