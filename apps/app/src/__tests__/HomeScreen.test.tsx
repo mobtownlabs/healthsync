@@ -73,6 +73,8 @@ const HIGHLIGHTS: Highlights = {
       baseline: 102.5,
       change: -4.5,
       direction: 'better',
+      change_text: 'down 4.5 mg/dL from your previous 4 weeks',
+      as_of: '2026-12-05',
       zone: { label: 'Typical without diabetes', level: 'good' },
       link: 'charts/glucose',
       spark: [
@@ -90,6 +92,8 @@ const HIGHLIGHTS: Highlights = {
       baseline: 59,
       change: 3,
       direction: 'worse',
+      change_text: 'up 3 bpm from your previous 4 weeks',
+      as_of: '2026-12-05',
       zone: null,
       link: 'charts/body',
       spark: [],
@@ -137,12 +141,16 @@ describe('HomeScreen', () => {
     expect(screen.getByText('Last 14 days against the 90 days before.')).toBeTruthy();
 
     expect(screen.getByText('98 mg/dL')).toBeTruthy();
-    expect(screen.getByText('↓ 4.5 mg/dL, better')).toBeTruthy();
+    expect(screen.getByText('↓ down 4.5 mg/dL from your previous 4 weeks, better')).toBeTruthy();
     expect(screen.getByText('Typical without diabetes')).toBeTruthy();
-    expect(screen.getByText('↑ 3 bpm, worse')).toBeTruthy();
+    expect(screen.getByText('↑ up 3 bpm from your previous 4 weeks, worse')).toBeTruthy();
     // One sparkline: the second metric has no points.
     expect(screen.getAllByTestId('sparkline', { includeHiddenElements: true })).toHaveLength(1);
-    expect(screen.getByLabelText(/Mean glucose, 98 mg\/dL, down 4\.5 mg\/dL/)).toBeTruthy();
+    expect(
+      screen.getByLabelText(
+        /Mean glucose, 98 mg\/dL, down 4\.5 mg\/dL from your previous 4 weeks, better/,
+      ),
+    ).toBeTruthy();
 
     // The sections below the tiles.
     expect(screen.getByText('Connections')).toBeTruthy();

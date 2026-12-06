@@ -19,37 +19,15 @@ export type LegalText = S['LegalText'];
 export type LegalSection = S['LegalSection'];
 export type ProfilePatch = S['ProfilePatch'];
 
+/** Home page highlights: each key measure against the person's own baseline. */
+export type Highlights = S['Highlights'];
+export type HighlightMetric = S['HighlightMetric'];
+export type HighlightDirection = HighlightMetric['direction'];
+
 /**
- * Home page highlights. The server adds `highlights` to GET /api/v1/dashboard; until the OpenAPI
- * document has it, the app declares the shape here and treats it as optional. Once
- * `npm run api:types` brings it in, this can become an alias of the generated type.
+ * The dashboard, with highlights optional so the app still works against a server from before
+ * they were added.
  */
-export type HighlightDirection = 'better' | 'worse' | 'steady' | null;
-
-export type HighlightMetric = {
-  key: string;
-  label: string;
-  /** The value already formatted for display, for example "104 mg/dL". */
-  display: string;
-  unit: string;
-  value: number | null;
-  baseline: number | null;
-  change: number | null;
-  /** The change already written out by the server, when it sends one. */
-  change_text?: string;
-  /** The date of the latest value, when known. */
-  as_of?: string | null;
-  direction: HighlightDirection;
-  zone: { label: string; level: string } | null;
-  /** A tab or section key such as "charts/glucose", "charts/body" or "doses". */
-  link: string | null;
-  spark: [string, number | null][];
+export type DashboardWithHighlights = Omit<Dashboard, 'highlights'> & {
+  highlights?: Highlights | null;
 };
-
-export type Highlights = {
-  window: { recent_days: number; baseline_days: number };
-  summary: { improving: number; worse: number; steady: number; total: number; text: string };
-  metrics: HighlightMetric[];
-};
-
-export type DashboardWithHighlights = Dashboard & { highlights?: Highlights | null };

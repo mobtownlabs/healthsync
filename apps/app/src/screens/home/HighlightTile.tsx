@@ -6,23 +6,29 @@ import { AppText, Sparkline, StatusLight, Tile } from '@/components/ui';
 import { formatNumber } from '@/lib/format';
 import { hrefForLink } from '@/navigation/tabs';
 
-/** "↑ 4.2 mg/dL, better", the change against the baseline in words as well as an arrow. */
-export function changeText(
-  m: Pick<HighlightMetric, 'change' | 'direction' | 'unit' | 'change_text'>,
-): string {
+type Change = Pick<HighlightMetric, 'change' | 'direction' | 'unit' | 'change_text'>;
+
+/** The change in words, from the server when it wrote one, or from the number. */
+function changeWords(m: Change): string {
+  if (m.change_text) return m.change_text;
+  const way = m.change! > 0 ? 'up' : m.change! < 0 ? 'down' : 'unchanged';
+  return `${way} ${formatNumber(Math.abs(m.change!))}${m.unit ? ` ${m.unit}` : ''}`;
+}
+
+/**
+ * "↓ down 4.5 mg/dL from your previous 4 weeks, better". The arrow shows the way the number
+ * moved and the word says whether that is good, so neither colour nor symbol carries it alone.
+ */
+export function changeText(m: Change): string {
   if (m.change === null || m.change === undefined) return m.change_text || 'No baseline yet';
   const arrow = m.change > 0 ? '↑' : m.change < 0 ? '↓' : '→';
-  const amount = `${formatNumber(Math.abs(m.change))}${m.unit ? ` ${m.unit}` : ''}`;
-  const word = m.direction ? `, ${m.direction}` : '';
-  return `${arrow} ${amount}${word}`;
+  return `${arrow} ${changeWords(m)}${m.direction ? `, ${m.direction}` : ''}`;
 }
 
 /** The same change for a screen reader, without symbols. */
-function spokenChange(m: HighlightMetric): string {
-  if (m.change === null || m.change === undefined) return 'no baseline yet';
-  const way = m.change > 0 ? 'up' : m.change < 0 ? 'down' : 'unchanged';
-  const amount = `${formatNumber(Math.abs(m.change))}${m.unit ? ` ${m.unit}` : ''}`;
-  return `${way} ${amount} against the baseline${m.direction ? `, ${m.direction}` : ''}`;
+function spokenChange(m: Change): string {
+  if (m.change === null || m.change === undefined) return m.change_text || 'no baseline yet';
+  return `${changeWords(m)}${m.direction ? `, ${m.direction}` : ''}`;
 }
 
 export function HighlightTile({ metric }: { metric: HighlightMetric }) {

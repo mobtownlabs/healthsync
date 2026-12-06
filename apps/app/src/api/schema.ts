@@ -1202,6 +1202,8 @@ export interface components {
             /** Sync */
             sync: components["schemas"]["SyncSource"][];
             glucose: components["schemas"]["DashboardGlucose"];
+            /** @description Key measures against the person's own recent baseline, for the home screen */
+            highlights: components["schemas"]["Highlights"];
             /** Recent Uploads */
             recent_uploads: components["schemas"]["UploadRecord"][];
             /**
@@ -1344,6 +1346,101 @@ export interface components {
             status: "ok" | "needs_code";
             /** Message */
             message: string;
+        };
+        /** HighlightMetric */
+        HighlightMetric: {
+            /**
+             * Key
+             * @description tir, sleep, hrv, resting_hr, steps, weight or systolic
+             */
+            key: string;
+            /** Label */
+            label: string;
+            /** Unit */
+            unit: string;
+            /**
+             * Link
+             * @description Where the tile leads, for example charts/glucose or charts/body
+             */
+            link: string;
+            /**
+             * Value
+             * @description Average over the recent window, or null with no recent data
+             */
+            value: number | null;
+            /**
+             * Baseline
+             * @description Average over the baseline window just before it
+             */
+            baseline: number | null;
+            /** Change */
+            change: number | null;
+            /**
+             * Direction
+             * @description Null when there is no baseline or no healthy range to judge by
+             */
+            direction: ("better" | "worse" | "steady") | null;
+            /**
+             * Display
+             * @description The value ready to show, or 'No recent data'
+             */
+            display: string;
+            /**
+             * Change Text
+             * @description For example 'up 4 ms from your previous 4 weeks'
+             */
+            change_text: string;
+            zone: components["schemas"]["HighlightZone"] | null;
+            /**
+             * As Of
+             * @description The latest day with data; the windows end here
+             */
+            as_of: string | null;
+            /**
+             * Spark
+             * @description Daily values over both windows, for a sparkline
+             */
+            spark: [
+                string,
+                number
+            ][];
+        };
+        /** HighlightSummary */
+        HighlightSummary: {
+            /** Improving */
+            improving: number;
+            /** Worse */
+            worse: number;
+            /** Steady */
+            steady: number;
+            /** Total */
+            total: number;
+            /** Text */
+            text: string;
+        };
+        /** HighlightWindow */
+        HighlightWindow: {
+            /** Recent Days */
+            recent_days: number;
+            /** Baseline Days */
+            baseline_days: number;
+        };
+        /** HighlightZone */
+        HighlightZone: {
+            /** Label */
+            label: string;
+            /**
+             * Level
+             * @description good, warning, serious or critical
+             */
+            level: string;
+        };
+        /** Highlights */
+        Highlights: {
+            window: components["schemas"]["HighlightWindow"];
+            summary: components["schemas"]["HighlightSummary"];
+            /** Metrics */
+            metrics: components["schemas"]["HighlightMetric"][];
         };
         /** InviteIn */
         InviteIn: {
