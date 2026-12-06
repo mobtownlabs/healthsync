@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
-from healthsync import accounts, queries
+from healthsync import accounts, legal, queries
 from healthsync.config import get_settings
 from healthsync.db.models import session_scope
 from healthsync.mcp_server.oauth import SCOPE, OwnerOAuthProvider
@@ -124,7 +124,9 @@ client read your data.</p>{f'<p class=e>{html.escape(error)}</p>' if error else 
 <input type=email name=email placeholder=Email autofocus autocomplete=username required>
 <input type=password name=password placeholder=Password autocomplete=current-password required>
 <button>Allow</button></form>
-<p style="margin-top:32px;font-size:13px;color:#666">© 2026 Green Mountain Systems AI Inc.</p></body></html>"""
+<p style="margin-top:24px;font-size:13px;background:#fbeaea;padding:8px 10px;border-radius:6px">{html.escape(legal.DISCLAIMER_SHORT)}
+<a href="/disclaimer" target=_blank>Read the disclaimer</a>.</p>
+<p style="margin-top:16px;font-size:13px;color:#666">{legal.COPYRIGHT}</p></body></html>"""
         return HTMLResponse(page, headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"})
 
     @server.custom_route("/healthz", methods=["GET"])

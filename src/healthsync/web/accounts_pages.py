@@ -9,12 +9,12 @@ from __future__ import annotations
 import functools
 import secrets
 import tempfile
-from datetime import datetime
+from datetime import datetime, timezone
 from zoneinfo import available_timezones
 
 from flask import abort, after_this_request, flash, redirect, request, send_file, session, url_for
 
-from healthsync import accounts, mailer
+from healthsync import accounts, legal, mailer
 from healthsync.config import get_settings
 from healthsync.security import LoginThrottle, client_ip
 
@@ -41,7 +41,14 @@ SIGNUP = """<h1>Create your healthsync account</h1>
 <p><label>Password again<br><input type=password name=password2 required minlength=12 size=36 autocomplete=new-password></label></p>
 <p><label>Anthropic API key<br><input type=password name=api_key required size=36 autocomplete=off placeholder="sk-ant-..."></label></p>
 """ + API_KEY_HELP + """
+<p class=problem>{{ notice }} <a href="/disclaimer" target=_blank>Read the full disclaimer</a>.</p>
+<p><label><input type=checkbox name=accept value=yes required> {{ accept_label }}</label></p>
 <p><button>Create account</button></p></form>"""
+
+DISCLAIMER_PAGE = """<h1>Disclaimer</h1>
+{% for para in paragraphs %}<p>{{ para }}</p>{% endfor %}
+<p class=muted>healthsync is open source. Anyone can run their own copy, and whoever runs a server is responsible
+for operating it. {{ company }} makes no promise about any server, including one it runs.</p>"""
 
 RESET = """<h1>Choose a new password</h1><p>For {{ email }}.</p>
 <form method=post><input type=hidden name=csrf value="{{ csrf }}">
@@ -190,7 +197,9 @@ def register(app, render, login_required, csrf) -> None:
             form = {"email": inv.email or request.form.get("email", ""), "name": request.form.get("name", "")}
             password, api_key = request.form.get("password", ""), request.form.get("api_key", "").strip()
             problem = None
-            if password != request.form.get("password2", ""):
+            if request.form.get("accept") != "yes":
+                problem = "Please read the disclaimer and tick the box to accept it."
+            elif password != request.form.get("password2", ""):
                 problem = "The two passwords do not match."
             elif len(password) < accounts.MIN_PASSWORD:
                 problem = f"Use a password of at least {accounts.MIN_PASSWORD} characters."
@@ -201,7 +210,8 @@ def register(app, render, login_required, csrf) -> None:
             if problem is None:
                 try:
                     user = accounts.redeem_invite(token, form["email"], password, name=form["name"],
-                                                  timezone=(inviter.timezone if inviter else "UTC"))
+                                                  timezone=(inviter.timezone if inviter else "UTC"),
+                                                  terms_accepted_at=datetime.now(timezone.utc))
                 except accounts.AccountError as exc:
                     problem = str(exc)
             if problem:
@@ -212,7 +222,12 @@ def register(app, render, login_required, csrf) -> None:
                     sql_sandbox.ensure_user_views(conn, user.id)
                 sign_in(user)
                 return redirect(url_for("profile", welcome=1))
-        return render(SIGNUP, inviter=(inviter.name or inviter.email) if inviter else "", locked=bool(inv.email), **form)
+        return render(SIGNUP, inviter=(inviter.name or inviter.email) if inviter else "", locked=bool(inv.email),
+                      notice=legal.DISCLAIMER_SHORT, accept_label=legal.ACCEPT_LABEL, **form)
+
+    @app.get("/disclaimer")
+    def disclaimer():
+        return render(DISCLAIMER_PAGE, paragraphs=legal.DISCLAIMER, company=legal.COMPANY)
 
     # ------------------------------------------------------------ password reset
 

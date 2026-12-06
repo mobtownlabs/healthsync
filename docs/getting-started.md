@@ -7,6 +7,8 @@ nav_order: 2
 
 This page is for someone invited to a healthsync server. If you are setting up your own server, start with [Self-hosting](self-hosting.html) and come back here afterwards.
 
+> **Use at your own risk.** healthsync is open-source software provided as is, with no warranty. Green Mountain Systems AI Inc. does not guarantee the security or privacy of your data and makes no claim of HIPAA or other privacy-law compliance. Do not assume your health data is safe here. You use it at your own risk. See the [full disclaimer](disclaimer.html).
+
 ## 1. Create your account
 
 Open the invite link you were sent. It works once and expires after seven days.
@@ -17,6 +19,8 @@ You need four things:
 - a password of at least 12 characters
 - your name
 - an **Anthropic API key**
+
+You also tick a box accepting the [disclaimer](disclaimer.html).
 
 healthsync uses Claude to group your meals into foods and estimate their nutrition, and that runs on your own key, so the cost is billed to you rather than to whoever runs the server. It is usually a few cents a month. To make a key, sign in at [console.anthropic.com](https://console.anthropic.com/settings/keys), open Settings, then API keys, and create one. healthsync checks the key works before creating your account, stores it encrypted, and never shows it again.
 

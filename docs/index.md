@@ -7,6 +7,8 @@ nav_order: 1
 
 healthsync gathers your health data from the devices and services you already use, keeps it in one private database, and lets you talk about it with Claude.
 
+> **Use at your own risk.** healthsync is open-source software provided as is, with no warranty. Green Mountain Systems AI Inc. does not guarantee the security or privacy of your data and makes no claim of HIPAA or other privacy-law compliance. Do not assume your health data is safe here. You use it at your own risk. See the [full disclaimer](disclaimer.html).
+
 - **Oura ring.** Sleep, readiness, heart rate variability, overnight heart rate, blood oxygen and workouts.
 - **Garmin.** Steps, intensity minutes, VO2 max, the Index scale (weight and body composition), sleep and workouts.
 - **Garmin Index BPM.** Blood pressure readings from the cuff.

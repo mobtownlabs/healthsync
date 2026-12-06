@@ -50,6 +50,8 @@ class User(Base):
     timezone: Mapped[str] = mapped_column(String(64), default="UTC")
     medications: Mapped[str] = mapped_column(Text, default="")
     drug_aliases: Mapped[str] = mapped_column(Text, default="")
+    # When the person accepted the disclaimer at sign-up (healthsync.legal). Null for accounts made before it.
+    terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Invite(Base):
