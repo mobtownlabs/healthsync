@@ -43,6 +43,9 @@ class Settings(BaseSettings):
         "https://claude.com/api/mcp/auth_callback,"
         "http://localhost,http://127.0.0.1"
     )
+    # Claude API key for grouping meal descriptions into foods (SSM ANTHROPIC_API_KEY). Empty skips it.
+    anthropic_api_key: str = ""
+    meal_tag_model: str = "claude-opus-5-5"
     # S3 bucket for raw uploads and database backups (set on AWS).
     s3_bucket: str = ""
 

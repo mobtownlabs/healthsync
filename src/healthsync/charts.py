@@ -1,0 +1,380 @@
+"""Chart specs for the web Charts tabs, computed from live data on every page view.
+
+Each function returns plain dicts: a chart `type` the browser renderer knows (line, hbar,
+dumbbell, scatter), its data, and a `table` with the same numbers for the table view. Titles
+state what the data shows in general terms; nothing personal is written into the code.
+"""
+
+from __future__ import annotations
+
+import re
+import statistics
+from collections import defaultdict
+from datetime import date, datetime, timedelta
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from healthsync import queries
+from healthsync.db.models import GlucoseReading, LabResult, MedicationDose
+
+TABS = {"glucose": "Glucose", "meals": "Meals", "body": "Body and fitness", "labs": "Labs"}
+CLARITY_TOP = queries.HIGH_CLARITY
+
+
+def _r(x, nd=1):
+    return None if x is None else round(float(x), nd)
+
+
+def _week(d: date) -> date:
+    return d - timedelta(days=(d.weekday() + 1) % 7)  # weeks start Sunday, like Clarity
+
+
+def glucose_span(session: Session) -> tuple[date, date] | None:
+    lo, hi = session.execute(select(func.min(GlucoseReading.ts), func.max(GlucoseReading.ts))).one()
+    return (lo.date(), hi.date()) if lo else None
+
+
+def _stat_tiles(session: Session, end: date) -> dict:
+    now = queries.glucose_stats(session, end - timedelta(days=89), end)
+    before = queries.glucose_stats(session, end - timedelta(days=179), end - timedelta(days=90))
+
+    def tile(label, key, unit, fmt="{:.0f}"):
+        v, p = now.get(key), before.get(key)
+        return {
+            "label": label,
+            "value": fmt.format(v) + unit if v is not None else "none",
+            "context": f"previous 90 days {fmt.format(p)}{unit}" if p is not None else "no earlier data",
+        }
+
+    return {
+        "type": "tiles",
+        "id": "glucose-tiles",
+        "title": f"Last 90 days, to {end:%b %-d}",
+        "tiles": [
+            tile("Mean glucose", "mean_mg_dl", " mg/dL"),
+            tile("GMI", "gmi_pct", "%", "{:.1f}"),
+            tile("Time in 70 to 145", "time_70_145_pct", "%"),
+            tile("Variability (CV)", "cv_pct", "%"),
+        ],
+    }
+
+
+def _dose_gaps(session: Session) -> list[dict]:
+    """Stretches with no logged dose, for drugs taken on a schedule: a gap over twice the usual interval."""
+    spans = []
+    by_drug: dict[str, list[datetime]] = defaultdict(list)
+    for d in session.scalars(select(MedicationDose).order_by(MedicationDose.ts)):
+        by_drug[d.drug].append(d.ts)
+    for drug, times in by_drug.items():
+        if len(times) < 4:
+            continue
+        gaps = [(b - a).days for a, b in zip(times, times[1:], strict=False)]
+        usual = statistics.median(gaps)
+        if usual < 2:
+            continue  # daily drugs: gaps are logging lapses, not pauses
+        for a, b in zip(times, times[1:], strict=False):
+            if (b - a).days > max(2 * usual, 10):
+                spans.append({"x0": (a + timedelta(days=usual)).date().isoformat(), "x1": b.date().isoformat(), "label": f"No {drug} doses"})
+    return spans
+
+
+def glucose_tab(session: Session) -> list[dict]:
+    span = glucose_span(session)
+    if not span:
+        return []
+    first, end = span
+    start90 = max(first, end - timedelta(days=89))
+    hours = queries.glucose_by_hour(session, start90, end)
+    hour_label = lambda h: "12am" if h == 0 else "12pm" if h == 12 else f"{h % 12}{'am' if h < 12 else 'pm'}"  # noqa: E731
+    by_hour = {
+        "type": "line",
+        "id": "glucose-by-hour",
+        "title": "Glucose by hour of day",
+        "subtitle": f"Mean (line) and middle 50% of readings (band), {start90:%b %-d} to {end:%b %-d}, mg/dL",
+        "x": {"kind": "hour", "ticks": [0, 3, 6, 9, 12, 15, 18, 21], "labels": {h: hour_label(h) for h in range(24)}},
+        "y": {"unit": "mg/dL"},
+        "series": [{"name": "Mean", "role": "primary", "points": [[h["hour"], _r(h["mean"])] for h in hours]}],
+        "band": {"name": "Middle 50%", "points": [[h["hour"], _r(h["p25"]), _r(h["p75"])] for h in hours]},
+        "refs": [{"y": CLARITY_TOP, "label": f"Clarity target top, {CLARITY_TOP}"}],
+        "table": {
+            "columns": ["Hour", "Mean", "25th pct", "Median", "75th pct", "Readings"],
+            "rows": [[hour_label(h["hour"]), _r(h["mean"]), _r(h["p25"]), _r(h["median"]), _r(h["p75"]), h["n"]] for h in hours],
+        },
+    }
+    weeks = queries.glucose_by_period(session, first, end, "week")
+    weekly = {
+        "type": "line",
+        "id": "glucose-weekly",
+        "title": "Weekly glucose",
+        "subtitle": "Weekly mean and overnight (2 to 6 am) median, mg/dL; weeks start Sunday",
+        "x": {"kind": "date"},
+        "y": {"unit": "mg/dL"},
+        "series": [
+            {"name": "Weekly mean", "role": "primary", "points": [[w["period_start"], w.get("mean_mg_dl")] for w in weeks]},
+            {
+                "name": "Overnight median",
+                "role": "context",
+                "points": [[w["period_start"], w.get("overnight_median_mg_dl")] for w in weeks if w.get("overnight_median_mg_dl")],
+            },
+        ],
+        "spans": _dose_gaps(session),
+        "table": {
+            "columns": ["Week of", "Mean", "Overnight median", "Time in 70 to 145", "Readings"],
+            "rows": [
+                [w["period_start"], w.get("mean_mg_dl"), w.get("overnight_median_mg_dl"), w.get("time_70_145_pct"), w["readings"]]
+                for w in weeks
+            ],
+        },
+    }
+    days = queries.glucose_by_period(session, start90, end, "day")
+    daily = {
+        "type": "line",
+        "id": "glucose-tir-daily",
+        "title": "Daily time in range",
+        "subtitle": "Share of readings in 70 to 145 mg/dL each day, %",
+        "x": {"kind": "date"},
+        "y": {"unit": "%", "min": 0, "max": 100},
+        "series": [{"name": "Time in range", "role": "primary", "points": [[d["period_start"], d.get("time_70_145_pct")] for d in days]}],
+        "table": {
+            "columns": ["Day", "Time in 70 to 145", "Mean", "Readings"],
+            "rows": [[d["period_start"], d.get("time_70_145_pct"), d.get("mean_mg_dl"), d["readings"]] for d in days],
+        },
+    }
+    return [_stat_tiles(session, end), by_hour, weekly, daily]
+
+
+def _meal_slot(ts: str) -> str:
+    hour = int(ts[11:13])
+    return "Breakfast" if hour < 11 else "Lunch" if hour < 16 else "Dinner"
+
+
+def meals_tab(session: Session) -> list[dict]:
+    span = glucose_span(session)
+    if not span:
+        return []
+    first, end = span
+    meals = queries.meal_responses(session, first, end)
+    if not meals:
+        return []
+    overall = statistics.median(m["rise_mg_dl"] for m in meals)
+    charts: list[dict] = []
+
+    groups: dict[str, list[float]] = defaultdict(list)
+    for m in meals:
+        for tag in m.get("food_tags") or []:
+            groups[tag].append(m["rise_mg_dl"])
+    rows = sorted(
+        ({"label": t.capitalize(), "value": _r(statistics.median(v)), "note": f"{len(v)} meals"} for t, v in groups.items() if len(v) >= 3),
+        key=lambda r: -r["value"],
+    )[:12]
+    untagged = sum(1 for m in meals if m.get("description") and not m.get("food_tags"))
+    charts.append(
+        {
+            "type": "hbar",
+            "id": "rise-by-food",
+            "title": "Glucose rise by food",
+            "subtitle": f"Median rise from before the meal to the 2-hour peak, mg/dL; foods logged 3 or more times; {first:%b %-d} to {end:%b %-d}",
+            "rows": rows,
+            "ref": {"value": _r(overall), "label": f"All {len(meals)} meals, median {overall:g}"},
+            "empty": "Foods appear here once meal descriptions are grouped. Upload the Clarity PDF report"
+            + (" and set the Claude API key." if untagged else "."),
+            "note": f"{untagged} meals not grouped yet." if untagged and rows else "",
+            "table": {"columns": ["Food", "Median rise", "Meals"], "rows": [[r["label"], r["value"], r["note"]] for r in rows]},
+        }
+    )
+
+    slots: dict[str, list[dict]] = defaultdict(list)
+    for m in meals:
+        slots[_meal_slot(m["ts"])].append(m)
+    dumb = [
+        {
+            "label": s,
+            "note": f"{len(slots[s])} meals",
+            "a": _r(statistics.median(m["pre_mg_dl"] for m in slots[s])),
+            "b": _r(statistics.median(m["peak_mg_dl"] for m in slots[s])),
+        }
+        for s in ("Breakfast", "Lunch", "Dinner")
+        if slots[s]
+    ]
+    charts.append(
+        {
+            "type": "dumbbell",
+            "id": "meal-slots",
+            "title": "Before and after, by meal",
+            "subtitle": "Median glucose just before the meal and at the 2-hour peak, mg/dL; breakfast before 11 am, lunch to 4 pm",
+            "names": ["Before the meal", "2-hour peak"],
+            "rows": dumb,
+            "ref": {"value": queries.HIGH_STRICT, "label": f"{queries.HIGH_STRICT}, top of the strict range"},
+            "table": {"columns": ["Meal", "Before", "Peak", "Meals"], "rows": [[r["label"], r["a"], r["b"], r["note"]] for r in dumb]},
+        }
+    )
+
+    pts = [m for m in meals if m["carbs_g"] is not None]
+    if len(pts) >= 5:
+        xs, ys = [m["carbs_g"] for m in pts], [m["rise_mg_dl"] for m in pts]
+        try:
+            r = statistics.correlation(xs, ys)
+            slope, intercept = statistics.linear_regression(xs, ys)
+        except statistics.StatisticsError:
+            r, slope, intercept = None, None, None
+        charts.append(
+            {
+                "type": "scatter",
+                "id": "carbs-vs-rise",
+                "title": "Logged carbs and the glucose rise",
+                "subtitle": f"{len(pts)} meals with a carb count"
+                + (f"; correlation {r:.2f}, the trend line rises {slope * 50:.1f} mg/dL per 50 g" if r is not None else ""),
+                "x": {"unit": "g carbs"},
+                "y": {"unit": "mg/dL rise"},
+                "points": [{"x": m["carbs_g"], "y": m["rise_mg_dl"], "label": (m["description"] or "Meal")[:80], "when": m["ts"]} for m in pts],
+                "trend": {"slope": slope, "intercept": intercept} if slope is not None else None,
+                "table": {
+                    "columns": ["When", "Meal", "Carbs (g)", "Rise"],
+                    "rows": [[m["ts"].replace("T", " "), m["description"], m["carbs_g"], m["rise_mg_dl"]] for m in pts],
+                },
+            }
+        )
+
+    top = sorted(meals, key=lambda m: -m["rise_mg_dl"])[:10]
+    charts.append(
+        {
+            "type": "table",
+            "id": "top-rises",
+            "title": "Largest rises",
+            "subtitle": "The 10 meals with the biggest rise to the 2-hour peak",
+            "table": {
+                "columns": ["When", "Meal", "Carbs (g)", "Before, peak", "Rise"],
+                "rows": [
+                    [
+                        datetime.fromisoformat(m["ts"]).strftime("%b %-d, %-I:%M %p"),
+                        m["description"],
+                        m["carbs_g"],
+                        f"{m['pre_mg_dl']:g}, {m['peak_mg_dl']:g}",
+                        m["rise_mg_dl"],
+                    ]
+                    for m in top
+                ],
+            },
+        }
+    )
+    return charts
+
+
+def _weekly_mean(points: list[tuple[date, float]]) -> list[list]:
+    buckets: dict[date, list[float]] = defaultdict(list)
+    for d, v in points:
+        if v is not None:
+            buckets[_week(d)].append(v)
+    return [[k.isoformat(), _r(statistics.fmean(v))] for k, v in sorted(buckets.items())]
+
+
+def _simple_line(cid, title, subtitle, name, unit, points, col_names) -> dict:
+    return {
+        "type": "line",
+        "id": cid,
+        "title": title,
+        "subtitle": subtitle,
+        "x": {"kind": "date"},
+        "y": {"unit": unit},
+        "series": [{"name": name, "role": "primary", "points": points}],
+        "table": {"columns": col_names, "rows": points},
+    }
+
+
+def body_tab(session: Session, today: date | None = None) -> list[dict]:
+    end = today or date.today()
+    start = date(2000, 1, 1)
+    charts = []
+    weights = queries.weight(session, start, end)
+    if weights:
+        pts = [[w["day"], w["weight_lb"]] for w in weights]
+        charts.append(_simple_line("weight", "Weight", "Garmin scale weigh-ins, lb", "Weight", "lb", pts, ["Day", "Weight (lb)"]))
+    fit = queries.fitness(session, start, end)
+    vo2 = [[f["day"], f["vo2max"]] for f in fit if f.get("vo2max")]
+    if vo2:
+        charts.append(_simple_line("vo2max", "VO2 max", "Garmin estimate, ml/kg/min", "VO2 max", "ml/kg/min", vo2, ["Day", "VO2 max"]))
+    nights = queries.sleep_recovery(session, start, end)
+    as_day = lambda n: date.fromisoformat(n["day"])  # noqa: E731
+    rhr = _weekly_mean([(as_day(n), n.get("lowest_hr_bpm")) for n in nights])
+    if rhr:
+        charts.append(
+            _simple_line("resting-hr", "Resting heart rate", "Oura lowest overnight heart rate, weekly mean, bpm", "Resting HR", "bpm", rhr, ["Week of", "bpm"])
+        )
+    hrv = _weekly_mean([(as_day(n), n.get("avg_hrv_ms")) for n in nights])
+    if hrv:
+        charts.append(_simple_line("hrv", "Heart rate variability", "Oura overnight average HRV, weekly mean, ms", "HRV", "ms", hrv, ["Week of", "ms"]))
+    sleep = _weekly_mean([(as_day(n), n.get("sleep_hours")) for n in nights])
+    if sleep:
+        charts.append(_simple_line("sleep", "Sleep", "Oura total sleep per night, weekly mean, hours", "Sleep", "h", sleep, ["Week of", "Hours"]))
+    training: dict[date, float] = defaultdict(float)
+    for w in queries.workouts(session, start, end):
+        if w.get("duration_min"):
+            training[_week(date.fromisoformat(w["day"]))] += w["duration_min"] / 60
+    if training:
+        first = min(training)
+        weeks, d = [], first
+        while d <= _week(end):
+            weeks.append([d.isoformat(), _r(training.get(d, 0.0))])
+            d += timedelta(days=7)
+        charts.append(
+            _simple_line("training", "Training time", "Workouts from Garmin and Oura, merged, hours per week", "Training", "h", weeks, ["Week of", "Hours"])
+        )
+    return charts
+
+
+LAB_PANELS = [
+    ("a1c", r"a1c|hemoglobin a1c", "Hemoglobin A1c", "%"),
+    ("ldl", r"\bldl\b", "LDL cholesterol", "mg/dL"),
+    ("apob", r"apo(lipoprotein)? ?b", "Apolipoprotein B", "mg/dL"),
+    ("hdl", r"\bhdl\b", "HDL cholesterol", "mg/dL"),
+    ("trig", r"triglycerid", "Triglycerides", "mg/dL"),
+    ("glucose", r"^glucose", "Lab glucose", "mg/dL"),
+]
+
+
+def _ref_lines(ref: str) -> list[dict]:
+    """Reference lines from a range like '<100', 'under 5.7', '65-99' or '>=40'."""
+    ref = (ref or "").lower().replace(" to ", "-")
+    nums = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", ref)]
+    if not nums:
+        return []
+    if re.search(r"-", ref) and len(nums) >= 2:
+        return [{"y": nums[0], "label": f"low end {nums[0]:g}"}, {"y": nums[1], "label": f"high end {nums[1]:g}"}]
+    if re.search(r"<|under|below|less", ref):
+        return [{"y": nums[0], "label": f"under {nums[0]:g}"}]
+    if re.search(r">|over|above|or more", ref):
+        return [{"y": nums[0], "label": f"{nums[0]:g} or more"}]
+    return []
+
+
+def labs_tab(session: Session) -> list[dict]:
+    rows = session.scalars(select(LabResult).where(LabResult.value_num.is_not(None)).order_by(LabResult.collected)).all()
+    charts = []
+    for cid, pattern, title, unit in LAB_PANELS:
+        hits = [r for r in rows if re.search(pattern, r.analyte, re.I)]
+        if not hits:
+            continue
+        by_day: dict[date, LabResult] = {}
+        for r in hits:
+            by_day[r.collected] = r
+        pts = [[d.isoformat(), r.value_num] for d, r in sorted(by_day.items())]
+        ref = next((r.ref_range for r in reversed(hits) if r.ref_range), "")
+        charts.append(
+            {
+                "type": "line",
+                "id": f"lab-{cid}",
+                "title": title,
+                "subtitle": f"{len(pts)} results, {unit}" + (f"; reference {ref}" if ref else ""),
+                "x": {"kind": "date"},
+                "y": {"unit": unit},
+                "series": [{"name": title, "role": "primary", "points": pts, "markers": True}],
+                "refs": _ref_lines(ref),
+                "table": {"columns": ["Collected", title, "Flag"], "rows": [[d.isoformat(), r.value, r.flag or ""] for d, r in sorted(by_day.items())]},
+            }
+        )
+    return charts
+
+
+def build(session: Session, tab: str) -> list[dict]:
+    return {"glucose": glucose_tab, "meals": meals_tab, "body": body_tab, "labs": labs_tab}[tab](session)

@@ -94,6 +94,13 @@ claude mcp add --transport http healthsync <McpUrl>
   ```bash
   sudo -E docker compose --profile prod run --rm web healthsync dedupe-report
   ```
+- **Meal food groups.** The Meals charts group meals by food using the Claude API. Store a key from console.anthropic.com as `/healthsync/config/ANTHROPIC_API_KEY` (SecureString), redeploy, then tag existing meals once:
+
+  ```bash
+  sudo -E docker compose --profile prod run --rm web healthsync group-meals
+  ```
+
+  New meals are grouped after each Clarity upload. Only meal descriptions are sent.
 - **Drug names.** Set `DRUG_ALIASES` in SSM so brand and generic names are stored as one, for example `aws ssm put-parameter --type SecureString --name /healthsync/config/DRUG_ALIASES --value 'glucophage=metformin, lipitor=atorvastatin'`.
 - **Garmin key expiry.** Keys last at most a year. Paste a new one on the Connections page.
 

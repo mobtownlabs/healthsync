@@ -112,7 +112,7 @@ def glucose_by_hour(session: Session, start: date, end: date) -> list[dict]:
         if not vals:
             continue
         q = statistics.quantiles(vals, n=4) if len(vals) >= 4 else [vals[0], statistics.median(vals), vals[-1]]
-        out.append({"hour": hour, "n": len(vals), "p25": q[0], "median": q[1], "p75": q[2]})
+        out.append({"hour": hour, "n": len(vals), "mean": round(statistics.fmean(vals), 1), "p25": q[0], "median": q[1], "p75": q[2]})
     return out
 
 
@@ -143,6 +143,7 @@ def meal_responses(session: Session, start: date, end: date, window_min: int = 1
             {
                 "ts": m.ts.isoformat(timespec="minutes"),
                 "description": m.detail,
+                "food_tags": m.food_tags or [],
                 "carbs_g": m.carbs_g,
                 "pre_mg_dl": base,
                 "peak_mg_dl": peak.mg_dl,

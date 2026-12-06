@@ -1,0 +1,82 @@
+/* Chart styles. Roles, not raw colors, in the chart body; light and dark steps validated separately. */
+.viz-root {
+  color-scheme: light;
+  --surface-1: #ffffff;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --grid: #ebebeb;
+  --series-1: #257de0;
+  --context: #8c8c8c;
+  --band: rgba(37, 125, 224, 0.16);
+  --span: rgba(25, 25, 25, 0.06);
+  --border: #e3e3e3;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --surface-1: #191919;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #2c2c2c;
+    --series-1: #338ced;
+    --context: #8a8a8a;
+    --band: rgba(51, 140, 237, 0.22);
+    --span: rgba(239, 239, 239, 0.07);
+    --border: #333333;
+  }
+}
+
+.viz-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 16px; }
+.viz-tabs a { padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; text-decoration: none; color: var(--text-primary); font-size: 14px; }
+.viz-tabs a.on { background: var(--series-1); border-color: var(--series-1); color: #fff; }
+.viz-root { background: var(--surface-1); color: var(--text-primary); }
+.viz-updated { color: var(--text-secondary); font-size: 13px; margin: 0 0 12px; }
+
+.viz-card { border-top: 1px solid var(--border); padding: 18px 0 8px; position: relative; }
+.viz-title { font-size: 17px; margin: 0 0 2px; font-weight: 600; }
+.viz-subtitle { font-size: 13px; color: var(--text-secondary); margin: 0 0 10px; line-height: 1.35; }
+.viz-plot { position: relative; width: 100%; }
+.viz-plot svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
+.viz-empty { color: var(--text-secondary); font-size: 14px; }
+.viz-note { color: var(--text-secondary); font-size: 12px; margin: 6px 0 0; }
+
+.viz-grid { stroke: var(--grid); stroke-width: 1; }
+.viz-tick { fill: var(--text-secondary); font-size: 11px; }
+.viz-cat { fill: var(--text-primary); font-size: 13px; }
+.viz-label { fill: var(--text-primary); font-size: 12px; font-weight: 600; }
+.viz-annot { fill: var(--text-secondary); font-size: 11px; }
+.viz-ref { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 3 3; }
+.viz-span { fill: var(--span); }
+.viz-band { fill: var(--band); stroke: none; }
+.viz-line-primary { fill: none; stroke: var(--series-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.viz-line-context { fill: none; stroke: var(--context); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.viz-line-primary-dot { fill: var(--series-1); stroke: var(--surface-1); stroke-width: 2; }
+.viz-line-context-dot { fill: var(--context); stroke: var(--surface-1); stroke-width: 2; }
+.viz-scatter-dot { fill: var(--series-1); fill-opacity: 0.75; stroke: var(--surface-1); stroke-width: 1; }
+.viz-bar { fill: var(--series-1); }
+.viz-connector { stroke: var(--series-1); stroke-opacity: 0.45; stroke-width: 3; }
+.viz-cross { stroke: var(--text-secondary); stroke-width: 1; }
+.viz-hit { fill: transparent; cursor: crosshair; }
+
+.viz-tip { position: absolute; pointer-events: none; z-index: 5; background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 12px; line-height: 1.4;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); max-width: 260px; }
+.viz-tip-head { font-weight: 600; }
+
+.viz-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
+.viz-key { display: inline-flex; align-items: center; gap: 6px; }
+.viz-swatch { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+.viz-sw-primary { background: var(--series-1); }
+.viz-sw-context { background: var(--context); }
+
+.viz-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.viz-tile { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.viz-tile-label { font-size: 12px; color: var(--text-secondary); }
+.viz-tile-value { font-size: 24px; font-weight: 600; margin: 2px 0; }
+.viz-tile-context { font-size: 12px; color: var(--text-secondary); }
+
+.viz-table { margin-top: 8px; font-size: 13px; }
+.viz-table summary { cursor: pointer; color: var(--text-secondary); }
+.viz-table-scroll { overflow-x: auto; max-height: 360px; overflow-y: auto; }
+.viz-table table { border-collapse: collapse; width: 100%; }
+.viz-table th, .viz-table td { border-bottom: 1px solid var(--border); padding: 5px 6px; text-align: left; font-size: 13px; }

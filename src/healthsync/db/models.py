@@ -77,6 +77,8 @@ class HealthEvent(Base):
     duration_min: Mapped[float | None] = mapped_column(Float)
     detail: Mapped[str] = mapped_column(Text, default="")
     source: Mapped[str] = mapped_column(String(32))
+    # Food groups for a meal ("tortilla chips", "eggs and toast"), set by meal_tags.py.
+    food_tags: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
 
 class MedicationDose(Base):
