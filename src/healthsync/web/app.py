@@ -25,7 +25,7 @@ from flask import (
     url_for,
 )
 
-from healthsync import accounts, queries, tenancy
+from healthsync import accounts, legal, queries, tenancy
 from healthsync.config import get_settings
 from healthsync.db.models import session_scope
 from healthsync.security import client_ip, throttle
@@ -72,9 +72,10 @@ button.link{background:none;border:none;color:#2463b4;padding:0;cursor:pointer;t
 <form method=post action="{{ url_for('logout') }}" style="display:inline"><input type=hidden name=csrf value="{{ csrf }}"><button>Sign out</button></form></nav>{% endif %}
 {% for cat, msg in get_flashed_messages(with_categories=true) %}<p class="flash {{ cat }}">{{ msg }}</p>{% endfor %}
 {{ body|safe }}
-<footer class=muted style="margin:40px 0 16px;font-size:13px">{{ copyright }}</footer></body></html>"""
+<footer class=muted style="margin:40px 0 16px;font-size:13px">{{ copyright }}
+No guarantee of data security or HIPAA compliance; use at your own risk. <a href="/disclaimer">Disclaimer</a></footer></body></html>"""
 
-COPYRIGHT = "© 2026 Green Mountain Systems AI Inc."
+COPYRIGHT = legal.COPYRIGHT
 
 
 MAX_UPLOAD_MB = 100
@@ -327,7 +328,9 @@ def create_app() -> Flask:
             <p><input type=email name=email placeholder=Email autofocus autocomplete=username required size=32></p>
             <p><input type=password name=password placeholder=Password autocomplete=current-password required size=32></p>
             <button>Sign in</button></form>
-            <p class=muted><a href="{{ url_for('forgot') }}">Forgot your password?</a></p>"""
+            <p class=muted><a href="{{ url_for('forgot') }}">Forgot your password?</a></p>
+            <p class=problem style="margin-top:28px">{{ notice }} <a href="/disclaimer">Read the disclaimer</a>.</p>""",
+            notice=legal.DISCLAIMER_SHORT,
         )
 
     @app.post("/logout")

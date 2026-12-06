@@ -31,7 +31,7 @@ def _form(client, path):
 def _signup(client, token, **fields):
     _, csrf = _form(client, f"/invite/{token}")
     data = {"csrf": csrf, "email": "pat@example.com", "name": "Pat", "password": NEW_PASSWORD,
-            "password2": NEW_PASSWORD, "api_key": "sk-ant-test", **fields}
+            "password2": NEW_PASSWORD, "api_key": "sk-ant-test", "accept": "yes", **fields}
     return client.post(f"/invite/{token}", data=data)
 
 
@@ -189,3 +189,21 @@ def test_forgot_password(web, monkeypatch):
     assert len(sent) == 1 and sent[0][0] == TEST_EMAIL
     token = re.search(r"/reset/(\S+)", sent[0][1]).group(1)
     assert accounts.reset_user(token).id == 1
+
+
+def test_disclaimer_must_be_accepted(web, keys_ok):
+    token = accounts.create_invite(1)
+    page = web.get(f"/invite/{token}").text
+    assert "does not guarantee the security" in page and "HIPAA" in page and 'name=accept' in page
+    r = _signup(web, token, accept="")
+    assert b"tick the box" in r.data and accounts.find("pat@example.com") is None
+    _signup(web, token)
+    assert accounts.find("pat@example.com").terms_accepted_at is not None
+
+
+def test_disclaimer_everywhere(web):
+    page = web.get("/disclaimer").text
+    assert "HIPAA" in page and "at your own risk" in page and "Green Mountain Systems AI Inc." in page
+    assert "HIPAA" in web.get("/login").text
+    login(web)
+    assert 'href="/disclaimer"' in web.get("/profile").text  # footer link on every page
