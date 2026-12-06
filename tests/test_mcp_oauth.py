@@ -157,6 +157,8 @@ def test_full_flow_and_tool_call(client):
     bp = json.loads(tool("add_blood_pressure", {"readings": [{"when": "2026-11-20T07:30", "systolic": 124, "diastolic": 79, "pulse": 56}]}))
     assert bp["added"] == 1
     assert "124" in tool("blood_pressure", {"start": "2026-11-01", "end": "2026-11-30"})
+    trends = json.loads(tool("meal_trends", {"period": "day"}))
+    assert "logged" in trends["note"] and trends["rows"] == []
 
 
 def test_readonly_sql_guard(db):

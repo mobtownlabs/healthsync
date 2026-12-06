@@ -145,10 +145,97 @@ def meal_responses(session: Session, start: date, end: date, window_min: int = 1
                 "description": m.detail,
                 "food_tags": m.food_tags or [],
                 "carbs_g": m.carbs_g,
+                **meal_nutrition(m),
                 "pre_mg_dl": base,
                 "peak_mg_dl": peak.mg_dl,
                 "rise_mg_dl": round(peak.mg_dl - base, 1),
                 "minutes_to_peak": int((peak.ts - m.ts).total_seconds() // 60),
+            }
+        )
+    return out
+
+
+def meal_nutrition(m: HealthEvent) -> dict:
+    """A meal's estimated nutrition. carbs_used is the logged carb count when there is one."""
+    return {
+        "est_kcal": m.est_kcal,
+        "est_carbs_g": m.est_carbs_g,
+        "est_protein_g": m.est_protein_g,
+        "est_fat_g": m.est_fat_g,
+        "est_fiber_g": m.est_fiber_g,
+        "carbs_used_g": m.carbs_g if m.carbs_g is not None else m.est_carbs_g,
+    }
+
+
+def _period_key(d: date, period: str) -> date:
+    if period == "week":
+        return d - timedelta(days=(d.weekday() + 1) % 7)  # weeks start Sunday, matching Clarity
+    if period == "month":
+        return d.replace(day=1)
+    return d
+
+
+MEAL_TREND_NOTE = (
+    "Intake figures come only from meals logged in the glucose app, so they are per logged day and "
+    "undercount days when meals went unlogged; compare meals_per_logged_day before reading a drop in "
+    "calories as eating less, and prefer the per-meal figures when logging was uneven. Calories, protein, fat and fiber are estimated from the meal descriptions; "
+    "carbs use the logged count when there is one, otherwise the estimate. Glucose response uses meals "
+    "with readings before and after: median rise to the 2-hour peak, and the share of meals peaking above 140 mg/dL."
+)
+
+
+def meal_trends(session: Session, start: date, end: date, period: str = "week") -> list[dict]:
+    """Meal totals per day, week (starting Sunday) or month: how much was logged, estimated intake
+    per logged day, and how glucose responded. See MEAL_TREND_NOTE for how to read them."""
+    if period not in ("day", "week", "month"):
+        raise ValueError("period must be day, week or month")
+    meals = session.scalars(
+        select(HealthEvent)
+        .where(
+            HealthEvent.kind == "meal",
+            HealthEvent.ts >= datetime.combine(start, time()),
+            HealthEvent.ts < datetime.combine(end + timedelta(days=1), time()),
+        )
+        .order_by(HealthEvent.ts)
+    ).all()
+    responses = {r["ts"]: r for r in meal_responses(session, start, end)}
+    buckets: dict[date, list[HealthEvent]] = defaultdict(list)
+    for m in meals:
+        buckets[_period_key(m.ts.date(), period)].append(m)
+
+    def per_day(values: list[float | None], days: int) -> float | None:
+        known = [v for v in values if v is not None]
+        return round(sum(known) / days, 1) if known and days else None
+
+    def per_meal(values: list[float | None]) -> float | None:
+        known = [v for v in values if v is not None]
+        return round(statistics.fmean(known), 1) if known else None
+
+    out = []
+    for key, ms in sorted(buckets.items()):
+        days = len({m.ts.date() for m in ms})
+        nut = [meal_nutrition(m) for m in ms]
+        kcal = per_day([n["est_kcal"] for n in nut], days)
+        carbs = per_day([n["carbs_used_g"] for n in nut], days)
+        rises = [responses[r]["rise_mg_dl"] for r in (m.ts.isoformat(timespec="minutes") for m in ms) if r in responses]
+        peaks = [responses[r]["peak_mg_dl"] for r in (m.ts.isoformat(timespec="minutes") for m in ms) if r in responses]
+        out.append(
+            {
+                "period_start": key.isoformat(),
+                "meals_logged": len(ms),
+                "days_logged": days,
+                "meals_per_logged_day": round(len(ms) / days, 1),
+                "kcal_per_logged_day": kcal,
+                "kcal_per_meal": per_meal([n["est_kcal"] for n in nut]),
+                "carbs_g_per_logged_day": carbs,
+                "carbs_g_per_meal": per_meal([n["carbs_used_g"] for n in nut]),
+                "protein_g_per_logged_day": per_day([n["est_protein_g"] for n in nut], days),
+                "fat_g_per_logged_day": per_day([n["est_fat_g"] for n in nut], days),
+                "fiber_g_per_logged_day": per_day([n["est_fiber_g"] for n in nut], days),
+                "carb_share_of_kcal_pct": round(100 * carbs * 4 / kcal) if kcal and carbs is not None else None,
+                "meals_with_glucose": len(rises),
+                "median_rise_mg_dl": round(statistics.median(rises), 1) if rises else None,
+                "pct_meals_peak_over_140": round(100 * sum(p > HIGH_STRICT for p in peaks) / len(peaks)) if peaks else None,
             }
         )
     return out

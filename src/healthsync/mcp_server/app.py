@@ -53,7 +53,7 @@ class LabRow(BaseModel):
 
 def instructions(settings=None) -> str:
     return """The signed-in user's personal health data: Stelo CGM glucose (every 5 min), meals logged in
-Stelo with descriptions, Oura sleep/readiness/HRV/activity/blood oxygen, Garmin steps, intensity
+Stelo with descriptions (with estimated calories and macros; meal_trends shows them over time), Oura sleep/readiness/HRV/activity/blood oxygen, Garmin steps, intensity
 minutes, VO2 max, weight and body composition, blood pressure, medication doses and lab results.
 Call `my_profile` for the user's time zone, age, sex and medications before interpreting results.
 Dates are ISO (YYYY-MM-DD) in the user's time zone. Glucose is mg/dL. Prefer the specific tools;
@@ -160,12 +160,27 @@ client read your data.</p>{f'<p class=e>{html.escape(error)}</p>' if error else 
 
     @server.tool(annotations=READ)
     def meal_responses(start: str | None = None, end: str | None = None, sort: str = "time") -> list[dict]:
-        """Logged meals with pre-meal glucose, 2-hour peak, rise and minutes to peak.
+        """Logged meals with pre-meal glucose, 2-hour peak, rise and minutes to peak, plus
+        estimated calories, carbs, protein, fat and fiber (estimates from the description;
+        carbs_used_g is the logged carb count when there is one).
         sort: 'time' or 'rise' (largest rise first). Default last 30 days."""
         a, b = _range(start, end, 30)
         with session_scope() as s:
             rows = queries.meal_responses(s, a, b)
         return sorted(rows, key=lambda r: -r["rise_mg_dl"]) if sort == "rise" else rows
+
+    @server.tool(annotations=READ)
+    def meal_trends(start: str | None = None, end: str | None = None, period: str = "week") -> dict:
+        """How eating and meal glucose responses change over time, per 'day', 'week' (starting
+        Sunday) or 'month': meals logged, estimated calories, carbs, protein, fat and fiber per
+        logged day, carb share of calories, median glucose rise after meals and the share of meals
+        peaking above 140 mg/dL. Use period='day' to line meals up against sleep, activity,
+        workouts or weight on the same dates. Read `note` before drawing conclusions.
+        Default last 90 days."""
+        a, b = _range(start, end, 90)
+        with session_scope() as s:
+            rows = queries.meal_trends(s, a, b, period if period in ("day", "week", "month") else "week")
+        return {"note": queries.MEAL_TREND_NOTE, "period": period, "rows": rows}
 
     @server.tool(annotations=READ)
     def sleep_recovery(start: str | None = None, end: str | None = None) -> list[dict]:

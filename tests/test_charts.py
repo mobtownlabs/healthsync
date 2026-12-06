@@ -308,3 +308,83 @@ def test_sleep_oxygen_activity_zones(monkeypatch):
     monkeypatch.setenv("HEALTHSYNC_BIRTH_DATE", (date.today().replace(year=date.today().year - 65)).isoformat())
     config.get_settings.cache_clear()
     assert zones_for("steps", config.get_settings())["zones"][-1]["min"] == 6000  # plateau from 60
+
+
+class NutritionClient:
+    """Fake Claude that estimates every meal as 500 kcal, 40 g carbs (or the logged count)."""
+
+    def __init__(self):
+        self.calls = []
+        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self.create))
+
+    def create(self, **kw):
+        self.calls.append(kw)
+        meals = []
+        for line in kw["messages"][0]["content"].split("\n"):
+            if not line[:1].isdigit():
+                continue
+            logged = line.split("logged carbs ")[1].split(" g")[0] if "logged carbs" in line else None
+            meals.append({"id": int(line.split(":")[0]), "kcal": 500, "carbs_g": float(logged or 40),
+                          "protein_g": 30, "fat_g": 20, "fiber_g": 5})
+        meals.append({"id": 999999, "kcal": 1, "carbs_g": 1, "protein_g": 1, "fat_g": 1, "fiber_g": 1})  # not asked for
+        text = json.dumps({"meals": meals})
+        return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=text)])
+
+
+def _meal_week(s, day, n, carbs=None):
+    for i in range(n):
+        s.add(HealthEvent(ts=datetime.combine(day, datetime.min.time()) + timedelta(hours=8 + 4 * i), kind="meal",
+                          detail=f"meal {i}", carbs_g=carbs, source="clarity_pdf"))
+
+
+def test_nutrition_estimates_and_trends(db):
+    from datetime import date
+
+    from healthsync import queries
+
+    with session_scope() as s:
+        _meal_week(s, date(2026, 11, 1), 3, carbs=60)  # Sunday: 3 meals, carbs logged
+        _meal_week(s, date(2026, 11, 2), 1)  # Monday: 1 meal, no carbs logged
+        _meal_week(s, date(2026, 11, 8), 2)  # next Sunday: 2 meals
+        s.add(HealthEvent(ts=datetime(2026, 11, 9, 9), kind="meal", detail="", source="clarity_csv"))  # no description
+    client = NutritionClient()
+    with session_scope() as s:
+        assert meal_tags.estimate_nutrition(s, client=client) == {"estimated": 6}
+    prompt = client.calls[0]["messages"][0]["content"]
+    assert "logged carbs 60 g" in prompt and "2026" not in prompt  # no dates sent
+    assert client.calls[0]["output_config"]["effort"] == "medium"
+    with session_scope() as s:
+        assert meal_tags.estimate_nutrition(s, client=client) == {"estimated": 0}  # nothing left
+        weeks = queries.meal_trends(s, date(2026, 11, 1), date(2026, 11, 14), "week")
+        days = queries.meal_trends(s, date(2026, 11, 1), date(2026, 11, 14), "day")
+    assert [w["period_start"] for w in weeks] == ["2026-11-01", "2026-11-08"]
+    w = weeks[0]
+    assert (w["meals_logged"], w["days_logged"], w["meals_per_logged_day"]) == (4, 2, 2.0)
+    assert w["kcal_per_logged_day"] == 1000.0  # 4 meals x 500 kcal over 2 logged days
+    assert w["carbs_g_per_logged_day"] == (3 * 60 + 40) / 2  # logged carbs win over the estimate
+    assert w["carb_share_of_kcal_pct"] == round(100 * 110 * 4 / 1000)
+    assert weeks[1]["meals_logged"] == 3 and weeks[1]["kcal_per_logged_day"] == 500.0  # the undescribed meal adds no calories
+    assert len(days) == 4 and days[0]["period_start"] == "2026-11-01"
+    with pytest.raises(ValueError):
+        queries.meal_trends(s, date(2026, 11, 1), date(2026, 11, 14), "year")
+
+
+def test_meal_trend_charts(db):
+    from datetime import date
+
+    with session_scope() as s:
+        for wk in range(3):
+            day = date(2026, 11, 1) + timedelta(days=7 * wk)
+            _meal_week(s, day, 2)
+            for meal_hour in (8, 12):
+                for minute in range(-15, 121, 5):
+                    ts = datetime.combine(day, datetime.min.time()) + timedelta(hours=meal_hour, minutes=minute)
+                    s.add(GlucoseReading(ts=ts, mg_dl=100 + max(0, min(minute, 60)) * (1 + wk) / 2, device="d", source="t"))
+    with session_scope() as s:
+        meal_tags.estimate_nutrition(s, client=NutritionClient())
+        specs = {c["id"]: c for c in charts.meals_tab(s)}
+    assert {"meal-trends", "meal-rise-weekly", "meal-over-140-weekly", "meal-kcal-weekly", "meal-carbs-weekly", "meal-count-weekly"} <= set(specs)
+    rises = [p[1] for p in specs["meal-rise-weekly"]["series"][0]["points"]]
+    assert rises == sorted(rises) and len(rises) == 3  # the fake rises grow each week
+    assert "Estimated by Claude" in specs["meal-kcal-weekly"]["note"]
+    assert specs["meal-over-140-weekly"]["y"]["max"] == 100

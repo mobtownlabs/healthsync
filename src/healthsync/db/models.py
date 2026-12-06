@@ -133,6 +133,13 @@ class HealthEvent(UserOwned, Base):
     # Food groups for a meal ("tortilla chips", "eggs and toast"), set by meal_tags.py.
     # none_as_null: assigning None stores SQL NULL, not a JSON null, so "untagged" queries find it.
     food_tags: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    # Nutrition estimated from the description by meal_tags.estimate_nutrition. Estimates, not
+    # measurements; a carb count the user logged (carbs_g) takes precedence over est_carbs_g.
+    est_kcal: Mapped[float | None] = mapped_column(Float, nullable=True)
+    est_carbs_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    est_protein_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    est_fat_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    est_fiber_g: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
 class BloodPressure(UserOwned, Base):
