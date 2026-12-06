@@ -102,6 +102,7 @@ claude mcp add --transport http healthsync <McpUrl>
 
   New meals are grouped after each Clarity upload. Only meal descriptions are sent.
 - **Lab results.** With the connector added in Claude, ask it to "import my lab results into healthsync". It calls `lab_import_guide`, reads your portal, reports or spreadsheet, previews a batch with `add_lab_results` and then loads the rest. Without the connector, download the lab prompt from the Upload page, give it to Claude with your results, and upload the CSV it makes. Both routes skip results already stored, and imports show in the upload log on the home page.
+- **Lab zones.** The Labs charts shade guideline zones from `lab_references.py`. Set `/healthsync/config/SEX` to `male` or `female` so sex-specific zones (HDL, ALT, creatinine, ferritin, testosterone, CK) apply; without it those charts show no zones.
 - **Drug names.** Set `DRUG_ALIASES` in SSM so brand and generic names are stored as one, for example `aws ssm put-parameter --type SecureString --name /healthsync/config/DRUG_ALIASES --value 'glucophage=metformin, lipitor=atorvastatin'`.
 - **Garmin key expiry.** Keys last at most a year. Paste a new one on the Connections page.
 

@@ -114,3 +114,56 @@ def test_labs_tab_sections_exact_names_and_single_results(db):
     hdl = next(c for c in tab if c["title"] == "HDL cholesterol")
     assert [p[1] for p in hdl["series"][0]["points"]] == [37, 37, 38]  # Non-HDL no longer leaks in
     assert [r[0] for r in tab[-1]["table"]["rows"]] == ["TSH"]
+
+
+def test_reference_zones_are_well_formed():
+    from healthsync.lab_references import REFERENCES
+
+    for name, entries in REFERENCES.items():
+        assert name in labs.ANALYTES, name
+        for e in entries:
+            zones = e["zones"]
+            assert zones[0].get("min") is None and zones[-1].get("max") is None, name
+            assert all(a["max"] == b["min"] for a, b in zip(zones, zones[1:], strict=False)), name
+            assert {z["level"] for z in zones} <= {"good", "warning", "serious", "critical"}, name
+            assert e["source"] and e["url"].startswith("https://"), name
+
+
+def test_reference_lookup_units_and_sex():
+    assert labs.unit_key("µmol/L") == labs.unit_key("umol/L") == "umol/l"
+    assert labs.unit_key("uIU/mL") == labs.unit_key("mIU/L")
+    assert labs.reference_for("TSH", "uIU/mL")["zones"][2]["label"] == "Normal"
+    assert labs.reference_for("Lipoprotein(a)", "nmol/L")["unit"] == "nmol/L"
+    assert labs.reference_for("Lipoprotein(a)", "mg/dL")["unit"] == "mg/dL"
+    assert labs.reference_for("Lipoprotein(a)", "umol/L") is None  # no silent conversion
+    assert labs.reference_for("HDL cholesterol", "mg/dL", "female")["zones"][0]["max"] == 50
+    assert labs.reference_for("HDL cholesterol", "mg/dL", "male")["zones"][0]["max"] == 40
+    assert labs.reference_for("HDL cholesterol", "mg/dL", "") is None  # sex-specific only
+    assert labs.reference_for("Mystery marker", "mg/dL") is None
+
+
+def test_lab_charts_get_zones_and_calculated_non_hdl(db, monkeypatch):
+    from healthsync import charts, config
+
+    monkeypatch.setenv("HEALTHSYNC_SEX", "male")
+    config.get_settings.cache_clear()
+    rows = []
+    for d, total, hdl in [("2024-07-19", 252, 37), ("2025-12-01", 222, 37), ("2026-07-09", 209, 38)]:
+        rows += [{"collected": d, "test": "Lipid panel", "analyte": "Total cholesterol", "value": str(total), "units": "mg/dL"},
+                 {"collected": d, "test": "Lipid panel", "analyte": "HDL", "value": str(hdl), "units": "mg/dL"}]
+    rows.append({"collected": "2026-07-09", "test": "Lipid panel", "analyte": "Non-HDL cholesterol", "value": "171", "units": "mg/dL"})
+    rows.append({"collected": "2025-12-01", "analyte": "Lp(a)", "value": "87", "units": "nmol/L"})
+    with session_scope() as s:
+        labs.add_results(s, rows)
+    with session_scope() as s:
+        tab = charts.build(s, "labs")
+    by = {c["title"]: c for c in tab if c["type"] != "heading"}
+    hdl = by["HDL cholesterol"]
+    assert hdl["zones"][0] == {"label": "Low", "max": 40, "level": "serious"} and "NCEP" in hdl["zone_source"]
+    assert hdl["refs"] == []  # zones replace the plain reference lines
+    non_hdl = by["Non-HDL cholesterol"]
+    assert non_hdl["series"][0]["points"] == [["2024-07-19", 215.0, "calc"], ["2025-12-01", 185.0, "calc"], ["2026-07-09", 171.0]]
+    assert [r[4] for r in non_hdl["table"]["rows"]] == ["calculated", "calculated", ""]
+    assert "hollow points" in non_hdl["subtitle"]
+    once = by["Measured once"]["table"]
+    assert once["columns"][4] == "Zone" and once["rows"][0][4].startswith("Intermediate (National Lipid Association 2024")

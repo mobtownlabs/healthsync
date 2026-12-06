@@ -10,6 +10,8 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://healthsync:healthsync@localhost:5432/healthsync"
     timezone: str = "UTC"
+    # "male" or "female": picks sex-specific lab reference zones. Empty shows only zones that apply to both.
+    sex: str = ""
 
     # Personal details stay out of the repo. Set them in a local .env or, on AWS, as SSM
     # parameters under /healthsync/config/ (OWNER_NAME, MEDICATIONS, TIMEZONE).

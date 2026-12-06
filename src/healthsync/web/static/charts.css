@@ -49,6 +49,14 @@
 .viz-annot { fill: var(--text-secondary); font-size: 11px; }
 .viz-ref { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 3 3; }
 .viz-span { fill: var(--span); }
+/* Status palette, fixed in both modes; faint fills, always paired with a text label. */
+.viz-zone { fill-opacity: 0.11; }
+.viz-zone-good { fill: #0aac23; }
+.viz-zone-warning { fill: #fbb315; fill-opacity: 0.16; }
+.viz-zone-serious { fill: #f18a59; }
+.viz-zone-critical { fill: #dc3c3d; }
+.viz-zone-label { fill: var(--text-secondary); font-size: 10px; }
+.viz-line-primary-dot.viz-dot-calc { fill: var(--surface-1); stroke: var(--series-1); stroke-width: 1.5; }
 .viz-band { fill: var(--band); stroke: none; }
 .viz-line-primary { fill: none; stroke: var(--series-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .viz-line-context { fill: none; stroke: var(--context); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }

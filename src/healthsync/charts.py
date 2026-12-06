@@ -367,15 +367,53 @@ def _ref_lines(ref: str) -> list[dict]:
     return []
 
 
+def _calculated_non_hdl(by_analyte: dict[str, list[LabResult]]) -> list[LabResult]:
+    total = {r.collected: r for r in by_analyte.get("Total cholesterol", []) if r.value_num is not None}
+    hdl = {r.collected: r for r in by_analyte.get("HDL cholesterol", []) if r.value_num is not None}
+    have = {r.collected for r in by_analyte.get("Non-HDL cholesterol", []) if r.value_num is not None}
+    out = []
+    for day in sorted(set(total) & set(hdl) - have):
+        t, h = total[day], hdl[day]
+        if labs_unit_ok(t.units, h.units):
+            v = round(t.value_num - h.value_num, 1)
+            out.append(LabResult(collected=day, test=t.test, analyte="Non-HDL cholesterol", value=f"{v:g}", value_num=v,
+                                 units=t.units, ref_range="", flag=None, ordering_doctor="", source="calculated"))
+    return out
+
+
+def labs_unit_ok(a: str, b: str) -> bool:
+    from healthsync.labs import unit_key
+
+    return unit_key(a) == unit_key(b)
+
+
+def _zone_label(r: LabResult, sex: str) -> str:
+    from healthsync import labs
+
+    ref = labs.reference_for(r.analyte, r.units, sex)
+    if not ref or r.value_num is None:
+        return ""
+    for z in ref["zones"]:
+        if (z.get("min") is None or r.value_num >= z["min"]) and (z.get("max") is None or r.value_num < z["max"]):
+            return f"{z['label']} ({ref['source'].split(';')[0]})"
+    return ""
+
+
 def labs_tab(session: Session) -> list[dict]:
     """Every analyte with two or more numeric results gets its own chart, in sections; analytes
     measured once are listed in a table. Analytes are matched by their exact (standard) name."""
     from healthsync import labs
+    from healthsync.config import get_settings
 
+    sex = get_settings().sex
     rows = session.scalars(select(LabResult).order_by(LabResult.collected)).all()
     by_analyte: dict[str, list[LabResult]] = defaultdict(list)
     for r in rows:
         by_analyte[r.analyte].append(r)
+    # Non-HDL cholesterol is total minus HDL; fill in the panels where the lab did not print it.
+    calculated = _calculated_non_hdl(by_analyte)
+    for r in calculated:
+        by_analyte["Non-HDL cholesterol"].append(r)
     charts, once, section = [], [], None
     for analyte in sorted(by_analyte, key=lambda a: (labs.category_of(a)[:2], a.lower())):
         results = by_analyte[analyte]
@@ -392,7 +430,8 @@ def labs_tab(session: Session) -> list[dict]:
             by_day[r.collected] = r  # one per day; the importer keeps one row per test and day
         units = sorted({r.units for r in numeric if r.units})
         ref = next((r.ref_range for r in reversed(results) if r.ref_range), "")
-        pts = [[d.isoformat(), r.value_num] for d, r in sorted(by_day.items())]
+        pts = [[d.isoformat(), r.value_num] + (["calc"] if r.source == "calculated" else []) for d, r in sorted(by_day.items())]
+        ref_zones = labs.reference_for(analyte, units[0] if len(units) == 1 else "", sex)
         charts.append(
             {
                 "type": "line",
@@ -400,15 +439,23 @@ def labs_tab(session: Session) -> list[dict]:
                 "title": analyte,
                 "subtitle": f"{len(pts)} results, {sorted(by_day)[0]:%b %Y} to {sorted(by_day)[-1]:%b %Y}"
                 + (f", {' / '.join(units)}" if units else "")
-                + (f"; reference {ref}" if ref else "")
-                + ("; units differ between results" if len(units) > 1 else ""),
+                + (f"; lab reference {ref}" if ref else "")
+                + ("; units differ between results" if len(units) > 1 else "")
+                + ("; hollow points are calculated as total minus HDL" if calculated and analyte == "Non-HDL cholesterol" else ""),
                 "x": {"kind": "date"},
                 "y": {"unit": units[0] if len(units) == 1 else ""},
                 "series": [{"name": analyte, "role": "primary", "points": pts, "markers": True}],
-                "refs": _ref_lines(ref),
+                "refs": [] if ref_zones else _ref_lines(ref),
+                "zones": ref_zones["zones"] if ref_zones else [],
+                "zone_source": ref_zones["source"] if ref_zones else "",
+                "zone_url": ref_zones.get("url", "") if ref_zones else "",
+                "zone_note": ref_zones.get("note", "") if ref_zones else "",
                 "table": {
                     "columns": ["Collected", "Result", "Units", "Reference", "Flag"],
-                    "rows": [[d.isoformat(), r.value, r.units, r.ref_range, r.flag or ""] for d, r in sorted(by_day.items())],
+                    "rows": [
+                        [d.isoformat(), r.value, r.units, r.ref_range, "calculated" if r.source == "calculated" else (r.flag or "")]
+                        for d, r in sorted(by_day.items())
+                    ],
                 },
             }
         )
@@ -421,8 +468,11 @@ def labs_tab(session: Session) -> list[dict]:
                 "title": "Measured once",
                 "subtitle": "Tests with a single result so far; each gets a chart once it is measured again",
                 "table": {
-                    "columns": ["Test", "Collected", "Result", "Units", "Reference", "Flag"],
-                    "rows": [[r.analyte, r.collected.isoformat(), r.value, r.units, r.ref_range, r.flag or ""] for r in once],
+                    "columns": ["Test", "Collected", "Result", "Units", "Zone", "Lab reference", "Flag"],
+                    "rows": [
+                        [r.analyte, r.collected.isoformat(), r.value, r.units, _zone_label(r, sex), r.ref_range, r.flag or ""]
+                        for r in once
+                    ],
                 },
             }
         )

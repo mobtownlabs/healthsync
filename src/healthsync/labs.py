@@ -56,6 +56,32 @@ CATEGORIES: list[tuple[str, list[str]]] = [
 ]
 
 
+# ---------------------------------------------------------------- reference zones
+# Filled from published guidelines in lab_references.py. Each entry:
+# {"unit": str, "sex": "male" | "female" | None, "zones": [{"label", "min", "max", "level"}],
+#  "source": str, "url": str, "note": str}. "min" is inclusive, "max" exclusive; level is
+# good, warning, serious or critical.
+
+_UNIT_KEY = re.compile(r"[^a-z0-9/.%µ]+")
+UNIT_SAME = {"uiu/ml": "miu/l", "µiu/ml": "miu/l", "ml/min/1.73m2": "ml/min/1.73m2", "ml/min/1.73": "ml/min/1.73m2",
+             "mcg/dl": "ug/dl", "µg/dl": "ug/dl", "u/l": "u/l", "iu/l": "u/l", "umol/l": "umol/l", "µmol/l": "umol/l"}
+
+
+def unit_key(unit: str) -> str:
+    k = _UNIT_KEY.sub("", (unit or "").casefold().replace("μ", "µ"))
+    return UNIT_SAME.get(k, k)
+
+
+def reference_for(analyte: str, units: str, sex: str = "") -> dict | None:
+    """The guideline zones for an analyte in these units, preferring the matching sex. None when
+    nothing applies, including when the units differ (no silent conversion)."""
+    from healthsync.lab_references import REFERENCES
+
+    entries = [e for e in REFERENCES.get(analyte, []) if unit_key(e["unit"]) == unit_key(units)]
+    sex = (sex or "").lower()
+    return next((e for e in entries if e.get("sex") == sex), None) or next((e for e in entries if not e.get("sex")), None)
+
+
 def category_of(analyte: str) -> tuple[int, int, str]:
     """(section index, position in section, section name) for sorting; unknown analytes go last."""
     for i, (name, members) in enumerate(CATEGORIES):
