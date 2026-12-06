@@ -112,13 +112,21 @@
   function drawLine(root, spec, width) {
     const isDate = spec.x.kind === "date";
     const xv = (x) => (isDate ? parseDay(x) : x);
-    const series = spec.series.map((s) => ({ ...s, pts: s.points.filter((p) => p[1] != null).map((p) => [xv(p[0]), p[1]]) }));
+    const series = spec.series.map((s) => ({ ...s, pts: s.points.filter((p) => p[1] != null).map((p) => [xv(p[0]), p[1], p[2]]) }));
     const band = spec.band ? spec.band.points.map((p) => [xv(p[0]), p[1], p[2]]) : null;
     const all = series.flatMap((s) => s.pts);
     if (!all.length) return false;
     let xlo = Math.min(...all.map((p) => p[0])), xhi = Math.max(...all.map((p) => p[0]));
     if (xlo === xhi) { xlo -= isDate ? 864e5 * 3 : 1; xhi += isDate ? 864e5 * 3 : 1; }
-    const ys = all.map((p) => p[1]).concat(band ? band.flatMap((b) => [b[1], b[2]]) : []).concat((spec.refs || []).map((r) => r.y));
+    let ys = all.map((p) => p[1]).concat(band ? band.flatMap((b) => [b[1], b[2]]) : []).concat((spec.refs || []).map((r) => r.y));
+    if (spec.zones && spec.zones.length) {
+      // Stretch the axis to the nearest zone boundary above and below the data, so the reading is in context.
+      const lo = Math.min(...ys), hi = Math.max(...ys), span = Math.max(hi - lo, Math.abs(hi) * 0.1, 1);
+      const bounds = [...new Set(spec.zones.flatMap((z) => [z.min, z.max]).filter((b) => b != null))].sort((a, b) => a - b);
+      const below = bounds.filter((b) => b <= lo && b >= lo - span * 1.5).pop();
+      const above = bounds.find((b) => b >= hi && b <= hi + span * 1.5);
+      ys = ys.concat([below, above].filter((b) => b != null));
+    }
     let ylo = spec.y.min != null ? spec.y.min : Math.min(...ys), yhi = spec.y.max != null ? spec.y.max : Math.max(...ys);
     const padY = (yhi - ylo) * 0.08 || 1;
     if (spec.y.min == null) ylo -= padY;
@@ -133,6 +141,16 @@
     const sy = (y) => PAD.top + (1 - (y - ylo) / (yhi - ylo)) * (H - PAD.top - PAD.bottom);
     const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": spec.title });
 
+    // Reference zones: faint status-colored bands, each named at the right edge (never color alone).
+    (spec.zones || []).forEach((z) => {
+      const top = sy(Math.min(z.max != null ? z.max : yhi, yhi)), bot = sy(Math.max(z.min != null ? z.min : ylo, ylo));
+      if (bot - top <= 0.5) return;
+      el("rect", { x: PAD.left, y: top, width: W - PAD.left - right, height: bot - top, class: "viz-zone viz-zone-" + z.level }, svg);
+      if (bot - top >= 12) {
+        // Named at the left edge: the right edge carries the latest value's label.
+        el("text", { x: PAD.left + 4, y: top + 11, class: "viz-zone-label" }, svg).textContent = z.label;
+      }
+    });
     (spec.spans || []).forEach((s) => {
       const x0 = Math.max(sx(xv(s.x0)), PAD.left), x1 = Math.min(sx(xv(s.x1)), W - right);
       if (x1 <= x0) return;
@@ -166,7 +184,7 @@
       const cls = s.role === "primary" ? "viz-line-primary" : "viz-line-context";
       el("polyline", { points: s.pts.map((p) => `${sx(p[0])},${sy(p[1])}`).join(" "), class: cls }, svg);
       if (s.markers || s.pts.length <= 16) {
-        s.pts.forEach((p) => el("circle", { cx: sx(p[0]), cy: sy(p[1]), r: 4, class: cls + "-dot" }, svg));
+        s.pts.forEach((p) => el("circle", { cx: sx(p[0]), cy: sy(p[1]), r: 4, class: cls + "-dot" + (p[2] === "calc" ? " viz-dot-calc" : "") }, svg));
       }
       const last = s.pts[s.pts.length - 1];
       el("text", { x: sx(last[0]) + 7, y: sy(last[1]) + 4, class: "viz-label" }, svg).textContent = endLabel(s);
@@ -187,7 +205,9 @@
       const lines = [head];
       series.forEach((s) => {
         const p = s.pts.find((q) => q[0] === best);
-        if (p) lines.push(`${s.name}: ${fmt(p[1])} ${spec.y.unit || ""}`.trim());
+        if (p) lines.push(`${s.name}: ${fmt(p[1])} ${spec.y.unit || ""}`.trim() + (p[2] === "calc" ? " (calculated)" : ""));
+        const z = p && (spec.zones || []).find((q) => (q.min == null || p[1] >= q.min) && (q.max == null || p[1] < q.max));
+        if (z) lines.push(`Zone: ${z.label}`);
       });
       if (band) {
         const b = band.find((q) => q[0] === best);
@@ -393,6 +413,16 @@
     if (DRAW[spec.type]) drawn = DRAW[spec.type](plot, spec, width);
     if (!drawn) plot.appendChild(html("p", "viz-empty", spec.empty || "No data yet."));
     if (spec.note) card.appendChild(html("p", "viz-note", spec.note));
+    if (spec.zone_source) {
+      const p = html("p", "viz-note", "Zones: ");
+      if (spec.zone_url && /^https:\/\//.test(spec.zone_url)) {
+        const a = html("a", "", spec.zone_source);
+        a.href = spec.zone_url; a.target = "_blank"; a.rel = "noopener noreferrer";
+        p.appendChild(a);
+      } else p.appendChild(document.createTextNode(spec.zone_source));
+      if (spec.zone_note) p.appendChild(document.createTextNode(". " + spec.zone_note));
+      card.appendChild(p);
+    }
     if (spec.table && spec.table.rows.length) card.appendChild(tableView(spec, spec.type === "table"));
   }
 

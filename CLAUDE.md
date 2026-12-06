@@ -24,6 +24,7 @@ Single user per deployment. The data is personal health information, so treat it
 - `src/healthsync/uploads.py`: detects an upload's type from its content.
 - `src/healthsync/charts.py`: chart specs for the web Charts tabs (Glucose, Meals, Body and fitness, Labs), built from `queries.py` on every page view. `web/static/charts.js` draws them as SVG with no dependencies; `charts.css` holds the light and dark palette.
 - `src/healthsync/labs.py`: lab results. Standard analyte names (`ANALYTES`, the one list everything uses), row checks, `add_results` for the `add_lab_results` MCP tool, and `guide()`, which renders `prompts/lab_extraction.md` for a CSV file or for the MCP tools.
+- `src/healthsync/lab_references.py`: guideline zones for the Labs charts (ADA, NCEP ATP III, NLA, ACG, KDIGO, AUA, Endocrine Society, NIH ODS, WHO, AHA/CDC), each with its source and URL. Charts shade a result only when its units match; sex-specific zones use the `SEX` setting. Entries marked "lab interval" are a reference lab's range where no association sets a threshold.
 - `src/healthsync/meal_tags.py`: groups meal descriptions into foods, then foods into broad groups (`food_groups` table), with the Claude API (only descriptions and tag names are sent). The meal chart shows both tiers. Runs after Clarity uploads and via `healthsync group-meals`; skipped when `ANTHROPIC_API_KEY` is not set.
 - `src/healthsync/queries.py`: every read query. The MCP tools and the web UI both call it, so add new metrics here first.
 - `src/healthsync/mcp_server/`:
