@@ -546,7 +546,8 @@ def claude_connection(session: Session, user_id: int) -> dict:
     from healthsync.db.models import OAuthGrant
 
     grants = session.scalars(
-        select(OAuthGrant).where(OAuthGrant.kind.in_(("access", "refresh")), OAuthGrant.expires_at > time.time())
+        # Live sign-ins are every grant past the pending and code stages that has not expired.
+        select(OAuthGrant).where(OAuthGrant.kind.not_in(["pending", "code"]), OAuthGrant.expires_at > time.time())
     ).all()
     mine = [g for g in grants if (g.data or {}).get("user_id") == user_id]
     return {"connected": bool(mine), "clients": len({g.client_id for g in mine})}
