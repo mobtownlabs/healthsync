@@ -41,6 +41,7 @@ are keyed to their account. The data is personal health information, so treat it
   - `app.py` holds the tools and the `/mcp-login` passphrase page.
   - `oauth.py` is the single-owner OAuth 2.1 server. It allows dynamic registration only for allowlisted redirect URIs and stores hashed codes and tokens.
 - `src/healthsync/web/app.py`: Flask UI for uploads, the dose log, connections and status. It uses the same passphrase, plus CSRF on every POST.
+- `src/healthsync/web/readout_page.py`: the printable `/readout` page, from `queries.visit_readout` (also the `visit_readout` MCP tool), a summary of the last 30, 90 or 180 days for a clinician.
 - `src/healthsync/jobs.py`: `sync-all`, run by the systemd timer.
 - `deploy/`: Dockerfile stack and the scripts that run on the instance.
   - Containers: `docker-compose.yml` with the `prod` profile.

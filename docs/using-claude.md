@@ -40,6 +40,7 @@ Read-only tools are marked so Claude can use them without asking each time. Tool
 | `blood_pressure` | Blood pressure readings |
 | `medication_doses` | Logged doses |
 | `lab_results` | Lab results, with reference ranges and flags |
+| `visit_readout` | The last 90 days (or any number of days) in one summary for a doctor's visit, compared with the period before. The same readout prints from the Readout page on the website |
 | `sync_status` | When each source last synced, and any problem |
 | `upload_history` | Recent uploads and imports |
 | `run_sql` | A read-only SQL query over your own data, for questions no other tool answers |

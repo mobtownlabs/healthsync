@@ -691,3 +691,357 @@ def daily_summary(session: Session, day: date) -> dict:
         "workouts": workouts(session, day, day),
         "doses": doses(session, day, day),
     }
+
+
+# ---------------------------------------------------------------- visit readout
+
+
+def dose_gaps(times: list[datetime]) -> tuple[float | None, list[tuple[datetime, datetime]]]:
+    """The usual days between doses and the stretches with no logged dose, for drugs taken on a
+    schedule: a gap over twice the usual interval and over 10 days. Daily drugs (usual interval under
+    two days) and drugs with fewer than four doses get no gaps, since their gaps are logging lapses."""
+    if len(times) < 4:
+        return None, []
+    usual = statistics.median((b - a).days for a, b in zip(times, times[1:], strict=False))
+    if usual < 2:
+        return usual, []
+    return usual, [(a, b) for a, b in zip(times, times[1:], strict=False) if (b - a).days > max(2 * usual, 10)]
+
+
+VISIT_NOTES = [
+    "Ranges and zone labels are general context from published guidelines and studies, not a diagnosis.",
+    "Meal calories and macronutrients are estimated from short meal descriptions. A logged carb count is used when there is one.",
+    "Intake and meal figures cover logged meals only, so days with unlogged meals undercount.",
+    "Glucose comes from an over-the-counter CGM. Readings can differ from a lab draw.",
+    "Sleep, heart rate and HRV figures are wearable estimates and are best read as trends.",
+]
+
+
+def _mean(values: Iterable[float | None], nd: int = 1) -> float | None:
+    known = [float(v) for v in values if v is not None]
+    return round(statistics.fmean(known), nd) if known else None
+
+
+def _diff(now: float | None, before: float | None, nd: int = 1) -> float | None:
+    return round(now - before, nd) if now is not None and before is not None else None
+
+
+def _compare(now: dict, before: dict, keys: Iterable[str]) -> dict:
+    return {k: _diff(now.get(k), before.get(k), 2) for k in keys if now.get(k) is not None and before.get(k) is not None}
+
+
+GLUCOSE_COMPARE = ("mean_mg_dl", "gmi_pct", "sd_mg_dl", "cv_pct", "time_70_140_pct", "time_70_145_pct",
+                   "time_above_180_pct", "time_below_70_pct", "overnight_median_mg_dl")
+
+
+def _readout_glucose(session: Session, start: date, end: date, prior: tuple[date, date], days: int) -> dict:
+    now = glucose_stats(session, start, end)
+    if not now["readings"]:
+        return {"has_data": False}
+    before = glucose_stats(session, *prior)
+    rows = _readings(session, datetime.combine(start, time()), datetime.combine(end + timedelta(days=1), time()))
+    covered = len({r.ts.date() for r in rows})
+    hours = sorted(glucose_by_hour(session, start, end), key=lambda h: h["mean"])
+    weekly = [
+        {k: w.get(k) for k in ("period_start", "readings", "mean_mg_dl", "gmi_pct", "cv_pct", "time_70_140_pct",
+                                "time_above_180_pct", "time_below_70_pct", "overnight_median_mg_dl")}
+        for w in glucose_by_period(session, start, end, "week")
+    ]
+    return {
+        "has_data": True,
+        "current": now,
+        "prior": before,
+        "change": _compare(now, before, GLUCOSE_COMPARE),
+        "weekly": weekly,
+        "highest_hours": [{"hour": h["hour"], "mean": h["mean"], "median": h["median"]} for h in reversed(hours[-3:])],
+        "lowest_hours": [{"hour": h["hour"], "mean": h["mean"], "median": h["median"]} for h in hours[:3]],
+        "coverage": {"days_with_readings": covered, "days_in_period": days, "pct": round(100 * covered / days)},
+    }
+
+
+def _readout_meals(session: Session, start: date, end: date) -> dict:
+    trends = meal_trends(session, start, end, "week")
+    logged = sum(t["meals_logged"] for t in trends)
+    if not logged:
+        return {"has_data": False}
+    responses = meal_responses(session, start, end)
+
+    def brief(r: dict) -> dict:
+        return {"date": r["ts"][:10], "time": r["ts"][11:16], "description": r["description"], "carbs_g": r["carbs_used_g"],
+                "carbs_logged": r["carbs_g"] is not None, "pre_mg_dl": r["pre_mg_dl"], "peak_mg_dl": r["peak_mg_dl"],
+                "rise_mg_dl": r["rise_mg_dl"], "minutes_to_peak": r["minutes_to_peak"]}
+
+    ranked = sorted(responses, key=lambda r: -r["rise_mg_dl"])
+    rises = [r["rise_mg_dl"] for r in responses]
+    return {
+        "has_data": True,
+        "meals_logged": logged,
+        "days_logged": sum(t["days_logged"] for t in trends),
+        "meals_with_glucose": len(responses),
+        "median_rise_mg_dl": round(statistics.median(rises), 1) if rises else None,
+        "pct_peak_over_140": round(100 * sum(r["peak_mg_dl"] > HIGH_STRICT for r in responses) / len(responses)) if responses else None,
+        "largest_rises": [brief(r) for r in ranked[:10]],
+        # The gentlest meals come from the rest, so a short list does not repeat the largest ones.
+        "gentlest": [brief(r) for r in sorted(ranked[10:], key=lambda r: r["rise_mg_dl"])[:10]],
+        "weekly": trends,
+        "note": MEAL_TREND_NOTE,
+    }
+
+
+def _weekly_avg(rows: list[dict], key: str) -> list[dict]:
+    weeks: dict[date, list[float]] = defaultdict(list)
+    for r in rows:
+        if r.get(key) is not None:
+            weeks[_period_key(date.fromisoformat(r["day"]), "week")].append(r[key])
+    return [{"week_start": k.isoformat(), key: round(statistics.fmean(v), 1), "n": len(v)} for k, v in sorted(weeks.items())]
+
+
+def _readout_weight(session: Session, start: date, end: date) -> dict:
+    rows = weight(session, start, end)
+    if not rows:
+        return {"has_data": False}
+    first, last = rows[0], rows[-1]
+    keys = ("weight_lb", "bmi", "body_fat_pct", "muscle_mass_lb", "body_water_pct")
+    return {
+        "has_data": True,
+        "weigh_ins": len(rows),
+        "first": {k: first.get(k) for k in ("day", *keys)},
+        "latest": {k: last.get(k) for k in ("day", *keys)},
+        "change": {k: _diff(last.get(k), first.get(k)) for k in keys if last.get(k) is not None and first.get(k) is not None},
+        "weekly": _weekly_avg(rows, "weight_lb"),
+    }
+
+
+BP_CATEGORIES = ("Normal", "Elevated", "Stage 1 hypertension", "Stage 2 hypertension")
+
+
+def bp_category(systolic: float, diastolic: float) -> str:
+    """2025 AHA/ACC category (unchanged from 2017). The higher of the systolic and diastolic category applies."""
+    if systolic >= 140 or diastolic >= 90:
+        return "Stage 2 hypertension"
+    if systolic >= 130 or diastolic >= 80:
+        return "Stage 1 hypertension"
+    if systolic >= 120:
+        return "Elevated"
+    return "Normal"
+
+
+def _readout_bp(session: Session, start: date, end: date) -> dict:
+    from healthsync.body_references import BP_SOURCE, BP_URL
+
+    rows = blood_pressure(session, start, end)
+    if not rows:
+        return {"has_data": False}
+    counts = {c: 0 for c in BP_CATEGORIES}
+    for r in rows:
+        counts[bp_category(r["systolic"], r["diastolic"])] += 1
+    avg_sys, avg_dia = _mean(r["systolic"] for r in rows), _mean(r["diastolic"] for r in rows)
+    return {
+        "has_data": True,
+        "readings": len(rows),
+        "first": rows[0]["ts"][:10],
+        "last": rows[-1]["ts"][:10],
+        "avg_systolic": avg_sys,
+        "avg_diastolic": avg_dia,
+        "avg_pulse": _mean(r["pulse"] for r in rows),
+        "avg_category": bp_category(avg_sys, avg_dia),
+        "categories": [{"category": c, "readings": n} for c, n in counts.items()],
+        "above_180_or_120": sum(r["systolic"] > 180 or r["diastolic"] > 120 for r in rows),
+        "sources": sorted({r["source"] for r in rows if r["source"]}),
+        "source": BP_SOURCE,
+        "url": BP_URL,
+    }
+
+
+SLEEP_KEYS = ("sleep_hours", "sleep_score", "readiness_score", "hrv_ms_oura", "hrv_ms_garmin", "lowest_overnight_hr_bpm",
+              "resting_hr_bpm_garmin")
+
+
+def _sleep_averages(session: Session, start: date, end: date) -> dict:
+    nights = sleep_recovery(session, start, end)
+    daily = activity(session, start, end)
+    garmin_hrv = [f["hrv_last_night_ms"] for f in fitness(session, start, end) if f.get("hrv_last_night_ms") is not None]
+    return {
+        "nights": sum(1 for n in nights if n.get("sleep_hours")),
+        "sleep_hours": _mean((n.get("sleep_hours") for n in nights), 2),
+        "sleep_score": _mean(n.get("sleep_score") for n in nights),
+        "readiness_score": _mean(n.get("readiness_score") for n in nights),
+        "hrv_ms_oura": _mean(n.get("avg_hrv_ms") for n in nights),
+        "hrv_ms_garmin": _mean(garmin_hrv),
+        "lowest_overnight_hr_bpm": _mean(n.get("lowest_hr_bpm") for n in nights),
+        "resting_hr_bpm_garmin": _mean(d.get("resting_hr_bpm") for d in daily),
+    }
+
+
+def _readout_sleep(session: Session, start: date, end: date, prior: tuple[date, date]) -> dict:
+    now = _sleep_averages(session, start, end)
+    if all(now[k] is None for k in SLEEP_KEYS):
+        return {"has_data": False}
+    before = _sleep_averages(session, *prior)
+    return {"has_data": True, "current": now, "prior": before, "change": _compare(now, before, SLEEP_KEYS)}
+
+
+ACTIVITY_KEYS = ("avg_steps", "intensity_minutes_per_week", "workouts")
+
+
+def _activity_averages(session: Session, start: date, end: date, days: int) -> dict:
+    daily = activity(session, start, end)
+    per_day = [d.get("steps_garmin") if d.get("steps_garmin") is not None else d.get("steps_oura") for d in daily]
+    im = intensity_minutes(session, start, end)
+    sessions = workouts(session, start, end)
+    vo2 = [f["vo2max"] for f in fitness(session, start, end) if f.get("vo2max") is not None]
+    by_kind: dict[str, int] = defaultdict(int)
+    for w in sessions:
+        by_kind[str(w["activity"] or "other").replace("_", " ")] += 1
+    return {
+        "days_with_steps": sum(1 for s in per_day if s is not None),
+        "avg_steps": _mean(per_day, 0),
+        "intensity_minutes_per_week": round(sum(r["equivalent"] for r in im) * 7 / days) if im else None,
+        "days_with_intensity_minutes": len(im),
+        "workouts": len(sessions),
+        "workout_minutes": round(sum(w["duration_min"] or 0 for w in sessions)),
+        "workouts_by_type": [{"activity": k, "count": n} for k, n in sorted(by_kind.items(), key=lambda kv: -kv[1])],
+        "vo2max_latest": vo2[-1] if vo2 else None,
+    }
+
+
+def _readout_activity(session: Session, start: date, end: date, prior: tuple[date, date], days: int) -> dict:
+    now = _activity_averages(session, start, end, days)
+    if not (now["days_with_steps"] or now["days_with_intensity_minutes"] or now["workouts"] or now["vo2max_latest"]):
+        return {"has_data": False}
+    before = _activity_averages(session, prior[0], prior[1], days)
+    return {"has_data": True, "current": now, "prior": {k: before[k] for k in ACTIVITY_KEYS},
+            "change": _compare(now, before, ACTIVITY_KEYS)}
+
+
+def _readout_medications(session: Session, start: date, end: date) -> dict:
+    from healthsync.tenancy import current_profile
+
+    by_drug: dict[str, list[dict]] = defaultdict(list)
+    for d in doses(session, start, end):
+        by_drug[d["drug"]].append(d)
+    drugs = []
+    for drug, ds in sorted(by_drug.items()):
+        usual, gaps = dose_gaps([datetime.fromisoformat(d["ts"]) for d in ds])
+        changes: list[dict] = []
+        for d in ds:
+            if d["dose_mg"] is not None and (not changes or d["dose_mg"] != changes[-1]["dose_mg"]):
+                changes.append({"date": d["ts"][:10], "dose_mg": d["dose_mg"]})
+        drugs.append(
+            {
+                "drug": drug,
+                "doses": len(ds),
+                "first": ds[0]["ts"],
+                "last": ds[-1]["ts"],
+                "usual_interval_days": usual,
+                "dose_mg_changes": changes,
+                "gaps": [{"from": a.date().isoformat(), "to": b.date().isoformat(), "days": (b - a).days} for a, b in gaps],
+            }
+        )
+    logged = {normalize_drug(d) for d in by_drug}
+    listed = current_profile().medication_list
+    return {"has_data": bool(drugs), "drugs": drugs, "listed_without_doses": [m for m in listed if normalize_drug(m) not in logged]}
+
+
+def _readout_labs(session: Session, start: date, end: date) -> dict:
+    """The latest result of every analyte up to the end date (labs are sparse, so older results
+    count), with the result before it."""
+    from healthsync import labs as lab_rules
+    from healthsync.charts import _zone_label
+    from healthsync.tenancy import current_profile
+
+    sex = current_profile().sex
+    by_analyte: dict[str, dict[date, LabResult]] = defaultdict(dict)
+    for r in session.scalars(select(LabResult).where(LabResult.collected <= end).order_by(LabResult.collected, LabResult.id)):
+        by_analyte[r.analyte][r.collected] = r  # one per day
+    out = []
+    for analyte in sorted(by_analyte, key=lambda a: (lab_rules.category_of(a)[:2], a.lower())):
+        results = [by_analyte[analyte][d] for d in sorted(by_analyte[analyte])]
+        latest, prev = results[-1], (results[-2] if len(results) > 1 else None)
+        direction = None
+        if (prev and latest.value_num is not None and prev.value_num is not None
+                and lab_rules.unit_key(latest.units) == lab_rules.unit_key(prev.units)):
+            direction = "up" if latest.value_num > prev.value_num else "down" if latest.value_num < prev.value_num else "same"
+        out.append(
+            {
+                "analyte": analyte,
+                "category": lab_rules.category_of(analyte)[2],
+                "latest": latest.value,
+                "latest_date": latest.collected.isoformat(),
+                "in_period": latest.collected >= start,
+                "units": latest.units,
+                "flag": latest.flag or "",
+                "ref_range": latest.ref_range,
+                "zone": _zone_label(latest, sex),
+                "previous": prev.value if prev else None,
+                "previous_date": prev.collected.isoformat() if prev else None,
+                "previous_units": prev.units if prev else None,
+                "direction": direction,
+                "results": len(results),
+            }
+        )
+    return {"has_data": bool(out), "in_period": sum(r["in_period"] for r in out), "results": out}
+
+
+def _readout_gaps(session: Session, end: date, sections: dict) -> list[dict]:
+    """What is missing or out of date, so the reader knows what the readout cannot show."""
+    gaps = []
+    latest = glucose_freshness(session)["latest_reading"]
+    if latest is None:
+        gaps.append({"source": "CGM glucose", "issue": "No glucose readings are stored. Upload a Clarity export."})
+    elif latest.date() < end - timedelta(days=1):
+        gaps.append({"source": "CGM glucose", "issue": f"Readings stop on {latest.date().isoformat()}. Upload a newer Clarity export."})
+    cov = sections["glucose"].get("coverage")
+    if cov and cov["days_with_readings"] < cov["days_in_period"]:
+        gaps.append({"source": "CGM glucose", "issue": f"Readings on {cov['days_with_readings']} of {cov['days_in_period']} days in this period."})
+    seen = set()
+    for s in sync_status(session):
+        seen.add(s["source"])
+        if s["last_error"]:
+            gaps.append({"source": s["label"], "issue": f"The last sync failed. {s['fix']}".strip()})
+        elif not s["last_success"]:
+            gaps.append({"source": s["label"], "issue": "Connected, but no sync has succeeded yet."})
+        elif s["data_through"] and date.fromisoformat(s["data_through"]) < end - timedelta(days=2):
+            gaps.append({"source": s["label"], "issue": f"Data stops on {s['data_through']}."})
+    for src in ("oura", "garmin"):
+        if src not in seen and session.scalars(select(RawRecord.id).where(RawRecord.source == src).limit(1)).first() is None:
+            gaps.append({"source": SOURCES[src][0], "issue": f"Not connected. {SOURCES[src][1]} may be missing."})
+    labels = {"meals": "Meals", "weight": "Weight and body composition", "blood_pressure": "Blood pressure",
+              "sleep": "Sleep and recovery", "activity": "Activity", "medications": "Medication doses"}
+    gaps += [{"source": label, "issue": "Nothing recorded in this period."} for key, label in labels.items() if not sections[key]["has_data"]]
+    if not sections["labs"]["has_data"]:
+        gaps.append({"source": "Labs", "issue": "No lab results stored."})
+    elif not sections["labs"]["in_period"]:
+        gaps.append({"source": "Labs", "issue": "No lab results collected in this period. The latest results shown are older."})
+    return gaps
+
+
+def visit_readout(session: Session, start: date, end: date) -> dict:
+    """Everything from start to end (inclusive) in one summary to take to a clinician, compared with
+    the same-length period before it. Sections without data have has_data false."""
+    from healthsync.tenancy import current_profile
+
+    if end < start:
+        raise ValueError("end is before start")
+    days = (end - start).days + 1
+    prior = (start - timedelta(days=days), start - timedelta(days=1))
+    p = current_profile()
+    sections = {
+        "glucose": _readout_glucose(session, start, end, prior, days),
+        "meals": _readout_meals(session, start, end),
+        "weight": _readout_weight(session, start, end),
+        "blood_pressure": _readout_bp(session, start, end),
+        "sleep": _readout_sleep(session, start, end, prior),
+        "activity": _readout_activity(session, start, end, prior, days),
+        "medications": _readout_medications(session, start, end),
+        "labs": _readout_labs(session, start, end),
+    }
+    return {
+        "period": {"start": start.isoformat(), "end": end.isoformat(), "days": days,
+                   "prior_start": prior[0].isoformat(), "prior_end": prior[1].isoformat()},
+        "profile": {"age": p.age, "sex": p.sex or None, "height_cm": p.height_cm or None,
+                    "medications": p.medication_list, "timezone": p.timezone},
+        **sections,
+        "data_gaps": _readout_gaps(session, end, sections),
+        "notes": VISIT_NOTES,
+    }
