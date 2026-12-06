@@ -212,17 +212,18 @@ client read your data.</p>{f'<p class=e>{html.escape(error)}</p>' if error else 
     def lab_import_guide() -> str:
         """Instructions for reading lab results from a patient portal, lab report PDFs, screenshots or a
         spreadsheet and loading them with add_lab_results: the row format, standard analyte names and
-        rules. Call this before add_lab_results."""
+        rules. Call this whenever the user wants lab results added to healthsync, before add_lab_results."""
         from healthsync import labs
 
         return labs.guide("mcp")
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True))
     def add_lab_results(results: list[LabRow], dry_run: bool = False) -> dict:
-        """Store lab results, one row per analyte per collection date (call lab_import_guide first for
-        the rules). Every row is checked; invalid rows come back in `rejected` with the reason, and
-        results already stored are skipped. With dry_run true nothing is saved. Send at most 200 rows
-        per call."""
+        """Store lab results in healthsync directly, one row per analyte per collection date (call
+        lab_import_guide first for the rules). This is the way to load lab results: send rows here
+        rather than making a CSV file or uploading through the healthsync website. Every row is
+        checked; invalid rows come back in `rejected` with the reason, and results already stored are
+        skipped. With dry_run true nothing is saved. Send at most 200 rows per call."""
         from healthsync import labs
 
         if len(results) > 200:
