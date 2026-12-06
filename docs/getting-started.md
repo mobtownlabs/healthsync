@@ -1,0 +1,77 @@
+---
+title: Getting started
+nav_order: 2
+---
+
+# Getting started
+
+This page is for someone invited to a healthsync server. If you are setting up your own server, start with [Self-hosting](self-hosting.html) and come back here afterwards.
+
+## 1. Create your account
+
+Open the invite link you were sent. It works once and expires after seven days.
+
+You need four things:
+
+- your email (some invites are locked to one address)
+- a password of at least 12 characters
+- your name
+- an **Anthropic API key**
+
+healthsync uses Claude to group your meals into foods and estimate their nutrition, and that runs on your own key, so the cost is billed to you rather than to whoever runs the server. It is usually a few cents a month. To make a key, sign in at [console.anthropic.com](https://console.anthropic.com/settings/keys), open Settings, then API keys, and create one. healthsync checks the key works before creating your account, stores it encrypted, and never shows it again.
+
+## 2. Fill in your profile
+
+After sign-up you land on the Profile page. Add your sex, birth date, height and time zone. The charts use them to pick healthy ranges for you (for example, HDL cholesterol and body fat ranges differ by sex, and VO2 max ranges by age), and times show in your own time zone.
+
+You can also list your medications and other names for them (a brand and its generic), so doses logged under either name count as one.
+
+## 3. Connect your devices
+
+Open **Connections**. Each source has a card with a status light.
+
+| Light | Meaning |
+|---|---|
+| Green, Healthy | Connected and syncing. Nothing to do. |
+| Amber, Not syncing | Connected, but no successful sync in over a day. |
+| Red, Needs fixing | The last sync failed. The card says what to do. |
+| Grey, Not connected | Not set up yet. |
+
+- **Oura.** Choose Connect Oura and approve access on Oura's site.
+- **Garmin.** In Garmin Connect on the web, open Settings, then Personal API Key, create a key and paste it into the card. Keys last up to a year.
+- **Garmin blood pressure.** Garmin's official API does not share blood pressure, so this card signs in to Garmin Connect directly. Enter your Garmin email and password; if Garmin sends you a code, a box appears for it. Your password goes to Garmin and is never saved.
+
+The first sync runs at the next scheduled time (twice a day). Older history can be loaded by whoever runs the server.
+
+## 4. Upload your glucose data
+
+Stelo readings and meals come from Dexcom Clarity exports. On the **Upload** page:
+
+1. Upload the Clarity **CSV** export (readings and meal times).
+2. Upload the Clarity **PDF** report for the same period (it holds the meal descriptions the CSV leaves out).
+
+Uploading the same file again is harmless; nothing is stored twice. After a meal upload, healthsync groups your meals into foods and estimates their nutrition with your API key.
+
+## 5. Add healthsync to Claude
+
+In Claude, open Settings, then Connectors, choose **Add custom connector**, and paste the connector address from the Claude card on your Connections page (it ends in `/mcp`). Claude opens a healthsync sign-in page; sign in with your healthsync email and password.
+
+The connector works in claude.ai, the Claude apps and Claude Code. See [Using Claude with healthsync](using-claude.html) for what to ask.
+
+## Lab results
+
+The easiest route is to ask Claude: "import my lab results into healthsync", then give it your portal pages, PDF reports or a spreadsheet. Claude previews a batch, shows you anything it could not read, then loads the rest. Results already stored are skipped.
+
+Without the connector, download the lab prompt from the Upload page, give it to Claude with your results, and upload the CSV it makes.
+
+## Doses and blood pressure
+
+Log a dose on the **Doses** page or ask Claude ("log my 5 mg dose from this morning"). Doses of the same drug within six hours count as one, so logging twice by mistake is harmless.
+
+Blood pressure from a clinic visit can go in through Claude too ("add my blood pressure from today's appointment, 128 over 82").
+
+## Your data
+
+On the **Profile** page you can download everything healthsync stores for you as a zip of spreadsheet files, change your password, replace your API key, or delete your account. Deleting removes your data, uploads, connections and Claude's access. The server's nightly backups keep a copy for up to 120 days, after which it is gone for good.
+
+Forgot your password? Use the link on the sign-in page, or ask the person who invited you for a reset link.

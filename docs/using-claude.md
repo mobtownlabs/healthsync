@@ -1,0 +1,56 @@
+---
+title: Using Claude with healthsync
+nav_order: 3
+---
+
+# Using Claude with healthsync
+
+Once the connector is added (see [Getting started](getting-started.html#5-add-healthsync-to-claude)), Claude can read your data and add to it. Each person's connector sees only their own account.
+
+## Things to ask
+
+- "Summarize my last two weeks: glucose, sleep, activity and weight."
+- "Which meals raised my glucose most this month? Group them by food."
+- "Are my meals getting better week to week? Line up my calories with my weight."
+- "Did my HRV change on days after a hard workout?"
+- "Show my LDL and HbA1c over the years and what the guidelines say."
+- "Import my lab results from these PDFs."
+- "Log my 5 mg dose from Sunday at 8 am."
+- "Get me ready for my endocrinology appointment: the last 90 days of glucose, meals, weight and labs."
+
+Claude starts by reading your profile (age, sex, time zone and medications), so its answers fit you.
+
+## The tools
+
+Read-only tools are marked so Claude can use them without asking each time. Tools that add data say so.
+
+| Tool | What it does |
+|---|---|
+| `my_profile` | Your time zone, age, sex, height and medications |
+| `daily_summary` | One day across every source |
+| `glucose_summary` | Mean, GMI, time in range and variability for a period |
+| `glucose_trend` | Glucose statistics per day or week |
+| `glucose_by_hour` | Glucose by hour of day, with percentiles |
+| `meal_responses` | Each meal with the glucose before, its 2-hour peak and rise, plus estimated calories and macronutrients |
+| `meal_trends` | Meals per day, week or month: calories, carbs, protein, fat and fiber per logged day, and how glucose responded |
+| `sleep_recovery` | Oura sleep, readiness, HRV, heart rate and temperature per night |
+| `activity` | Steps, active calories, stress and resting heart rate per day |
+| `workouts` | Workouts from Oura and Garmin, merged |
+| `body_and_fitness` | Weight, body fat, VO2 max and HRV |
+| `blood_pressure` | Blood pressure readings |
+| `medication_doses` | Logged doses |
+| `lab_results` | Lab results, with reference ranges and flags |
+| `sync_status` | When each source last synced, and any problem |
+| `upload_history` | Recent uploads and imports |
+| `run_sql` | A read-only SQL query over your own data, for questions no other tool answers |
+| `log_dose` | Adds a dose (adds data) |
+| `add_blood_pressure` | Adds blood pressure readings (adds data) |
+| `lab_import_guide` | How to turn lab reports into rows for `add_lab_results` |
+| `add_lab_results` | Adds lab results, with a dry run to preview first (adds data) |
+
+## Things to know
+
+- **Meal estimates are estimates.** Calories and macronutrients come from Claude reading short meal descriptions. They are good for trends, not for counting. A carb count you typed into the glucose app always wins.
+- **Logged meals only.** Intake figures cover the meals you logged. If you skip logging some meals, per-day totals drop; the per-meal figures stay steady.
+- **New tools.** When healthsync gains tools, remove and re-add the connector in Claude so it sees them.
+- **Revoking access.** Remove the connector in Claude. Resetting your healthsync password also signs Claude out.

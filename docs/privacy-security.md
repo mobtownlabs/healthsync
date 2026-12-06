@@ -1,0 +1,44 @@
+---
+title: Privacy and security
+nav_order: 7
+---
+
+# Privacy and security
+
+healthsync holds personal health information, so it is built to keep each person's data to themselves and to fail closed when something is missing.
+
+## Where data lives
+
+- **On the server.** Health data is in Postgres on the instance's encrypted volume. Uploaded files and nightly backups are in a private, encrypted S3 bucket.
+- **Tokens and keys** (Oura, Garmin, each person's Anthropic key) are SSM SecureString parameters, encrypted with AWS KMS, stored separately for each account.
+- **Passwords** are stored only as scrypt hashes. Invite and reset links are stored only as hashes and work once.
+- **The Garmin password** is never stored. It is passed to Garmin to sign in, and only the session Garmin returns is kept.
+
+## What leaves the server
+
+- **To Anthropic, with your own API key.** Meal descriptions, and any carb count you typed, are sent to group meals into foods and estimate their nutrition. No dates, glucose readings, names or other data go with them.
+- **To Claude, when you use the connector.** Whatever the tools return for your questions. That is governed by your Claude account's own data settings.
+- **To Oura and Garmin.** Only the requests needed to fetch your data.
+- **Email** (if set up) carries invite and reset links, nothing else.
+
+## Keeping accounts apart
+
+- Every table of personal data carries the owner's account. Every database query from the app is filtered to the signed-in person automatically, and a query with no signed-in person is refused rather than answered.
+- Claude's `run_sql` tool runs as a separate read-only database role that can see only views of the asking person's own rows, with a 10 second time limit. Account and sign-in tables are off limits.
+- Each person's Claude connector sign-in is tied to their account.
+
+## Signing in
+
+- Accounts are invite only.
+- Repeated wrong passwords are slowed per email and per network address, so one person's mistakes never lock out anyone else.
+- Every form is protected against cross-site request forgery.
+- Changing a password signs out other browsers; resetting it also signs Claude out.
+- If no password hash is configured, no one can sign in.
+
+## Deleting data
+
+The Profile page deletes an account and everything stored for it: rows in every table, uploaded files (every stored version), tokens and keys, Claude's access and the SQL views. Nightly backups keep a copy for up to 120 days, then it is gone. The Profile page also downloads a full copy of your data first, if you want one.
+
+## Reporting a problem
+
+Please report security issues privately through GitHub's "Report a vulnerability" on the repository rather than in a public issue.
