@@ -61,12 +61,14 @@ def fmt_wall(dt: datetime | None, with_ago: bool = True) -> str:
 
 def ago(dt: datetime) -> str:
     seconds = (now_local() - dt).total_seconds()
+    future, seconds = seconds < 0, abs(seconds)
     if seconds < 90:
         return "just now"
     for limit, unit, size in ((5400, "minute", 60), (129600, "hour", 3600), (float("inf"), "day", 86400)):
         if seconds < limit:
             n = round(seconds / size)
-            return f"{n} {unit}{'' if n == 1 else 's'} ago"
+            words = f"{n} {unit}{'' if n == 1 else 's'}"
+            return f"in {words}" if future else f"{words} ago"
     return ""
 
 

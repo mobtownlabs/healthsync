@@ -72,7 +72,10 @@ class SsmTokenStore:
 
     def save(self, name: str, tokens: dict) -> None:
         self.client.put_parameter(
-            Name=self._name(name), Value=json.dumps(tokens), Type="SecureString", Overwrite=True
+            Name=self._name(name), Value=json.dumps(tokens), Type="SecureString", Overwrite=True,
+            # Standard parameters hold 4 KB. A paused Garmin sign-in (its cookies) can be larger;
+            # intelligent tiering moves only those to the advanced tier.
+            Tier="Intelligent-Tiering",
         )
 
 

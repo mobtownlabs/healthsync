@@ -49,7 +49,22 @@ body{font:16px system-ui;max-width:720px;margin:24px auto;padding:0 16px;color:#
 h1{font-size:22px}h2{font-size:18px;margin-top:28px}nav a{margin-right:14px}
 input,select,button{font:inherit;padding:8px;margin:4px 0}table{border-collapse:collapse;width:100%}
 td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left;font-size:14px}.flash{background:#eef6ee;padding:8px}
-.err{background:#fbeaea}</style></head><body>
+.err{background:#fbeaea}
+.cards{display:grid;gap:14px;margin-top:16px}
+.card{border:1px solid #ddd;border-radius:10px;padding:14px 16px}
+.card-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.card h2{margin:0;font-size:17px}.card p{margin:8px 0}.muted{color:#666;font-size:14px}
+.light{display:inline-flex;align-items:center;gap:7px;font-size:14px;font-weight:600;white-space:nowrap}
+.light::before{content:"";width:11px;height:11px;border-radius:50%;background:#9a9a9a;box-shadow:0 0 0 3px #9a9a9a33}
+.light.ok::before{background:#0aac23;box-shadow:0 0 0 3px #0aac2333}
+.light.stale::before{background:#fbb315;box-shadow:0 0 0 3px #fbb31533}
+.light.error::before{background:#dc3c3d;box-shadow:0 0 0 3px #dc3c3d33}
+.problem{background:#fbeaea;border-radius:6px;padding:8px 10px;font-size:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row input{flex:1;min-width:180px}
+details{font-size:14px;margin-top:6px}summary{cursor:pointer;color:#666}
+button.link{background:none;border:none;color:#2463b4;padding:0;cursor:pointer;text-decoration:underline}
+@media (prefers-color-scheme:dark){.card{border-color:#383838}.muted,summary{color:#a8a8a8}.problem{background:#3a2020}button.link{background:none;border:none;color:#7fb4f5}}
+</style></head><body>
 {% if signed_in %}<nav><a href="{{ url_for('home') }}">Home</a><a href="{{ url_for('upload') }}">Upload</a>
 <a href="{{ url_for('charts_page', tab='glucose') }}">Charts</a>
 <a href="{{ url_for('dose') }}">Doses</a><a href="{{ url_for('connections') }}">Connections</a>
@@ -67,6 +82,66 @@ UPLOAD_TABLE = """{% if uploads %}<table><tr><th>When</th><th>Type</th><th>File<
     <td>{{ u.summary if u.status == 'ok' else u.error }}</td>
     <td{% if u.status != 'ok' %} class=err{% endif %}>{{ u.status }}</td></tr>{% endfor %}</table>
     {% else %}<p>No uploads yet.</p>{% endif %}"""
+
+
+CONNECTIONS = """{% macro head(title, h, anchor) %}<div class=card-head id="{{ anchor }}"><h2>{{ title }}</h2>
+<span class="light {{ h.level }}">{{ h.label }}</span></div>{% endmacro %}
+{% macro synced(src) %}{% if status[src] and status[src].last_success %}<p class=muted>Last synced {{ status[src].last_success|local }}{% if status[src].data_through %}, data through {{ status[src].data_through|day }}{% endif %}.</p>{% endif %}
+{% if status[src] and status[src].last_error %}<p class=problem><strong>Last sync failed.</strong> {{ status[src].fix|replace(' on the Connections page', '') }}
+<br><small>{{ status[src].last_error[:200] }}</small></p>{% endif %}{% endmacro %}
+<h1>Connections</h1>
+<p><span class="light {{ summary }}">{{ {'ok': 'Everything is connected and syncing', 'stale': 'Something needs a look', 'error': 'A connection needs fixing'}[summary] }}</span></p>
+<p class=muted>Oura and Garmin sync automatically twice a day. Next sync {{ next_sync|local }}.</p>
+<div class=cards>
+
+<section class=card>{{ head('Oura ring', health.oura, 'oura') }}
+<p>Sleep, readiness, HRV, overnight heart rate, blood oxygen and workouts.</p>{{ synced('oura') }}
+<form method=get action="{{ url_for('oura_start') }}"><button>{{ 'Reconnect Oura' if connected.oura else 'Connect Oura' }}</button></form>
+{% if connected.oura and health.oura.level == 'ok' %}<p class=muted>No action needed. Reconnect only if Oura asks you to or a sync fails.</p>{% endif %}
+</section>
+
+<section class=card>{{ head('Garmin', health.garmin, 'garmin') }}
+<p>Steps, intensity minutes, VO2 max, the Index scale, sleep and workouts.</p>{{ synced('garmin') }}
+{% if key_saved %}<p class=muted>Key saved {{ key_saved|day }}. Garmin keys last up to a year.</p>{% endif %}
+<form method=post action="{{ url_for('garmin_key') }}"><input type=hidden name=csrf value="{{ csrf }}">
+<div class=row><input type=password name=garmin_key placeholder="{{ 'Paste a new key to replace it' if connected.garmin else 'Paste your Garmin personal API key' }}" autocomplete=off required>
+<button>{{ 'Replace key' if connected.garmin else 'Save key' }}</button></div></form>
+<details><summary>Where do I get a key?</summary><p>In Garmin Connect on the web, open Settings, then Personal API Key, and create one.</p></details>
+</section>
+
+<section class=card>{{ head('Garmin blood pressure', health.garmin_bp, 'garmin-bp') }}
+<p>Index BPM cuff readings, which Garmin's official API does not share.</p>{{ synced('garmin_bp') }}
+{% if needs_code %}
+<form method=post action="{{ url_for('garmin_bp_login') }}"><input type=hidden name=csrf value="{{ csrf }}">
+<p>Enter the code Garmin just sent you.</p>
+<div class=row><input name=code inputmode=numeric autocomplete=one-time-code placeholder="One-time code" required autofocus>
+<button>Finish signing in</button></div></form>
+<form method=post action="{{ url_for('garmin_bp_login') }}"><input type=hidden name=csrf value="{{ csrf }}">
+<button class=link name=action value=cancel>Start over</button></form>
+{% elif not connected.garmin_bp or health.garmin_bp.level == 'error' %}
+<form method=post action="{{ url_for('garmin_bp_login') }}"><input type=hidden name=csrf value="{{ csrf }}">
+<p>Sign in with your Garmin Connect account.</p>
+<div class=row><input type=email name=email placeholder="Garmin email" autocomplete=off required>
+<input type=password name=password placeholder="Garmin password" autocomplete=off required>
+<button>Sign in</button></div>
+<p class=muted>Your password goes to Garmin to sign in and is never saved. healthsync keeps only the session Garmin returns.</p></form>
+{% else %}
+<form method=post action="{{ url_for('garmin_bp_login') }}"><input type=hidden name=csrf value="{{ csrf }}">
+<p class=muted>Signed in to Garmin Connect. <button class=link name=action value=disconnect>Sign out</button></p></form>
+{% endif %}
+<details><summary>About this connection</summary><p>Garmin's official API has no blood pressure endpoint, so this uses
+the unofficial python-garminconnect library, which signs in the way the Garmin Connect app does. If Garmin changes its
+sign-in, this card turns red and the home page says so.</p></details>
+</section>
+
+<section class=card>{{ head('Claude', {'level': 'ok' if claude.connected else 'off', 'label': 'Connected' if claude.connected else 'Not connected'}, 'claude') }}
+<p>Lets Claude read your data and add lab results and blood pressure readings.</p>
+{% if not claude.connected %}<p>In Claude, open Settings, then Connectors, choose Add custom connector, and paste this address. Sign in with your healthsync email and password when asked.</p>{% endif %}
+<div class=row><input id=mcp-url value="{{ mcp_url }}" readonly aria-label="Connector address">
+<button type=button onclick="navigator.clipboard.writeText(document.getElementById('mcp-url').value);this.textContent='Copied'">Copy</button></div>
+<p class=muted>After healthsync gains new tools, remove and re-add the connector so Claude sees them.</p>
+</section>
+</div>"""
 
 
 def create_app() -> Flask:
@@ -249,6 +324,8 @@ def create_app() -> Flask:
     def home():
         with session_scope() as s:
             status = queries.sync_status(s)
+            for r in status:
+                r["health"] = queries.connection_health(r, True)
             fresh = queries.glucose_freshness(s)
             latest = fresh["latest_reading"]
             week = None
@@ -272,7 +349,7 @@ def create_app() -> Flask:
             {% if status %}<table><tr><th>Source</th><th>Last synced</th><th>Data through</th><th>Status</th></tr>
             {% for r in status %}<tr><td><b>{{ r.label }}</b><br><small>{{ r.brings }}</small></td><td>{{ r.last_success|local }}</td>
             <td>{{ r.data_through|day if r.data_through else 'none yet' }}</td>
-            <td{% if r.last_error %} class=err{% endif %}>{% if r.last_error %}Problem: {{ r.last_error[:160] }}<br><b>{{ r.fix }}</b>{% else %}OK{% endif %}</td></tr>{% endfor %}</table>
+            <td><span class="light {{ r.health.level }}">{{ r.health.label }}</span>{% if r.last_error %}<br><b>{{ r.fix }}</b><br><small>{{ r.last_error[:160] }}</small>{% endif %}</td></tr>{% endfor %}</table>
             {% else %}<p>Nothing has synced yet. Connect Oura and Garmin on the <a href="{{ url_for('connections') }}">Connections</a> page.</p>{% endif %}
 
             <h2>Recent uploads and imports</h2>
@@ -518,58 +595,89 @@ def create_app() -> Flask:
             now=timefmt.now_local().strftime("%Y-%m-%dT%H:%M"),
         )
 
-    @app.route("/connections", methods=["GET", "POST"])
+    def _clear_error(source: str) -> None:
+        from sqlalchemy import select
+
+        from healthsync.db.models import SyncState
+
+        with session_scope() as s:
+            state = s.scalar(select(SyncState).where(SyncState.source == source))
+            if state is not None:
+                state.last_error = None
+
+    @app.get("/connections")
     @login_required
     def connections():
+        from healthsync.collectors import garmin_bp
+
         store = user_token_store()
-        if request.method == "POST":
-            key = request.form.get("garmin_key", "").strip()
-            if key:
-                store.save("garmin_api_key", {"key": key, "saved_at": datetime.now().isoformat()})
-                store.save("garmin_token", {})
-                flash("Garmin key saved. It is stored encrypted and never shown again.")
-            return redirect(url_for("connections"))
         with session_scope() as s:
             status = {r["source"]: r for r in queries.sync_status(s)}
+            claude = queries.claude_connection(s, tenancy.require_user_id())
+        key = store.load("garmin_api_key") or {}
+        connected = {
+            "oura": bool(store.load("oura")),
+            "garmin": bool(key.get("key")),
+            "garmin_bp": bool((store.load(garmin_bp.TOKEN_NAME) or {}).get("tokens")),
+        }
+        health = {src: queries.connection_health(status.get(src), connected[src]) for src in connected}
+        summary = "ok" if all(h["level"] == "ok" for h in health.values()) else (
+            "error" if any(h["level"] == "error" for h in health.values()) else "stale")
         return render(
-            """<h1>Connections</h1>
-            <h2>Oura ring</h2>
-            <p>{{ 'Connected.' if oura else 'Not connected.' }} {% if status.oura %}Last synced {{ status.oura.last_success|local }}.{% endif %}</p>
-            {% if status.oura and status.oura.last_error %}<p class="flash err">{{ status.oura.last_error[:200] }}</p>{% endif %}
-            <form method=get action="{{ url_for('oura_start') }}"><button>{{ 'Reconnect' if oura else 'Connect' }} Oura</button></form>
-
-            <h2>Garmin</h2>
-            <p>{{ 'Personal API key stored.' if garmin else 'No key yet.' }} {% if status.garmin %}Last synced {{ status.garmin.last_success|local }}.{% endif %}
-            Brings steps, intensity minutes, VO2 max, the Index scale and workouts.</p>
-            {% if status.garmin and status.garmin.last_error %}<p class="flash err">{{ status.garmin.last_error[:200] }}</p>{% endif %}
-            <p><small>Create or renew a key in Garmin Connect on the web: Settings, Personal API Key. Keys last up to a year.</small></p>
-            <form method=post><input type=hidden name=csrf value="{{ csrf }}">
-            <input type=password name=garmin_key placeholder="Paste Garmin personal API key" size=40 autocomplete=off>
-            <button>{{ 'Replace key' if garmin else 'Save key' }}</button></form>
-
-            <h2>Garmin blood pressure</h2>
-            <p>{{ 'Signed in to Garmin Connect.' if garmin_connect else 'Not signed in.' }}
-            {% if status.garmin_bp %}Last synced {{ status.garmin_bp.last_success|local }}.{% endif %}
-            Brings Index BPM cuff readings, which Garmin's official API does not share.</p>
-            {% if status.garmin_bp and status.garmin_bp.last_error %}<p class="flash err">{{ status.garmin_bp.last_error[:200] }}</p>{% endif %}
-            <p><small>To sign in or sign in again, run this in a terminal on your computer, from the healthsync folder
-            (the first line builds the image once). Your password and code are typed there and not stored.</small></p>
-            <pre style="white-space:pre-wrap;font-size:13px">docker build -t healthsync .
-docker run -it --rm -v ~/.aws:/home/app/.aws:ro -e AWS_REGION={{ region }} healthsync healthsync garmin-login</pre>
-            <p><small>This uses the unofficial python-garminconnect library; if Garmin changes its sign-in, an error appears here and on the home page.</small></p>
-
-            <h2>Claude</h2>
-            <p>Add healthsync to Claude under Settings, Connectors, Add custom connector, with this address:</p>
-            <pre style="white-space:pre-wrap;font-size:13px">{{ mcp_url }}</pre>
-            <p><small>After healthsync gains new tools, remove and re-add the connector so Claude sees them.</small></p>""",
-            oura=bool(store.load("oura")),
-            garmin=bool(store.load("garmin_api_key")),
-            garmin_connect=bool((store.load("garmin_connect") or {}).get("tokens")),
+            CONNECTIONS,
             status=status,
-            region=settings.aws_region,
+            health=health,
+            summary=summary,
+            connected=connected,
+            key_saved=(key.get("saved_at") or "")[:10],
+            needs_code=session.get("garmin_code_until", 0) > datetime.now().timestamp() and garmin_bp.pending_login(store),
+            claude=claude,
+            next_sync=timefmt.next_sync(),
             mcp_url=settings.public_url.rstrip("/") + "/mcp",
-            csrf=_csrf(),
         )
+
+    @app.post("/connections/garmin-key")
+    @login_required
+    def garmin_key():
+        key = request.form.get("garmin_key", "").strip()
+        if key:
+            store = user_token_store()
+            store.save("garmin_api_key", {"key": key, "saved_at": datetime.now().isoformat()})
+            store.save("garmin_token", {})
+            _clear_error("garmin")
+            flash("Garmin key saved. It is stored encrypted and never shown again.")
+        return redirect(url_for("connections") + "#garmin")
+
+    @app.post("/connections/garmin-bp")
+    @login_required
+    def garmin_bp_login():
+        from healthsync.collectors import garmin_bp
+
+        store = user_token_store()
+        try:
+            if request.form.get("action") == "cancel":
+                garmin_bp.cancel_login(store)
+                session.pop("garmin_code_until", None)
+            elif request.form.get("action") == "disconnect":
+                store.save(garmin_bp.TOKEN_NAME, {})
+                flash("Signed out of Garmin Connect. Blood pressure stops syncing until you sign in again.")
+            elif "code" in request.form:
+                garmin_bp.finish_login(request.form.get("code", ""), store)
+                session.pop("garmin_code_until", None)
+                _clear_error("garmin_bp")
+                flash("Signed in to Garmin Connect. Blood pressure readings arrive with the next sync.")
+            else:
+                result = garmin_bp.start_login(request.form.get("email", ""), request.form.get("password", ""), store)
+                if result == "needs_code":
+                    session["garmin_code_until"] = datetime.now().timestamp() + garmin_bp.PENDING_SECONDS
+                    flash("Garmin sent you a one-time code. Enter it below to finish signing in.")
+                else:
+                    _clear_error("garmin_bp")
+                    flash("Signed in to Garmin Connect. Blood pressure readings arrive with the next sync.")
+        except garmin_bp.LoginError as exc:
+            session.pop("garmin_code_until", None)
+            flash(str(exc), "err")
+        return redirect(url_for("connections") + "#garmin-bp")
 
     @app.get("/oauth/oura/start")
     @login_required

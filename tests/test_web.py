@@ -110,8 +110,79 @@ def test_pages_explain_sources(web):
         s.add(SyncState(source="garmin_bp", last_success=datetime.now(timezone.utc), last_error="Token is not active"))
     home = web.get("/").data
     assert b"Garmin blood pressure" in home and b"Sign in again" in home and b"Next sync" in home
+    from healthsync.tenancy import user_token_store
+
+    user_token_store().save("garmin_connect", {"tokens": "{}"})
     conn = web.get("/connections").data
-    assert b"Garmin blood pressure" in conn and b"garmin-login" in conn and b"/mcp" in conn
+    assert b"Garmin blood pressure" in conn and b"/mcp" in conn and b"docker run" not in conn
+    assert b"light error" in conn and b"Needs fixing" in conn and b"Garmin password" in conn
     up = web.get("/upload").data
     assert b"Clarity CSV export" in up and b"Blood pressure" in up and b"Recent uploads" in up
     assert b"<label>Medication" in web.get("/dose").data
+
+
+def test_connection_lights():
+    from datetime import datetime, timedelta, timezone
+
+    from healthsync.queries import connection_health
+
+    now = datetime(2026, 12, 6, 12, tzinfo=timezone.utc)
+    recent = {"last_success": (now - timedelta(hours=3)).isoformat(), "last_error": None}
+    old = {"last_success": (now - timedelta(days=2)).isoformat(), "last_error": None}
+    assert connection_health(recent, True, now)["level"] == "ok"
+    assert connection_health(old, True, now)["level"] == "stale"
+    assert connection_health({**recent, "last_error": "401"}, True, now)["level"] == "error"
+    assert connection_health(None, True, now)["level"] == "stale"
+    assert connection_health(recent, False, now)["level"] == "off"
+
+
+class FakeGarmin:
+    """Stands in for garminconnect.Garmin: asks for a code unless the password is "nocode"."""
+
+    def __init__(self, email=None, password=None, return_on_mfa=False):
+        self.password = password
+        self.client = type("C", (), {"dumps": lambda self: '{"di_token": "t"}'})()
+
+    def login(self):
+        if self.password == "wrong":
+            raise type("GarminConnectAuthenticationError", (Exception,), {})("401 for user")
+        return (None, None) if self.password == "nocode" else ("needs_mfa", {"cookies": ["c"]})
+
+    def resume_login(self, state, code):
+        if code != "123456":
+            raise type("GarminConnectAuthenticationError", (Exception,), {})("bad code")
+        return ("ok", None)
+
+
+def test_garmin_sign_in_with_code(web, monkeypatch):
+    from healthsync.collectors import garmin_bp
+    from healthsync.tenancy import user_token_store
+
+    real_start, real_finish = garmin_bp.start_login, garmin_bp.finish_login
+    monkeypatch.setattr(garmin_bp, "start_login", lambda e, p, st: real_start(e, p, st, factory=FakeGarmin))
+    monkeypatch.setattr(garmin_bp, "finish_login", lambda c, st: real_finish(c, st, factory=FakeGarmin))
+    login(web)
+    web.get("/connections")
+    csrf = _csrf(web)
+    r = web.post("/connections/garmin-bp", data={"csrf": csrf, "email": "a@example.com", "password": "wrong"}, follow_redirects=True)
+    assert b"did not accept" in r.data and b"401 for user" not in r.data
+    r = web.post("/connections/garmin-bp", data={"csrf": csrf, "email": "a@example.com", "password": "pw"}, follow_redirects=True)
+    assert b"One-time code" in r.data
+    store = user_token_store()
+    assert "pw" not in str(store.load(garmin_bp.PENDING_NAME))  # the password is never kept
+    r = web.post("/connections/garmin-bp", data={"csrf": csrf, "code": "123456"}, follow_redirects=True)
+    assert b"Signed in to Garmin Connect" in r.data
+    assert store.load(garmin_bp.TOKEN_NAME) == {"tokens": '{"di_token": "t"}'}
+    assert store.load(garmin_bp.PENDING_NAME) == {}  # the paused sign-in is used once
+    # A code with no paused sign-in is refused.
+    r = web.post("/connections/garmin-bp", data={"csrf": csrf, "code": "123456"}, follow_redirects=True)
+    assert b"expired" in r.data
+
+
+def test_ago_handles_future_times():
+    from datetime import timedelta
+
+    from healthsync import timefmt
+
+    assert timefmt.ago(timefmt.now_local() + timedelta(hours=7)) == "in 7 hours"
+    assert timefmt.ago(timefmt.now_local() - timedelta(minutes=10)) == "10 minutes ago"
