@@ -15,7 +15,7 @@ import json
 import logging
 
 import anthropic
-from sqlalchemy import select
+from sqlalchemy import String, cast, null, or_, select, update
 
 from healthsync.config import get_settings
 from healthsync.db.models import FoodGroup, HealthEvent
@@ -74,7 +74,7 @@ SCHEMA = {
 
 def existing_tags(session) -> list[str]:
     tags: set[str] = set()
-    for row in session.scalars(select(HealthEvent.food_tags).where(HealthEvent.food_tags.is_not(None))):
+    for row in session.scalars(select(HealthEvent.food_tags).where(~_untagged())):
         tags.update(t for t in row or [] if isinstance(t, str))
     return sorted(tags)
 
@@ -140,11 +140,15 @@ def group_tags(session, client: anthropic.Anthropic, model: str) -> int:
     return count
 
 
+def _untagged():
+    # SQL NULL, or a JSON null left by older code.
+    return or_(HealthEvent.food_tags.is_(None), cast(HealthEvent.food_tags, String) == "null")
+
+
 def reset(session) -> None:
     """Forget all tags and groups, so the next tag_meals run starts fresh."""
     session.query(FoodGroup).delete()
-    for meal in session.scalars(select(HealthEvent).where(HealthEvent.food_tags.is_not(None))):
-        meal.food_tags = None
+    session.execute(update(HealthEvent).where(HealthEvent.kind == "meal").values(food_tags=null()))
     session.flush()
 
 
@@ -154,7 +158,7 @@ def tag_meals(session, client: anthropic.Anthropic | None = None, limit: int | N
     settings = get_settings()
     pending = session.scalars(
         select(HealthEvent)
-        .where(HealthEvent.kind == "meal", HealthEvent.detail != "", HealthEvent.food_tags.is_(None))
+        .where(HealthEvent.kind == "meal", HealthEvent.detail != "", _untagged())
         .order_by(HealthEvent.ts)
         .limit(limit)
     ).all()

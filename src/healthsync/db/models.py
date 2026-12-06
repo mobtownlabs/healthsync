@@ -78,7 +78,8 @@ class HealthEvent(Base):
     detail: Mapped[str] = mapped_column(Text, default="")
     source: Mapped[str] = mapped_column(String(32))
     # Food groups for a meal ("tortilla chips", "eggs and toast"), set by meal_tags.py.
-    food_tags: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # none_as_null: assigning None stores SQL NULL, not a JSON null, so "untagged" queries find it.
+    food_tags: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
 
 
 class FoodGroup(Base):

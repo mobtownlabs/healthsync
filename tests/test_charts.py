@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+import sqlalchemy as sa
 
 from healthsync import charts, config, meal_tags
 from healthsync.db.models import FoodGroup, GlucoseReading, HealthEvent, LabResult, MedicationDose, session_scope
@@ -132,6 +133,12 @@ def test_meal_tagging(db):
         meal_tags.reset(s)
     with session_scope() as s:
         assert s.query(FoodGroup).count() == 0 and all(e.food_tags is None for e in s.query(HealthEvent))
+        assert meal_tags.tag_meals(s, client=client)["tagged"] == 2  # both described meals tagged again
+    with session_scope() as s:
+        # A JSON null written by older code still counts as untagged.
+        s.execute(HealthEvent.__table__.update().values(food_tags=sa.text("'null'")))
+    with session_scope() as s:
+        assert meal_tags.tag_meals(s, client=client)["tagged"] == 2
 
 
 def test_meal_tagging_refusal_and_missing_key(db, monkeypatch):
