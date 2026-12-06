@@ -54,4 +54,9 @@ pip install -e ".[dev]" && pytest -q        # local development; see docs/develo
 
 ## License
 
-© 2026 Green Mountain Systems AI Inc. All rights reserved until a license is published in this repository.
+© 2026 Green Mountain Systems AI Inc. healthsync is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md).
+
+- **Free for noncommercial use.** Personal use, hobby projects, research, study, and use by schools, charities, public research and health organizations and government institutions.
+- **Commercial use needs a license.** Using healthsync in or for a business, including offering it as a service, requires a separate commercial license from Green Mountain Systems AI Inc. Open an issue on this repository to ask.
+
+Contributions are welcome. By submitting a contribution, you agree that Green Mountain Systems AI Inc. may use and license it under these terms and under its commercial licenses.

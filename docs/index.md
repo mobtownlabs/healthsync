@@ -37,6 +37,6 @@ Oura and Garmin sync on their own twice a day. Everything else arrives when you 
 ## Two ways to use it
 
 - **You were invited to someone's server.** Start with [Getting started](getting-started.html).
-- **You want your own server.** healthsync runs on one small AWS instance for about $15 to $20 a month. See [Self-hosting](self-hosting.html).
+- **You want your own server, for noncommercial use.** healthsync runs on one small AWS instance for about $15 to $20 a month. See [Self-hosting](self-hosting.html).
 
 healthsync is not a medical device and does not give medical advice. The healthy ranges are for context; talk to your clinician about what your numbers mean for you.

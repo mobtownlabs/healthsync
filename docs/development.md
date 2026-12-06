@@ -52,4 +52,6 @@ cd infra && npm ci && npx cdk synth
 
 ## Contributing
 
-Issues and pull requests are welcome. CI runs the tests, lint and a CDK synth on every pull request. Please read the [license](https://github.com/mobtownlabs/healthsync#license) before using healthsync commercially.
+Issues and pull requests are welcome. CI runs the tests, lint and a CDK synth on every pull request.
+
+healthsync is licensed under the [PolyForm Noncommercial License 1.0.0](https://github.com/mobtownlabs/healthsync/blob/main/LICENSE.md). Noncommercial use (personal, research, educational, charitable and government) is free. Commercial use needs a separate license from Green Mountain Systems AI Inc.; open an issue to ask. By submitting a contribution, you agree that Green Mountain Systems AI Inc. may use and license it under these terms and under its commercial licenses.
