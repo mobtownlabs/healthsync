@@ -445,8 +445,10 @@ def body_tab(session: Session, today: date | None = None) -> list[dict]:
             charts.append(_zoned(spec, "spo2"))
         bdi = _weekly_mean([(date.fromisoformat(o["day"]), o["breathing_disturbance_index"]) for o in oxygen])
         if bdi:
-            charts.append(_zoned(_simple_line("bdi", "Breathing disturbances", "Oura breathing disturbance index, weekly mean",
-                                              "Breathing disturbance index", "", bdi, ["Week of", "Index"]), "bdi"))
+            spec = _simple_line("bdi", "Breathing disturbances", "Oura breathing disturbance index (events per hour), weekly mean",
+                                "Breathing disturbance index", "", bdi, ["Week of", "Index"])
+            spec["y"]["min"] = 0
+            charts.append(_zoned(spec, "bdi"))
 
     if step_days or intensity or training:
         section("Activity")
