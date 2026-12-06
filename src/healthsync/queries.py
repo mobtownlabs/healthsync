@@ -310,6 +310,64 @@ def weight(session: Session, start: date, end: date) -> list[dict]:
     return out
 
 
+def steps(session: Session, start: date, end: date) -> list[dict]:
+    """Garmin daily step counts."""
+    out = []
+    for r in _raw(session, "garmin", ["steps_daily"], start, end):
+        n = _dig(r.payload, "totalSteps")
+        if n is not None:
+            out.append({"day": r.day.isoformat(), "steps": int(n)})
+    return out
+
+
+def intensity_minutes(session: Session, start: date, end: date) -> list[dict]:
+    """Garmin daily intensity minutes: moderate, vigorous, and moderate + 2 x vigorous."""
+    out = []
+    for r in _raw(session, "garmin", ["daily_summary"], start, end):
+        mod = _dig(r.payload, "intensityMinutes.moderate")
+        vig = _dig(r.payload, "intensityMinutes.vigorous")
+        if mod is None and vig is None:
+            continue
+        mod, vig = mod or 0, vig or 0
+        out.append({"day": r.day.isoformat(), "moderate": mod, "vigorous": vig, "equivalent": mod + 2 * vig})
+    return out
+
+
+def spo2(session: Session, start: date, end: date) -> list[dict]:
+    """Oura nightly average blood oxygen and breathing disturbance index."""
+    out = []
+    for r in _raw(session, "oura", ["daily_spo2"], start, end):
+        avg = _dig(r.payload, "spo2_percentage.average")
+        bdi = _dig(r.payload, "breathing_disturbance_index")
+        if avg or bdi is not None:
+            out.append({"day": r.day.isoformat(), "spo2_avg_pct": avg or None, "breathing_disturbance_index": bdi})
+    return out
+
+
+def sleep_stages(session: Session, start: date, end: date) -> list[dict]:
+    """Oura main sleep per night: deep, REM and light minutes and their share of total sleep."""
+    out = []
+    for r in _raw(session, "oura", ["sleep"], start, end):
+        p = r.payload
+        if p.get("type") not in (None, "long_sleep"):
+            continue
+        total = p.get("total_sleep_duration") or 0
+        if total < 3 * 3600:
+            continue  # short or partial records skew the shares
+        deep, rem, light = (p.get(k) or 0 for k in ("deep_sleep_duration", "rem_sleep_duration", "light_sleep_duration"))
+        out.append(
+            {
+                "day": r.day.isoformat(),
+                "deep_min": round(deep / 60),
+                "rem_min": round(rem / 60),
+                "light_min": round(light / 60),
+                "deep_pct": round(100 * deep / total, 1),
+                "rem_pct": round(100 * rem / total, 1),
+            }
+        )
+    return out
+
+
 def blood_pressure(session: Session, start: date, end: date) -> list[dict]:
     from healthsync.db.models import BloodPressure
 

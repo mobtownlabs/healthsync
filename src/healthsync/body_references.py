@@ -199,6 +199,28 @@ def zones_for(metric: str, settings) -> dict | None:
             "recorded workouts only, so everyday walking is not included",
         }
 
+    if metric == "steps":
+        good_from = 6000 if (age or 0) >= 60 else 8000
+        return {
+            "zones": _bands([(4000, "Very low", "critical"), (5000, "Sedentary", "serious"),
+                             (good_from, "Below the benefit plateau", "warning"), (None, "At or above the plateau", "good")]),
+            "source": "Paluch et al., Lancet Public Health 2022 (step counts and mortality, 15 cohorts); Ding et al., 2025; Tudor-Locke 2004",
+            "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9289978/",
+            "note": ("Mortality benefit levels off around 8,000 to 10,000 steps under 60 (6,000 to 8,000 from 60). " if good_from == 8000
+                     else "Mortality benefit levels off around 6,000 to 8,000 steps from age 60. ")
+            + "No official step target exists yet; the 4,000 line is this app's choice",
+        }
+
+    if metric == "intensity_minutes":
+        return {
+            "zones": _bands([(30, "Near inactive", "critical"), (75, "Well below the minimum", "serious"),
+                             (150, "Below the guideline", "warning"), (None, "Meets the guideline", "good")]),
+            "source": "HHS Physical Activity Guidelines, 2nd edition, 2018; WHO 2020; Arem et al., JAMA Intern Med 2015",
+            "url": "https://odphp.health.gov/sites/default/files/2019-10/PAG_ExecutiveSummary.pdf",
+            "note": "150 minutes a week meets the guideline and 300 brings more benefit; benefit keeps rising to about 3 to 5 "
+            "times the minimum with no harm at 10 times (Arem 2015). The 30 and 75 lines are this app's choice",
+        }
+
     if metric == "systolic":
         return {
             "zones": _bands([(90, "Low", "warning"), (120, "Normal", "good"), (130, "Elevated", "warning"),
