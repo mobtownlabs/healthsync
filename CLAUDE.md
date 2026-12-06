@@ -67,6 +67,18 @@ The plan lives in beads (`bd`, issue prefix `hs-`). It is public, like the rest 
 - Work: `bd ready` shows what can start, `bd update <id> --status in_progress` claims it, `bd close <id>` finishes it, and `bd sync --full` publishes changes to `beads-sync`.
 - Never put personal health details, names, hostnames, account IDs or anything secret in a task. Those belong in `private/HANDOFF.md`.
 
+## healthsync app
+
+`apps/app/` is the app for iOS, Android and the web (Expo, React Native, TypeScript, Expo Router). Its web build will later replace the Flask pages, served from the same origin. Published by Green Mountain Systems AI Inc.; bundle and package id `ai.greenmountainsystems.healthsync`, scheme `healthsync` (sign-in returns to `healthsync://auth/callback`, Oura to `healthsync://oura/callback`). See `apps/app/README.md`.
+
+- It talks only to `/api/v1`. Types come from `apps/api/openapi.json` (`npm run api:types` writes `src/api/schema.ts`; CI fails when it is stale). If the app needs something the API lacks, change the API first.
+- Routes are in `src/app/`, screens in `src/screens/`, the design system in `src/components/ui/` and `src/theme/` (the web palette, light and dark, status colours always with a text label).
+- Sign-in is OAuth 2.1 with PKCE as `healthsync-app` (`src/auth/`). Tokens live in expo-secure-store on phones and in memory plus sessionStorage on the web. A 401 refreshes once and retries, then signs out.
+- The server URL comes from `EXPO_PUBLIC_API_URL`, defaulting to `http://localhost:8080`. No real hostnames in the app's code.
+- Admin shows only for owners and admins (`src/navigation/tabs.ts`).
+- Charts (hs-kuc.5), uploads from the app (hs-kuc.10), Apple Health and Health Connect, notifications and store release are separate tasks. The Charts, Meals, Readout and Upload screens are plain placeholders until then.
+- Checks, run in CI's `app` job: `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, `npm run api:check`, `npx expo export --platform web`. The Deploy workflow does not build or ship the app.
+
 ## Commands
 
 ```bash
@@ -82,6 +94,7 @@ healthsync web        # http://127.0.0.1:8080
 healthsync mcp        # http://127.0.0.1:8081/mcp
 healthsync openapi    # rewrite apps/api/openapi.json after changing the API
 cd infra && npm ci && npx cdk synth
+cd apps/app && npm ci && npm run web   # the app in a browser, http://localhost:8090
 ```
 
 Tests use SQLite through the `db` fixture in `tests/conftest.py`, so they need no Postgres.

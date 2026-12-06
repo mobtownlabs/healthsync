@@ -1,0 +1,9 @@
+import { Redirect } from 'expo-router';
+
+/**
+ * healthsync://oura/callback. The Connections screen's auth session receives the code and state
+ * and finishes the connection, so when the system also opens this link, go back there.
+ */
+export default function OuraCallback() {
+  return <Redirect href="/connections" />;
+}

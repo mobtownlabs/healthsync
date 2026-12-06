@@ -8,3 +8,6 @@ infra/cdk.out
 *.pdf
 *.sqlite
 .env
+apps/app/node_modules
+apps/app/dist
+apps/app/.expo

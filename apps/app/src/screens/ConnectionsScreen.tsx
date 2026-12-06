@@ -1,0 +1,344 @@
+import * as Linking from 'expo-linking';
+import * as WebBrowser from 'expo-web-browser';
+import { useState } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
+
+import { unwrap } from '@/api/client';
+import type { Connections, Light } from '@/api/types';
+import { errorMessage, useApi } from '@/api/useApi';
+import { useAuth } from '@/auth/AuthProvider';
+import {
+  AppText,
+  Button,
+  Card,
+  ErrorBanner,
+  Screen,
+  StatusLight,
+  TextField,
+  FeedbackBanner,
+  type Feedback,
+} from '@/components/ui';
+import { apiBaseUrl, OURA_RETURN_URL } from '@/config';
+import { formatDate, formatDateTime } from '@/lib/format';
+import { space } from '@/theme';
+
+function lightFor(data: Connections, source: string): Light {
+  const health = (data.health as Record<string, Light | undefined>)[source];
+  return health ?? { level: 'off', label: 'Not connected' };
+}
+
+function lastSync(data: Connections, source: string): string {
+  const s = (data.status as Record<string, { last_success?: string | null; fix?: string }>)[source];
+  if (!s?.last_success) return '';
+  return `Last sync ${formatDateTime(s.last_success)}.`;
+}
+
+function fixHint(data: Connections, source: string): string {
+  const s = (
+    data.status as Record<string, { last_error?: string | null; fix?: string } | undefined>
+  )[source];
+  return s?.last_error ? s.fix || s.last_error : '';
+}
+
+/** Pull code and state out of healthsync://oura/callback?code=...&state=... . */
+export function ouraParams(url: string): { code: string; state: string } | null {
+  const { queryParams } = Linking.parse(url);
+  const code = queryParams?.code;
+  const state = queryParams?.state;
+  if (typeof code === 'string' && typeof state === 'string' && code && state) {
+    return { code, state };
+  }
+  return null;
+}
+
+export default function ConnectionsScreen() {
+  const { api } = useAuth();
+  const { data, error, loading, refreshing, reload } = useApi((a) =>
+    unwrap(a.GET('/api/v1/connections')),
+  );
+
+  return (
+    <Screen
+      title="Connections"
+      subtitle="Where your data comes from. Each light says whether the source is syncing."
+      loading={loading && !data}
+      refreshing={refreshing}
+      onRefresh={() => reload({ refreshing: true })}
+    >
+      {error ? <ErrorBanner message={error} onRetry={() => reload()} /> : null}
+      {data ? (
+        <>
+          <OuraCard data={data} api={api} onChange={reload} />
+          <GarminCard data={data} api={api} onChange={reload} />
+          <GarminBpCard data={data} api={api} onChange={reload} />
+          <Card>
+            <View style={styles.head}>
+              <AppText variant="subheading">Claude</AppText>
+              <StatusLight
+                level={data.claude.connected ? 'ok' : 'off'}
+                label={data.claude.connected ? 'Connected' : 'Not connected'}
+                prefix="Claude"
+              />
+            </View>
+            <AppText variant="small" tone="secondary">
+              Add this address as a custom connector in Claude, then sign in with your healthsync
+              email and password.
+            </AppText>
+            <AppText selectable variant="small">
+              {data.mcp_url}
+            </AppText>
+          </Card>
+          <AppText variant="caption" tone="secondary">
+            Next sync {formatDateTime(data.next_sync)}.
+          </AppText>
+        </>
+      ) : null}
+    </Screen>
+  );
+}
+
+type CardProps = {
+  data: Connections;
+  api: ReturnType<typeof useAuth>['api'];
+  onChange: () => Promise<void>;
+};
+
+function OuraCard({ data, api, onChange }: CardProps) {
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const connected = data.connected.oura;
+
+  async function connect() {
+    setFeedback(null);
+    setBusy(true);
+    try {
+      const { url } = await unwrap(api.POST('/api/v1/connections/oura/start'));
+      const result = await WebBrowser.openAuthSessionAsync(url, OURA_RETURN_URL);
+      if (result.type !== 'success') {
+        setFeedback({ ok: false, message: 'Connecting Oura was cancelled.' });
+        return;
+      }
+      const params = ouraParams(result.url);
+      if (!params) {
+        setFeedback({ ok: false, message: 'Oura did not approve the connection. Try again.' });
+        return;
+      }
+      const res = await unwrap(api.POST('/api/v1/connections/oura/finish', { body: params }));
+      setFeedback({ ok: true, message: res.message });
+      await onChange();
+    } catch (err) {
+      setFeedback({ ok: false, message: errorMessage(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <View style={styles.head}>
+        <AppText variant="subheading">Oura</AppText>
+        <StatusLight {...lightFor(data, 'oura')} prefix="Oura" />
+      </View>
+      <AppText variant="small" tone="secondary">
+        Sleep, readiness, activity and heart rate. {lastSync(data, 'oura')}
+      </AppText>
+      {fixHint(data, 'oura') ? (
+        <AppText variant="small" tone="danger">
+          {fixHint(data, 'oura')}
+        </AppText>
+      ) : null}
+      <FeedbackBanner value={feedback} />
+      {Platform.OS === 'web' ? (
+        // The server returns the Oura sign-in to healthsync://oura/callback, which a browser
+        // cannot open. Until the web build is served by the server, connect on the website.
+        <Button
+          title={connected ? 'Reconnect Oura on the website' : 'Connect Oura on the website'}
+          variant="secondary"
+          onPress={() => void Linking.openURL(`${apiBaseUrl()}/connections`)}
+        />
+      ) : (
+        <Button
+          title={connected ? 'Reconnect Oura' : 'Connect Oura'}
+          variant={connected ? 'secondary' : 'primary'}
+          onPress={connect}
+          loading={busy}
+        />
+      )}
+    </Card>
+  );
+}
+
+function GarminCard({ data, api, onChange }: CardProps) {
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+
+  async function save() {
+    setFeedback(null);
+    if (!key.trim()) {
+      setFeedback({ ok: false, message: 'Paste your Garmin personal API key first.' });
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await unwrap(
+        api.PUT('/api/v1/connections/garmin/key', { body: { key: key.trim() } }),
+      );
+      setKey('');
+      setFeedback({ ok: true, message: res.message });
+      await onChange();
+    } catch (err) {
+      setFeedback({ ok: false, message: errorMessage(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <View style={styles.head}>
+        <AppText variant="subheading">Garmin</AppText>
+        <StatusLight {...lightFor(data, 'garmin')} prefix="Garmin" />
+      </View>
+      <AppText variant="small" tone="secondary">
+        Activity, workouts, weight and body composition. {lastSync(data, 'garmin')}
+        {data.garmin_key_saved ? ` Key saved ${formatDate(data.garmin_key_saved)}.` : ''}
+      </AppText>
+      {fixHint(data, 'garmin') ? (
+        <AppText variant="small" tone="danger">
+          {fixHint(data, 'garmin')}
+        </AppText>
+      ) : null}
+      <TextField
+        label={data.connected.garmin ? 'Replace the personal API key' : 'Personal API key'}
+        value={key}
+        onChangeText={setKey}
+        secureTextEntry
+        autoCapitalize="none"
+        autoCorrect={false}
+        hint="Stored encrypted and never shown again."
+      />
+      <FeedbackBanner value={feedback} />
+      <Button title="Save key" onPress={save} loading={busy} />
+    </Card>
+  );
+}
+
+function GarminBpCard({ data, api, onChange }: CardProps) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const [needsCode, setNeedsCode] = useState(false);
+  const pending = needsCode || data.garmin_bp_code_pending;
+  const connected = data.connected.garmin_bp;
+
+  async function run(action: () => Promise<{ message: string }>, after?: () => void) {
+    setFeedback(null);
+    setBusy(true);
+    try {
+      const res = await action();
+      setFeedback({ ok: true, message: res.message });
+      after?.();
+      await onChange();
+    } catch (err) {
+      setFeedback({ ok: false, message: errorMessage(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const start = () =>
+    run(async () => {
+      const res = await unwrap(
+        api.POST('/api/v1/connections/garmin-bp/start', {
+          body: { email: email.trim(), password },
+        }),
+      );
+      setPassword('');
+      setNeedsCode(res.status === 'needs_code');
+      return res;
+    });
+  const sendCode = () =>
+    run(
+      () => unwrap(api.POST('/api/v1/connections/garmin-bp/code', { body: { code: code.trim() } })),
+      () => {
+        setCode('');
+        setNeedsCode(false);
+      },
+    );
+  const cancel = () =>
+    run(
+      () => unwrap(api.POST('/api/v1/connections/garmin-bp/cancel')),
+      () => setNeedsCode(false),
+    );
+  const signOut = () => run(() => unwrap(api.DELETE('/api/v1/connections/garmin-bp')));
+
+  return (
+    <Card>
+      <View style={styles.head}>
+        <AppText variant="subheading">Garmin blood pressure</AppText>
+        <StatusLight {...lightFor(data, 'garmin_bp')} prefix="Garmin blood pressure" />
+      </View>
+      <AppText variant="small" tone="secondary">
+        Index BPM readings, through Garmin Connect. Your Garmin password is passed to Garmin and
+        never stored. {lastSync(data, 'garmin_bp')}
+      </AppText>
+      <FeedbackBanner value={feedback} />
+      {pending ? (
+        <>
+          <TextField
+            label="One-time code from Garmin"
+            value={code}
+            onChangeText={setCode}
+            keyboardType="number-pad"
+            autoComplete="one-time-code"
+            textContentType="oneTimeCode"
+          />
+          <View style={styles.row}>
+            <Button title="Finish signing in" onPress={sendCode} loading={busy} />
+            <Button title="Cancel" variant="secondary" onPress={cancel} disabled={busy} />
+          </View>
+        </>
+      ) : connected ? (
+        <Button
+          title="Sign out of Garmin Connect"
+          variant="secondary"
+          onPress={signOut}
+          loading={busy}
+        />
+      ) : (
+        <>
+          <TextField
+            label="Garmin Connect email"
+            value={email}
+            onChangeText={setEmail}
+            autoCapitalize="none"
+            keyboardType="email-address"
+            autoComplete="email"
+          />
+          <TextField
+            label="Garmin Connect password"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            autoComplete="password"
+          />
+          <Button title="Sign in to Garmin Connect" onPress={start} loading={busy} />
+        </>
+      )}
+    </Card>
+  );
+}
+
+const styles = StyleSheet.create({
+  head: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: space.sm,
+  },
+  row: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
+});

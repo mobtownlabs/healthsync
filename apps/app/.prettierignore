@@ -1,0 +1,6 @@
+node_modules
+dist
+.expo
+coverage
+src/api/schema.ts
+package-lock.json
