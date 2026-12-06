@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     sex: str = ""
     # For age- and height-based healthy ranges. Birth date as YYYY-MM-DD; height in centimetres.
     birth_date: str = ""
+    # Local times for the automatic Oura and Garmin sync, comma-separated (deploy writes the timer).
+    sync_times: str = "08:00,20:00"
     height_cm: float = 0.0
 
     # Personal details stay out of the repo. Set them in a local .env or, on AWS, as SSM

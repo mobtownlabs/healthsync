@@ -88,7 +88,7 @@ def test_upload_logged_and_shown_with_repeat_notice(web):  # noqa: F811
     log = _log()
     assert [(k, s) for k, s, *_ in log] == [("clarity_csv", "ok"), ("clarity_csv", "ok")]
     home = web.get("/").data
-    assert b"<h2>Uploads</h2>" in home and b"export.csv" in home and b"Clarity CSV export" in home
+    assert b"<h2>Recent uploads and imports</h2>" in home and b"export.csv" in home and b"Clarity CSV export" in home
 
 
 def test_wrong_type_rejected_and_logged(web):  # noqa: F811

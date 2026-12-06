@@ -68,3 +68,37 @@ def test_personal_details_come_from_settings(monkeypatch):
     text = instructions(s)
     assert "Pat Example's" in text and "ExampleMed, OtherMed" in text and "Europe/Paris" in text
     assert "The owner's" in instructions(Settings(owner_name="", medications=""))
+
+
+def test_schedule_and_local_times(monkeypatch):
+    from datetime import datetime, timezone
+
+    from healthsync import timefmt
+
+    monkeypatch.setenv("HEALTHSYNC_TIMEZONE", "America/New_York")
+    monkeypatch.setenv("HEALTHSYNC_SYNC_TIMES", "20:00, 08:00, bogus")
+    config.get_settings.cache_clear()
+    assert [t.hour for t in timefmt.sync_times()] == [8, 20]
+    assert timefmt.schedule_text() == "8:00 am, 8:00 pm (America/New_York)"
+    nxt = timefmt.next_sync()
+    assert nxt > timefmt.now_local() and nxt.hour in (8, 20)
+    # A UTC timestamp shows in local time; a wall-clock reading is not shifted.
+    assert timefmt.fmt(datetime(2026, 12, 6, 13, 0, tzinfo=timezone.utc), with_ago=False) == "Dec 6, 8:00 am"
+    assert timefmt.fmt_wall(datetime(2026, 12, 6, 13, 0), with_ago=False) == "Dec 6, 1:00 pm"
+
+
+def test_pages_explain_sources(web):
+    from datetime import datetime, timezone
+
+    from healthsync.db.models import SyncState, session_scope
+
+    web.post("/login", data={"passphrase": PASS})
+    with session_scope() as s:
+        s.add(SyncState(source="garmin_bp", last_success=datetime.now(timezone.utc), last_error="Token is not active"))
+    home = web.get("/").data
+    assert b"Garmin blood pressure" in home and b"Sign in again" in home and b"Next sync" in home
+    conn = web.get("/connections").data
+    assert b"Garmin blood pressure" in conn and b"garmin-login" in conn and b"/mcp" in conn
+    up = web.get("/upload").data
+    assert b"Clarity CSV export" in up and b"Blood pressure" in up and b"Recent uploads" in up
+    assert b"<label>Medication" in web.get("/dose").data
