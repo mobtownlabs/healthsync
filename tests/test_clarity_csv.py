@@ -53,11 +53,17 @@ def test_parse_rows():
 def test_load_is_idempotent(tmp_path):
     path = tmp_path / "export.csv"
     path.write_text(_sample())
+    from healthsync.db.models import User
+    from healthsync.tenancy import as_user
+
     engine = get_engine(f"sqlite:///{tmp_path / 'db.sqlite'}")
     Base.metadata.create_all(engine)
-    for _ in range(2):
-        with session_scope(engine) as session:
-            clarity_csv.load(path, session)
     with session_scope(engine) as session:
-        assert session.scalar(select(func.count()).select_from(GlucoseReading)) == 2
-        assert session.scalar(select(func.count()).select_from(HealthEvent)) == 2
+        session.add(User(id=1, email="a@example.com", password_hash="!", name="", is_admin=False))
+    with as_user(1):
+        for _ in range(2):
+            with session_scope(engine) as session:
+                clarity_csv.load(path, session)
+        with session_scope(engine) as session:
+            assert session.scalar(select(func.count()).select_from(GlucoseReading)) == 2
+            assert session.scalar(select(func.count()).select_from(HealthEvent)) == 2

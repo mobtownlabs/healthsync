@@ -11,9 +11,73 @@ import typer
 from sqlalchemy import func, select
 
 from healthsync.db.models import GlucoseReading, MedicationDose, get_engine, session_scope
+from healthsync.tenancy import user_token_store
 
 app = typer.Typer(help="Personal health data service.", no_args_is_help=True)
 dose_app = typer.Typer(help="Medication dose log.", no_args_is_help=True)
+
+
+@app.callback()
+def _choose_user(
+    as_email: str = typer.Option("", "--as", envvar="HEALTHSYNC_AS", help="Act as this account (default: the admin)"),
+) -> None:
+    """Commands that read or write someone's data act as --as, or the admin account."""
+    from healthsync import tenancy
+
+    cache: dict = {}
+
+    def resolve():
+        if "id" not in cache:
+            from sqlalchemy import select as _select
+
+            from healthsync.db.models import User
+
+            with tenancy.unscoped(), session_scope() as s:
+                q = _select(User.id).where(User.email == as_email.strip().lower()) if as_email else (
+                    _select(User.id).where(User.is_admin.is_(True)).order_by(User.id))
+                cache["id"] = s.scalar(q)
+            if cache["id"] is None:
+                raise typer.BadParameter(f"No account {as_email!r}." if as_email else "No admin account yet; run create-user --admin.")
+        return cache["id"]
+
+    tenancy.set_default_resolver(resolve)
+
+
+@app.command("create-user")
+def create_user(
+    email: str = typer.Option(..., prompt=True),
+    name: str = typer.Option("", prompt="Name (optional)"),
+    admin: bool = typer.Option(False, help="Give this account the admin page"),
+) -> None:
+    """Create an account. The password is typed here and stored only as a hash."""
+    from healthsync import accounts, sql_sandbox
+
+    password = typer.prompt("Password (at least 12 characters)", hide_input=True, confirmation_prompt=True, err=True)
+    try:
+        user = accounts.create(email, password, name=name, is_admin=admin)
+    except accounts.AccountError as exc:
+        raise typer.Exit(str(exc)) from exc
+    with get_engine().begin() as conn:
+        sql_sandbox.ensure_user_views(conn, user.id)
+    typer.echo(f"Created account {user.email} (id {user.id}{', admin' if admin else ''}).")
+
+
+@app.command("migrate-tokens")
+def migrate_tokens() -> None:
+    """Move tokens saved before accounts (oura, garmin_api_key, ...) to the admin account's names.
+    Safe to run repeatedly: a token already under the account is left alone."""
+    from healthsync.store.tokens import get_token_store
+    from healthsync.tenancy import UserTokenStore, require_user_id
+
+    base = get_token_store()
+    mine = UserTokenStore(base, require_user_id())
+    moved = []
+    for name in ("oura", "garmin_api_key", "garmin_token", "garmin_connect"):
+        old = base.load(name)
+        if old and not mine.load(name):
+            mine.save(name, old)
+            moved.append(name)
+    typer.echo("Moved: " + (", ".join(moved) if moved else "nothing to move"))
 app.add_typer(dose_app, name="dose")
 
 
@@ -56,7 +120,7 @@ def garmin_login(
 
     from healthsync.collectors.garmin_bp import TOKEN_NAME
     from healthsync.config import get_settings
-    from healthsync.store.tokens import SsmTokenStore, get_token_store
+    from healthsync.store.tokens import SsmTokenStore
 
     email = typer.prompt("Garmin Connect email")
     password = typer.prompt("Garmin Connect password", hide_input=True)
@@ -64,7 +128,9 @@ def garmin_login(
     g.login()
     del password
     settings = get_settings()
-    store = SsmTokenStore(settings.ssm_prefix, settings.aws_region) if aws else get_token_store()
+    from healthsync.tenancy import UserTokenStore, require_user_id
+
+    store = UserTokenStore(SsmTokenStore(settings.ssm_prefix, settings.aws_region), require_user_id()) if aws else user_token_store()
     store.save(TOKEN_NAME, {"tokens": g.client.dumps()})
     typer.echo("Signed in. Garmin Connect tokens saved" + (" to AWS SSM." if aws else " locally.") + " Your password was not stored.")
 
@@ -73,21 +139,21 @@ def garmin_login(
 def garmin_bp_sync(start: str = typer.Option("", help="YYYY-MM-DD; default 3 days back")) -> None:
     """Pull blood pressure readings from Garmin Connect (needs garmin-login first)."""
     from healthsync.collectors import garmin_bp
-    from healthsync.store.tokens import get_token_store
 
     begin = date.fromisoformat(start) if start else date.today() - timedelta(days=2)
     with session_scope() as session:
-        typer.echo(json.dumps(garmin_bp.sync(session, get_token_store(), begin, date.today())))
+        typer.echo(json.dumps(garmin_bp.sync(session, user_token_store(), begin, date.today())))
 
 
 @app.command("dedupe-report")
 def dedupe_report() -> None:
-    """Count what the dedupe rules would remove or change. Changes nothing."""
-    from healthsync.config import get_settings
+    """Count what the dedupe rules would remove or change for one user (--as). Changes nothing."""
     from healthsync.db import dedupe
+    from healthsync.tenancy import current_profile, require_user_id
 
+    uid, aliases = require_user_id(), current_profile().drug_alias_map
     with get_engine().connect() as conn:
-        plan = dedupe.plan_database(conn, get_settings().drug_alias_map)
+        plan = dedupe.plan_database(conn, aliases, user_id=uid)
     typer.echo(json.dumps(dedupe.summarize(plan), indent=2))
 
 
@@ -170,7 +236,6 @@ def dose_list(drug: str = typer.Option("", help="Filter by drug")) -> None:
 def oura_auth(port: int = 8080) -> None:
     """One-time Oura login. Opens a browser and catches the redirect on localhost."""
     from healthsync.collectors import oura
-    from healthsync.store.tokens import get_token_store
 
     url, state = oura.authorize_url()
     result: dict = {}
@@ -193,7 +258,7 @@ def oura_auth(port: int = 8080) -> None:
         server.handle_request()
     if not result.get("code") or result.get("state") != state:
         raise typer.Exit("Oura login failed or state did not match.")
-    oura.exchange_code(result["code"], get_token_store())
+    oura.exchange_code(result["code"], user_token_store())
     typer.echo("Oura tokens saved.")
 
 
@@ -204,12 +269,11 @@ def oura_sync(
 ) -> None:
     """Pull Oura documents into raw_records."""
     from healthsync.collectors import oura
-    from healthsync.store.tokens import get_token_store
 
     end = date.today()
     first = date.fromisoformat(start) if start else end - timedelta(days=days)
     with session_scope() as session:
-        counts = oura.sync(session, get_token_store(), first, end)
+        counts = oura.sync(session, user_token_store(), first, end)
     for kind, n in counts.items():
         typer.echo(f"{kind:28s} {n}")
 
@@ -217,10 +281,9 @@ def oura_sync(
 @app.command("garmin-key")
 def garmin_key() -> None:
     """Store your Garmin personal API key (prompted, not echoed)."""
-    from healthsync.store.tokens import get_token_store
 
     key = typer.prompt("Garmin personal API key", hide_input=True).strip()
-    store = get_token_store()
+    store = user_token_store()
     store.save("garmin_api_key", {"key": key, "saved_at": datetime.now().isoformat()})
     store.save("garmin_token", {})
     typer.echo("Garmin key saved.")
@@ -233,12 +296,11 @@ def garmin_sync(
 ) -> None:
     """Pull Garmin Personal API documents into raw_records."""
     from healthsync.collectors import garmin
-    from healthsync.store.tokens import get_token_store
 
     end = date.today()
     first = date.fromisoformat(start) if start else end - timedelta(days=days)
     with session_scope() as session:
-        result = garmin.sync(session, get_token_store(), first, end)
+        result = garmin.sync(session, user_token_store(), first, end)
     for kind, n in result.items():
         typer.echo(f"{kind:20s} {n}")
 

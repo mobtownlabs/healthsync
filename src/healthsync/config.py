@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     # Personal details stay out of the repo. Set them in a local .env or, on AWS, as SSM
     # parameters under /healthsync/config/ (OWNER_NAME, MEDICATIONS, TIMEZONE).
     owner_name: str = ""
+    # Email of the first (admin) account. Migration 0006 creates it from this, the passphrase hash
+    # and the personal settings below, and gives it all data that existed before accounts.
+    admin_email: str = ""
     # Comma-separated, e.g. "metformin, atorvastatin". Shown to Claude and offered on the dose form.
     medications: str = ""
     # Other names that mean the same drug, "alias=canonical" pairs, comma-separated,

@@ -4,8 +4,10 @@ import pytest
 
 from healthsync import config
 from healthsync.security import hash_passphrase
+from tests.conftest import TEST_EMAIL, TEST_PASSWORD
 
-PASS = "a long test passphrase"
+PASS = TEST_PASSWORD
+LOGIN = {"email": TEST_EMAIL, "password": TEST_PASSWORD}
 
 
 @pytest.fixture
@@ -27,14 +29,21 @@ def _csrf(client):
         return s["csrf"]
 
 
+def login(client, password=TEST_PASSWORD, email=TEST_EMAIL):
+    """Sign in the way a browser does: load the form for its CSRF token, then post it."""
+    client.get("/login")
+    return client.post("/login", data={"email": email, "password": password, "csrf": _csrf(client)})
+
+
 def test_requires_login(web):
     assert web.get("/").status_code == 302
     assert web.get("/healthz").data == b"ok"
 
 
 def test_login_and_log_dose(web):
-    assert web.post("/login", data={"passphrase": "nope"}).status_code == 200
-    r = web.post("/login", data={"passphrase": PASS})
+    assert web.post("/login", data=LOGIN).status_code == 400  # no CSRF token
+    assert login(web, password="nope").status_code == 200
+    r = login(web)
     assert r.status_code == 302
     web.get("/dose")
     r = web.post("/dose", data={"csrf": _csrf(web), "drug": "ExampleMed", "dose_mg": "10", "when": "2026-12-01T08:00"})
@@ -43,12 +52,12 @@ def test_login_and_log_dose(web):
 
 
 def test_post_without_csrf_rejected(web):
-    web.post("/login", data={"passphrase": PASS})
+    login(web)
     assert web.post("/dose", data={"drug": "x", "when": "2026-12-01T08:00"}).status_code == 400
 
 
 def test_lab_upload(web):
-    web.post("/login", data={"passphrase": PASS})
+    login(web)
     web.get("/upload")
     csv = b"collected,test,analyte,value,units\n2026-07-09,Lipid panel,LDL,100,mg/dL\n"
     r = web.post(
@@ -60,14 +69,14 @@ def test_lab_upload(web):
     assert b"Read 1 lab results" in r.data
 
 
-def test_personal_details_come_from_settings(monkeypatch):
+def test_instructions_name_no_one(monkeypatch):
+    """The MCP instructions are shared by every user, so they carry no personal details.
+    Each user's details come from the my_profile tool."""
     from healthsync.config import Settings
     from healthsync.mcp_server.app import instructions
 
-    s = Settings(owner_name="Pat Example", medications="ExampleMed, OtherMed", timezone="Europe/Paris")
-    text = instructions(s)
-    assert "Pat Example's" in text and "ExampleMed, OtherMed" in text and "Europe/Paris" in text
-    assert "The owner's" in instructions(Settings(owner_name="", medications=""))
+    text = instructions(Settings(owner_name="Pat Example", medications="ExampleMed"))
+    assert "Pat Example" not in text and "ExampleMed" not in text and "my_profile" in text
 
 
 def test_schedule_and_local_times(monkeypatch):
@@ -92,7 +101,7 @@ def test_pages_explain_sources(web):
 
     from healthsync.db.models import SyncState, session_scope
 
-    web.post("/login", data={"passphrase": PASS})
+    login(web)
     with session_scope() as s:
         s.add(SyncState(source="garmin_bp", last_success=datetime.now(timezone.utc), last_error="Token is not active"))
     home = web.get("/").data

@@ -2,7 +2,8 @@
 
 A personal health data service. It pulls Oura, Garmin and Dexcom Stelo (CGM) data into
 Postgres on one small AWS instance, and exposes it to Claude through a private MCP connector.
-Single user per deployment. The data is personal health information, so treat it that way.
+Accounts are invite only, with email and password. Every user's data, tokens and Claude connection
+are keyed to their account. The data is personal health information, so treat it that way.
 
 **Start here:** if `private/HANDOFF.md` exists, read it for the owner's current status, setup steps, backlog and preferences. Keep it updated as items close. The `private/` folder is gitignored.
 
@@ -17,8 +18,12 @@ Single user per deployment. The data is personal health information, so treat it
   - `clarity_csv.py`: CGM readings and events.
   - `clarity_pdf.py`: meal descriptions, which the CSV lacks.
   - `labs_csv.py`: lab results from a CSV.
+- `src/healthsync/tenancy.py`: who the current user is. Every personal table uses the `UserOwned` mixin; once `install()` runs, ORM queries are filtered to the current user, new rows get their `user_id`, and a query with no user raises `NoUser` (fail closed). Core inserts stamp rows with `owned()`. `current_profile()` gives the user's sex, birth date, height, time zone, medications and drug aliases. `user_token_store()` keeps each user's tokens under `u<id>/`.
+- `src/healthsync/accounts.py`: users, password checks (12 characters minimum) and sign-in.
+- `src/healthsync/sql_sandbox.py`: `run_sql`. On Postgres each user gets a schema `hs_u<id>` of views over their rows and a NOLOGIN role `hs_read_u<id>`; queries run read only, as that role, with a 10 second timeout.
 - `src/healthsync/db/models.py`: SQLAlchemy models.
   - Raw provider JSON lives in `raw_records`.
+  - Account tables: `users`, `invites`, `password_resets`.
   - Typed tables: `glucose_readings`, `health_events`, `medication_doses`, `lab_results`, `uploads`, `sync_state`, and the OAuth tables.
 - `src/healthsync/db/dedupe.py`: the duplicate rules (events, doses, glucose, Garmin weigh-ins). Imports, migration 0002 and `healthsync dedupe-report` all use it.
 - `src/healthsync/db/migrations/`: Alembic. `healthsync migrate` applies them; a pre-Alembic database is stamped at 0001 first.
@@ -70,7 +75,8 @@ Tests use SQLite through the `db` fixture in `tests/conftest.py`, so they need n
 - Never commit health data or personal details (see the note at the top). `*.csv`, `*.pdf` and `*.sqlite` are gitignored. Keep it that way.
 - Secrets come only from SSM under `/healthsync/config/` and `/healthsync/tokens/`, or from a local `.env`. Never put them in code, tests or logs.
 - Keep both auth paths fail-closed. With an empty `HEALTHSYNC_OWNER_PASSPHRASE_HASH`, no one can sign in.
-- `run_sql` must stay read-only, and it must not be able to read the `oauth_*` tables.
+- `run_sql` must stay read-only, and it must not be able to read the `oauth_*`, `users`, `invites` or `password_resets` tables, or another user's rows.
+- Every new table of personal data uses `UserOwned`, and every unique constraint on it starts with `user_id`. Code that must see every user (migrations, account deletion) wraps itself in `tenancy.unscoped()` and sets `user_id` itself. CLI commands act as the first admin unless `--as email` says otherwise.
 - New MCP tools:
   - Read-only tools get `READ` annotations.
   - Tools return plain dicts and lists, built by `queries.py`.

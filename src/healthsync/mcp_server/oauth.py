@@ -32,7 +32,6 @@ from healthsync.db.models import OAuthClient, OAuthGrant, session_scope
 from healthsync.security import new_token, token_hash
 
 SCOPE = "health"
-OWNER = "owner"
 PENDING_TTL = 600
 CODE_TTL = 300
 ACCESS_TTL = 3600
@@ -85,6 +84,11 @@ def purge_expired() -> int:
         return s.execute(delete(OAuthGrant).where(OAuthGrant.expires_at < time.time())).rowcount or 0
 
 
+def _subject(grant) -> str | None:
+    uid = (grant.data or {}).get("user_id")
+    return str(uid) if uid is not None else None
+
+
 class OwnerOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, RefreshToken, AccessToken]):
     async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
         with session_scope() as s:
@@ -108,8 +112,8 @@ class OwnerOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, Ref
         _put("pending", request_id, client.client_id, params.model_dump(mode="json"), PENDING_TTL)
         return f"{get_settings().public_url.rstrip('/')}/mcp-login?request={request_id}"
 
-    # Called by the passphrase page once the owner has signed in.
-    def complete_authorization(self, request_id: str) -> str:
+    # Called by the sign-in page once a user has signed in.
+    def complete_authorization(self, request_id: str, user_id: int) -> str:
         pending = _get("pending", request_id)
         if pending is None:
             raise AuthorizeError(error="access_denied", error_description="Login request expired. Start again.")
@@ -126,6 +130,7 @@ class OwnerOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, Ref
                 "redirect_uri": str(params.redirect_uri),
                 "redirect_uri_provided_explicitly": params.redirect_uri_provided_explicitly,
                 "resource": params.resource,
+                "user_id": int(user_id),
             },
             CODE_TTL,
         )
@@ -144,12 +149,14 @@ class OwnerOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, Ref
             redirect_uri=AnyUrl(g.data["redirect_uri"]),
             redirect_uri_provided_explicitly=g.data["redirect_uri_provided_explicitly"],
             resource=g.data.get("resource"),
-            subject=OWNER,
+            subject=_subject(g),
         )
 
-    def _issue(self, client_id: str, scopes: list[str], resource: str | None) -> OAuthToken:
+    def _issue(self, client_id: str, scopes: list[str], resource: str | None, user_id: int | None) -> OAuthToken:
+        if user_id is None:
+            raise TokenError(error="invalid_grant", error_description="This grant has no user; sign in again.")
         access, refresh = new_token(), new_token()
-        meta: dict[str, Any] = {"scopes": scopes, "resource": resource}
+        meta: dict[str, Any] = {"scopes": scopes, "resource": resource, "user_id": int(user_id)}
         _put("access", access, client_id, meta, ACCESS_TTL)
         _put("refresh", refresh, client_id, meta, REFRESH_TTL)
         return OAuthToken(
@@ -160,7 +167,8 @@ class OwnerOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, Ref
         if _get("code", authorization_code.code) is None:
             raise TokenError(error="invalid_grant", error_description="Code already used or expired.")
         _drop(authorization_code.code)
-        return self._issue(client.client_id, authorization_code.scopes, authorization_code.resource)
+        uid = int(authorization_code.subject) if authorization_code.subject and str(authorization_code.subject).isdigit() else None
+        return self._issue(client.client_id, authorization_code.scopes, authorization_code.resource, uid)
 
     async def load_refresh_token(self, client: OAuthClientInformationFull, refresh_token: str) -> RefreshToken | None:
         g = _get("refresh", refresh_token)
@@ -172,12 +180,13 @@ class OwnerOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, Ref
             scopes=g.data["scopes"],
             expires_at=int(g.expires_at),
             resource=g.data.get("resource"),
-            subject=OWNER,
+            subject=_subject(g),
         )
 
     async def exchange_refresh_token(self, client: OAuthClientInformationFull, refresh_token: RefreshToken, scopes: list[str]) -> OAuthToken:
         _drop(refresh_token.token)  # rotate
-        return self._issue(client.client_id, scopes or refresh_token.scopes, refresh_token.resource)
+        uid = int(refresh_token.subject) if refresh_token.subject and str(refresh_token.subject).isdigit() else None
+        return self._issue(client.client_id, scopes or refresh_token.scopes, refresh_token.resource, uid)
 
     async def load_access_token(self, token: str) -> AccessToken | None:
         g = _get("access", token)
@@ -189,12 +198,13 @@ class OwnerOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, Ref
             scopes=g.data["scopes"],
             expires_at=int(g.expires_at),
             resource=g.data.get("resource"),
-            subject=OWNER,
+            subject=_subject(g),
         )
 
     async def revoke_token(self, token: AccessToken | RefreshToken) -> None:
         _drop(token.token)
         with session_scope() as s:
-            # Revoking either token ends the client's whole session.
+            # Revoking either token ends that user's session with this client.
             for g in s.scalars(select(OAuthGrant).where(OAuthGrant.client_id == token.client_id, OAuthGrant.kind.in_(["access", "refresh"]))):
-                s.delete(g)
+                if str((g.data or {}).get("user_id")) == str(token.subject):
+                    s.delete(g)

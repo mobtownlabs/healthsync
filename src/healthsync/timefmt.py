@@ -14,6 +14,17 @@ from healthsync.config import get_settings
 
 
 def tz() -> ZoneInfo:
+    """The signed-in user's time zone, else the deployment's TIMEZONE setting."""
+    from healthsync.tenancy import current_profile, current_user_id
+
+    name = current_profile().timezone if current_user_id() is not None else get_settings().timezone
+    try:
+        return ZoneInfo(name or "UTC")
+    except ZoneInfoNotFoundError:
+        return ZoneInfo("UTC")
+
+
+def schedule_tz() -> ZoneInfo:
     try:
         return ZoneInfo(get_settings().timezone or "UTC")
     except ZoneInfoNotFoundError:
@@ -79,11 +90,12 @@ def schedule_text() -> str:
 
 
 def next_sync() -> datetime:
-    now = now_local()
+    """Next scheduled sync, in the schedule's time zone (the deployment's TIMEZONE)."""
+    now = datetime.now(schedule_tz())
     for offset in (0, 1):
         day = now.date() + timedelta(days=offset)
         for t in sync_times():
-            candidate = datetime.combine(day, t, tzinfo=tz())
+            candidate = datetime.combine(day, t, tzinfo=schedule_tz())
             if candidate > now:
                 return candidate
-    return datetime.combine(now.date() + timedelta(days=1), sync_times()[0], tzinfo=tz())
+    return datetime.combine(now.date() + timedelta(days=1), sync_times()[0], tzinfo=schedule_tz())

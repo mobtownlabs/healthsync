@@ -31,6 +31,7 @@ def test_fresh_database_matches_models(tmp_path, monkeypatch):
 def test_legacy_database_is_stamped_and_deduplicated(tmp_path, monkeypatch):
     url = _url(tmp_path, monkeypatch, "legacy.sqlite")
     monkeypatch.setenv("HEALTHSYNC_DRUG_ALIASES", "brandmed=examplemed")
+    monkeypatch.setenv("HEALTHSYNC_ADMIN_EMAIL", "Owner@Example.com")
     config.get_settings.cache_clear()
     upgrade(url, "0001")
     engine = sa.create_engine(url)

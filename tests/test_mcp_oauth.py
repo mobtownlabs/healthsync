@@ -10,8 +10,8 @@ from starlette.testclient import TestClient
 
 from healthsync import config
 from healthsync.security import hash_passphrase
+from tests.conftest import TEST_PASSWORD as PASS
 
-PASS = "correct horse battery staple"
 REDIRECT = "https://claude.ai/api/mcp/auth_callback"
 
 
@@ -69,7 +69,7 @@ def _authorize(c, client_id, passphrase):
     assert r.status_code == 302, r.text
     login = urllib.parse.urlparse(r.headers["location"])
     assert login.path == "/mcp-login"
-    r = c.post(f"/mcp-login?{login.query}", data={"passphrase": passphrase}, follow_redirects=False)
+    r = c.post(f"/mcp-login?{login.query}", data={"email": "owner@example.com", "password": passphrase}, follow_redirects=False)
     return r, verifier
 
 
@@ -80,7 +80,7 @@ def test_unregistered_redirect_refused(client):
 
 def test_wrong_passphrase_gets_no_code(client):
     r, _ = _authorize(client, _register(client), "wrong")
-    assert r.status_code == 200 and "not right" in r.text
+    assert r.status_code == 200 and "do not match" in r.text
 
 
 def test_full_flow_and_tool_call(client):

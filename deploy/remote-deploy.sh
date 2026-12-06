@@ -19,6 +19,7 @@ set -a; . "$ROOT/current/.env"; set +a
 cd "$ROOT/current/deploy"
 docker compose --profile prod up -d --build --remove-orphans
 docker compose --profile prod run --rm web healthsync migrate
+docker compose --profile prod run --rm web healthsync migrate-tokens || echo "migrate-tokens skipped (no admin account yet)"
 
 install -m 644 "$ROOT/current/deploy/systemd/"*.service "$ROOT/current/deploy/systemd/"*.timer /etc/systemd/system/
 

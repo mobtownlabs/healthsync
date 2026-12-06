@@ -33,9 +33,9 @@ def _week(d: date) -> date:
 def _zoned(spec: dict, metric: str) -> dict:
     """Attach researched healthy-range zones (body_references) to a chart spec."""
     from healthsync.body_references import zones_for
-    from healthsync.config import get_settings
+    from healthsync.tenancy import current_profile
 
-    ref = zones_for(metric, get_settings())
+    ref = zones_for(metric, current_profile())
     if ref:
         spec.update(zones=ref["zones"], zone_source=ref["source"], zone_url=ref["url"], zone_note=ref.get("note", ""))
         spec["refs"] = []
@@ -44,9 +44,9 @@ def _zoned(spec: dict, metric: str) -> dict:
 
 def _zone_of(metric: str, value) -> str:
     from healthsync.body_references import zones_for
-    from healthsync.config import get_settings
+    from healthsync.tenancy import current_profile
 
-    ref = zones_for(metric, get_settings())
+    ref = zones_for(metric, current_profile())
     if not ref or value is None:
         return ""
     for z in ref["zones"]:
@@ -529,9 +529,9 @@ def labs_tab(session: Session) -> list[dict]:
     """Every analyte with two or more numeric results gets its own chart, in sections; analytes
     measured once are listed in a table. Analytes are matched by their exact (standard) name."""
     from healthsync import labs
-    from healthsync.config import get_settings
+    from healthsync.tenancy import current_profile
 
-    sex = get_settings().sex
+    sex = current_profile().sex
     rows = session.scalars(select(LabResult).order_by(LabResult.collected)).all()
     by_analyte: dict[str, list[LabResult]] = defaultdict(list)
     for r in rows:

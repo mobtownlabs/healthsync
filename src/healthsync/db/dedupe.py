@@ -190,9 +190,15 @@ def split_weight_summary(summary: dict) -> list[tuple[str, str | None, dict]]:
 # ---------------------------------------------------------------- whole-database plan
 
 
-def plan_database(conn, aliases: dict[str, str] | None = None) -> dict:
-    """Read the tables through a SQLAlchemy connection and plan every cleanup. Changes nothing."""
+def plan_database(conn, aliases: dict[str, str] | None = None, user_id: int | None = None) -> dict:
+    """Read the tables through a SQLAlchemy connection and plan every cleanup. Changes nothing.
+
+    With user_id, only that user's rows are read, so one user's rows are never matched against
+    another's. Without it (migration 0002, before tables had a user_id) every row is read."""
     import sqlalchemy as sa
+
+    def mine(t):
+        return [sa.column("user_id", sa.Integer) == int(user_id)] if user_id is not None else []
 
     events_t = sa.table(
         "health_events",
@@ -224,10 +230,10 @@ def plan_database(conn, aliases: dict[str, str] | None = None) -> dict:
     def rows(stmt):
         return [dict(r._mapping) for r in conn.execute(stmt)]
 
-    event_del, event_upd = plan_events(rows(sa.select(events_t)))
-    dose_del, dose_upd = plan_doses(rows(sa.select(doses_t)), aliases)
-    glucose_del = plan_glucose(rows(sa.select(glucose_t)))
-    weight_rows = rows(sa.select(raw_t.c.id, raw_t.c.payload).where(raw_t.c.source == "garmin", raw_t.c.kind == "weight_range"))
+    event_del, event_upd = plan_events(rows(sa.select(events_t).where(*mine(events_t))))
+    dose_del, dose_upd = plan_doses(rows(sa.select(doses_t).where(*mine(doses_t))), aliases)
+    glucose_del = plan_glucose(rows(sa.select(glucose_t).where(*mine(glucose_t))))
+    weight_rows = rows(sa.select(raw_t.c.id, raw_t.c.payload).where(raw_t.c.source == "garmin", raw_t.c.kind == "weight_range", *mine(raw_t)))
     summaries = [r for r in weight_rows if isinstance(r["payload"], dict) and "summaryDate" in r["payload"]]
     return {
         "events": (event_del, event_upd),

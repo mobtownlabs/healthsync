@@ -72,6 +72,38 @@ SCHEMA = {
 }
 
 
+API_KEY_NAME = "anthropic_api_key"
+
+
+def api_key_for_current_user() -> str:
+    """The signed-in user's own Anthropic key. The deployment's ANTHROPIC_API_KEY setting is used
+    only for an admin account, so other users never run up the operator's bill."""
+    from healthsync.tenancy import current_profile, user_token_store
+
+    saved = (user_token_store().load(API_KEY_NAME) or {}).get("key", "")
+    if saved:
+        return saved
+    return get_settings().anthropic_api_key if current_profile().is_admin else ""
+
+
+def check_api_key(key: str) -> str | None:
+    """None if the key works, else a short reason. Lists models, which costs nothing."""
+    key = (key or "").strip()
+    if not key.startswith("sk-ant-"):
+        return "That does not look like an Anthropic API key (they start with sk-ant-)."
+    try:
+        anthropic.Anthropic(api_key=key, max_retries=1, timeout=15).models.list(limit=1)
+    except anthropic.AuthenticationError:
+        return "Anthropic did not accept that key."
+    except anthropic.PermissionDeniedError:
+        return "That key does not have permission to use the API."
+    except anthropic.APIConnectionError:
+        return "Could not reach Anthropic to check the key. Try again."
+    except anthropic.APIStatusError as exc:
+        return f"Anthropic returned an error checking the key ({exc.status_code})."
+    return None
+
+
 def existing_tags(session) -> list[str]:
     tags: set[str] = set()
     for row in session.scalars(select(HealthEvent.food_tags).where(~_untagged())):
@@ -133,7 +165,12 @@ def group_tags(session, client: anthropic.Anthropic, model: str) -> int:
     for item in data["tags"]:
         tag, group = item["tag"].strip().lower(), " ".join(item["group"].split())
         if tag in wanted and group:
-            session.merge(FoodGroup(tag=tag, group_name=group[:1].upper() + group[1:]))
+            name = group[:1].upper() + group[1:]
+            row = session.scalar(select(FoodGroup).where(FoodGroup.tag == tag))
+            if row:
+                row.group_name = name
+            else:
+                session.add(FoodGroup(tag=tag, group_name=name))
             wanted.discard(tag)
             count += 1
     session.flush()
@@ -163,11 +200,12 @@ def tag_meals(session, client: anthropic.Anthropic | None = None, limit: int | N
         .limit(limit)
     ).all()
     if client is None:
-        if not settings.anthropic_api_key:
+        key = api_key_for_current_user()
+        if not key:
             if not pending:
                 return {"tagged": 0, "pending": 0}
-            return {"tagged": 0, "pending": len(pending), "skipped": "No Claude API key is set."}
-        client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
+            return {"tagged": 0, "pending": len(pending), "skipped": "No Anthropic API key on this account (add one on the Profile page)."}
+        client = anthropic.Anthropic(api_key=key)
     tagged = 0
     for i in range(0, len(pending), BATCH):
         batch = pending[i : i + BATCH]

@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from healthsync.db.models import HealthEvent, Upload, session_scope
 from healthsync.uploads import detect_kind
-from tests.test_web import PASS, _csrf, web  # noqa: F401  (fixture)
+from tests.test_web import LOGIN, PASS, _csrf, login, web  # noqa: F401  (fixture)
 
 CLARITY = (
     b'"Index","Timestamp (YYYY-MM-DDThh:mm:ss)","Event Type","Event Subtype","Source Device ID","Glucose Value (mg/dL)","Carb Value (grams)"\n'
@@ -62,7 +62,7 @@ def _upload(client, data: bytes, name: str, kind: str = "auto"):
 
 
 def _signed_in(client):
-    client.post("/login", data={"passphrase": PASS})
+    login(client)
     client.get("/upload")
     return client
 

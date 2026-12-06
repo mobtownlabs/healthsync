@@ -417,10 +417,10 @@ def doses(session: Session, start: date | None = None, end: date | None = None, 
 
 def normalize_drug(name: str) -> str:
     """Trim, case-fold and map aliases (settings.drug_aliases) to one canonical name."""
-    from healthsync.config import get_settings
     from healthsync.db.dedupe import normalize_drug as _normalize
+    from healthsync.tenancy import current_profile
 
-    return _normalize(name, get_settings().drug_alias_map)
+    return _normalize(name, current_profile().drug_alias_map)
 
 
 def log_dose(session: Session, drug: str, ts: datetime, dose_mg: float | None, note: str = "", source: str = "manual") -> dict:
