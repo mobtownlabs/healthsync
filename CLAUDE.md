@@ -23,7 +23,8 @@ Single user per deployment. The data is personal health information, so treat it
 - `src/healthsync/db/migrations/`: Alembic. `healthsync migrate` applies them; a pre-Alembic database is stamped at 0001 first.
 - `src/healthsync/uploads.py`: detects an upload's type from its content.
 - `src/healthsync/charts.py`: chart specs for the web Charts tabs (Glucose, Meals, Body and fitness, Labs), built from `queries.py` on every page view. `web/static/charts.js` draws them as SVG with no dependencies; `charts.css` holds the light and dark palette.
-- `src/healthsync/meal_tags.py`: groups meal descriptions into foods with one Claude API call per batch of new meals (only the descriptions are sent). Runs after Clarity uploads and via `healthsync group-meals`; skipped when `ANTHROPIC_API_KEY` is not set.
+- `src/healthsync/labs.py`: lab results. Standard analyte names (`ANALYTES`, the one list everything uses), row checks, `add_results` for the `add_lab_results` MCP tool, and `guide()`, which renders `prompts/lab_extraction.md` for a CSV file or for the MCP tools.
+- `src/healthsync/meal_tags.py`: groups meal descriptions into foods, then foods into broad groups (`food_groups` table), with the Claude API (only descriptions and tag names are sent). The meal chart shows both tiers. Runs after Clarity uploads and via `healthsync group-meals`; skipped when `ANTHROPIC_API_KEY` is not set.
 - `src/healthsync/queries.py`: every read query. The MCP tools and the web UI both call it, so add new metrics here first.
 - `src/healthsync/mcp_server/`:
   - `app.py` holds the tools and the `/mcp-login` passphrase page.
@@ -51,7 +52,7 @@ ruff check src tests
 docker compose -f deploy/docker-compose.yml up -d db   # local Postgres
 healthsync migrate     # schema; also run on every deploy
 healthsync dedupe-report   # what the dedupe rules would remove, changes nothing
-healthsync group-meals     # tag meal descriptions with food groups (needs the Claude API key)
+healthsync group-meals     # tag meal descriptions with foods and groups (needs the Claude API key); --redo starts over
 healthsync import-clarity export.csv && healthsync import-clarity-pdf report.pdf
 healthsync web        # http://127.0.0.1:8080
 healthsync mcp        # http://127.0.0.1:8081/mcp

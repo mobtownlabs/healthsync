@@ -206,37 +206,61 @@
   }
 
   // ------------------------------------------------------------------ horizontal bars
+  // Plain rows, or tiered rows (level 0 = group, level 1 = item in the group). Rows marked
+  // `few` are small samples and drawn lighter.
   function drawHbar(root, spec, width) {
     const rows = spec.rows || [];
     if (!rows.length) return false;
-    const labelW = Math.min(170, Math.max(90, width * 0.32));
-    const rowH = 30, top = 8, H = top + rows.length * rowH + 26, W = width, right = 90;
+    const tiered = rows.some((r) => r.level != null);
+    const labelW = Math.min(tiered ? 230 : 170, Math.max(110, width * (tiered ? 0.42 : 0.32)));
+    const right = 92, top = 8;
+    const heights = rows.map((r) => (tiered && r.level === 1 ? 24 : 30));
+    const gaps = rows.map((r, i) => (tiered && r.level === 0 && i > 0 ? 10 : 0));
+    const plotH = heights.reduce((a, h, i) => a + h + gaps[i], 0);
+    const H = top + plotH + 26, W = width;
     const max = Math.max(...rows.map((r) => r.value), spec.ref ? spec.ref.value : 0) * 1.05;
     const sx = (v) => labelW + (v / max) * (W - labelW - right);
     const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": spec.title });
     const tip = tooltip(root);
+    const fit = (text, px) => {
+      const chars = Math.floor(px / 6.8);
+      return text.length > chars ? text.slice(0, Math.max(chars - 1, 4)) + "…" : text;
+    };
+    let y = top;
     rows.forEach((r, i) => {
-      const y = top + i * rowH;
-      el("text", { x: labelW - 8, y: y + rowH / 2 + 4, class: "viz-cat", "text-anchor": "end" }, svg).textContent = r.label;
+      y += gaps[i];
+      const rowH = heights[i];
+      const child = tiered && r.level === 1;
+      const lx = tiered ? (child ? 14 : 0) : labelW - 8;
+      const label = el("text", { x: lx, y: y + rowH / 2 + 4, class: child ? "viz-cat-child" : tiered ? "viz-cat-group" : "viz-cat",
+        "text-anchor": tiered ? "start" : "end" }, svg);
+      label.textContent = tiered ? fit(r.label, labelW - lx - 10) : r.label;
       const w = Math.max(sx(r.value) - labelW, 2);
-      const h = rowH - 10;
+      const h = rowH - (child ? 8 : 10), by = y + (rowH - h) / 2;
+      const cls = "viz-bar" + (child ? " viz-bar-child" : "") + (r.few ? " viz-bar-few" : "");
       // Bar anchored at the baseline, 4px rounded at the data end.
-      el("path", { d: `M${labelW},${y + 5} h${Math.max(w - 4, 0)} a4,4 0 0 1 4,4 v${h - 8} a4,4 0 0 1 -4,4 h${-Math.max(w - 4, 0)} z`, class: "viz-bar" }, svg);
-      el("text", { x: labelW + w + 6, y: y + rowH / 2 + 4, class: "viz-label" }, svg).textContent = fmt(r.value);
-      el("text", { x: labelW + w + 6 + 8 * fmt(r.value).length + 6, y: y + rowH / 2 + 4, class: "viz-tick" }, svg).textContent = r.note || "";
+      el("path", { d: `M${labelW},${by} h${Math.max(w - 4, 0)} a4,4 0 0 1 4,4 v${h - 8} a4,4 0 0 1 -4,4 h${-Math.max(w - 4, 0)} z`, class: cls }, svg);
+      const val = el("text", { x: labelW + w + 6, y: y + rowH / 2 + 4, class: child ? "viz-label-child" : "viz-label" }, svg);
+      val.textContent = fmt(r.value);
+      el("text", { x: labelW + w + 6 + 7.5 * fmt(r.value).length + 6, y: y + rowH / 2 + 4, class: "viz-tick" }, svg).textContent = r.note || "";
       const hit = el("rect", { x: 0, y, width: W, height: rowH, class: "viz-hit" }, svg);
       hit.addEventListener("pointermove", (e) => {
         const box = svg.getBoundingClientRect();
-        tip.show(e.clientX - box.left, e.clientY - box.top, [r.label, `Median rise: ${fmt(r.value)} mg/dL`, r.note || ""]);
+        const lines = [r.label, `Median rise: ${fmt(r.value)} mg/dL`, [r.note, r.detail].filter(Boolean).join(", ")];
+        if (r.group) lines.push(`Group: ${r.group}`);
+        if (r.few) lines.push("Small sample, read as an example");
+        tip.show(e.clientX - box.left, e.clientY - box.top, lines);
       });
       hit.addEventListener("pointerleave", () => tip.hide());
+      y += rowH;
     });
     if (spec.ref) {
       const x = sx(spec.ref.value);
-      el("line", { x1: x, x2: x, y1: top, y2: top + rows.length * rowH, class: "viz-ref" }, svg);
+      el("line", { x1: x, x2: x, y1: top, y2: top + plotH, class: "viz-ref" }, svg);
       el("text", { x, y: H - 6, class: "viz-annot", "text-anchor": "middle" }, svg).textContent = spec.ref.label;
     }
     root.appendChild(svg);
+    if (spec.legend_note) root.appendChild(html("div", "viz-note", spec.legend_note));
     return true;
   }
 

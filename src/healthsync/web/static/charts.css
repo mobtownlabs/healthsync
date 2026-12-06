@@ -54,6 +54,11 @@
 .viz-line-context-dot { fill: var(--context); stroke: var(--surface-1); stroke-width: 2; }
 .viz-scatter-dot { fill: var(--series-1); fill-opacity: 0.75; stroke: var(--surface-1); stroke-width: 1; }
 .viz-bar { fill: var(--series-1); }
+.viz-bar-child { fill-opacity: 0.6; }
+.viz-bar-few { fill-opacity: 0.28; }
+.viz-cat-group { fill: var(--text-primary); font-size: 13px; font-weight: 600; }
+.viz-cat-child { fill: var(--text-primary); font-size: 12px; }
+.viz-label-child { fill: var(--text-primary); font-size: 11px; font-weight: 600; }
 .viz-connector { stroke: var(--series-1); stroke-opacity: 0.45; stroke-width: 3; }
 .viz-cross { stroke: var(--text-secondary); stroke-width: 1; }
 .viz-hit { fill: transparent; cursor: crosshair; }

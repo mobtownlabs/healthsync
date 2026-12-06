@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from healthsync import queries
-from healthsync.db.models import GlucoseReading, LabResult, MedicationDose
+from healthsync.db.models import FoodGroup, GlucoseReading, LabResult, MedicationDose
 
 TABS = {"glucose": "Glucose", "meals": "Meals", "body": "Body and fitness", "labs": "Labs"}
 CLARITY_TOP = queries.HIGH_CLARITY
@@ -149,6 +149,57 @@ def _meal_slot(ts: str) -> str:
     return "Breakfast" if hour < 11 else "Lunch" if hour < 16 else "Dinner"
 
 
+SMALL_SAMPLE = 3
+
+
+def _rise_by_food(session: Session, meals: list[dict], overall: float, first: date, end: date) -> dict:
+    """Tiered rows: each food group, then every food in it. Small samples stay, marked as such."""
+    group_of = {g.tag: g.group_name for g in session.scalars(select(FoodGroup))}
+    by_food: dict[str, list[float]] = defaultdict(list)
+    by_group: dict[str, list[float]] = defaultdict(list)
+    for m in meals:
+        tags = m.get("food_tags") or []
+        for tag in tags:
+            by_food[tag].append(m["rise_mg_dl"])
+        for group in {group_of.get(t, "Not grouped yet") for t in tags}:
+            by_group[group].append(m["rise_mg_dl"])
+    foods_in: dict[str, list[str]] = defaultdict(list)
+    for tag in by_food:
+        foods_in[group_of.get(tag, "Not grouped yet")].append(tag)
+
+    def note(n: int) -> str:
+        return f"{n} meal" + ("" if n == 1 else "s")
+
+    rows, table = [], []
+    for group in sorted(by_group, key=lambda g: (g == "Not grouped yet", -statistics.median(by_group[g]))):
+        g_vals = by_group[group]
+        g_med = _r(statistics.median(g_vals))
+        rows.append({"label": group, "value": g_med, "note": note(len(g_vals)), "level": 0, "few": len(g_vals) < SMALL_SAMPLE,
+                     "detail": f"{len(foods_in[group])} foods"})
+        table.append([group, "All foods in the group", g_med, len(g_vals)])
+        for tag in sorted(foods_in[group], key=lambda t: (len(by_food[t]) < SMALL_SAMPLE, -statistics.median(by_food[t]))):
+            vals = by_food[tag]
+            med = _r(statistics.median(vals))
+            rows.append({"label": tag[:1].upper() + tag[1:], "value": med, "note": note(len(vals)), "level": 1,
+                         "few": len(vals) < SMALL_SAMPLE, "group": group})
+            table.append([group, tag[:1].upper() + tag[1:], med, len(vals)])
+    untagged = sum(1 for m in meals if m.get("description") and not m.get("food_tags"))
+    return {
+        "type": "hbar",
+        "id": "rise-by-food",
+        "title": "Glucose rise by food group and food",
+        "subtitle": "Median rise from before the meal to the 2-hour peak, mg/dL, for each group (bold) and each food in it; "
+        f"a meal counts in every group it includes; {first:%b %-d} to {end:%b %-d}",
+        "rows": rows,
+        "ref": {"value": _r(overall), "label": f"All {len(meals)} meals, median {overall:g}"},
+        "legend_note": f"Lighter bars: fewer than {SMALL_SAMPLE} meals, so read them as single examples rather than a pattern.",
+        "empty": "Foods appear here once meal descriptions are grouped. Upload the Clarity PDF report"
+        + (" and set the Claude API key." if untagged else "."),
+        "note": f"{untagged} meals not grouped yet." if untagged and rows else "",
+        "table": {"columns": ["Group", "Food", "Median rise", "Meals"], "rows": table},
+    }
+
+
 def meals_tab(session: Session) -> list[dict]:
     span = glucose_span(session)
     if not span:
@@ -160,29 +211,7 @@ def meals_tab(session: Session) -> list[dict]:
     overall = statistics.median(m["rise_mg_dl"] for m in meals)
     charts: list[dict] = []
 
-    groups: dict[str, list[float]] = defaultdict(list)
-    for m in meals:
-        for tag in m.get("food_tags") or []:
-            groups[tag].append(m["rise_mg_dl"])
-    rows = sorted(
-        ({"label": t.capitalize(), "value": _r(statistics.median(v)), "note": f"{len(v)} meals"} for t, v in groups.items() if len(v) >= 3),
-        key=lambda r: -r["value"],
-    )[:12]
-    untagged = sum(1 for m in meals if m.get("description") and not m.get("food_tags"))
-    charts.append(
-        {
-            "type": "hbar",
-            "id": "rise-by-food",
-            "title": "Glucose rise by food",
-            "subtitle": f"Median rise from before the meal to the 2-hour peak, mg/dL; foods logged 3 or more times; {first:%b %-d} to {end:%b %-d}",
-            "rows": rows,
-            "ref": {"value": _r(overall), "label": f"All {len(meals)} meals, median {overall:g}"},
-            "empty": "Foods appear here once meal descriptions are grouped. Upload the Clarity PDF report"
-            + (" and set the Claude API key." if untagged else "."),
-            "note": f"{untagged} meals not grouped yet." if untagged and rows else "",
-            "table": {"columns": ["Food", "Median rise", "Meals"], "rows": [[r["label"], r["value"], r["note"]] for r in rows]},
-        }
-    )
+    charts.append(_rise_by_food(session, meals, overall, first, end))
 
     slots: dict[str, list[dict]] = defaultdict(list)
     for m in meals:

@@ -145,6 +145,16 @@ def test_full_flow_and_tool_call(client):
     assert "recent_uploads" in tool("sync_status", {})
     tool("upload_history", {})
 
+    assert "add_lab_results" in tool("lab_import_guide", {})
+    rows = [{"collected": "2025-03-14", "test": "Lipid panel", "analyte": "LDL", "value": "128", "units": "mg/dL", "flag": "H"},
+            {"collected": "nope", "analyte": "TSH", "value": "1.7"}]
+    dry = json.loads(tool("add_lab_results", {"results": rows, "dry_run": True}))
+    assert dry["added"] == 1 and dry["rejected"][0]["row"] == 1
+    real = json.loads(tool("add_lab_results", {"results": rows}))
+    assert real["added"] == 1 and real["renamed_to_standard"] == ["LDL cholesterol"]
+    log = tool("upload_history", {})
+    assert "labs_mcp" in log and "1 lab results added" in log
+
 
 def test_readonly_sql_guard(db):
     from healthsync.mcp_server.app import run_readonly_sql

@@ -35,7 +35,7 @@ from healthsync.uploads import KINDS, detect_kind, file_facts
 class UploadRejected(Exception):
     """The upload was refused before import (wrong or unknown type)."""
 
-PAGE = """<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1">
+PAGE = """<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>healthsync</title>
 <link rel=icon href="/favicon.ico" sizes="any"><link rel=icon href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
 <link rel=apple-touch-icon href="/apple-touch-icon.png"><meta name=theme-color content="#009640">
@@ -115,6 +115,17 @@ def create_app() -> Flask:
     def touch_icon():
         return send_from_directory(app.static_folder, "apple-touch-icon.png", mimetype="image/png")
 
+    @app.get("/labs/prompt.md")
+    @login_required
+    def lab_prompt():
+        from healthsync import labs
+
+        return app.response_class(
+            labs.guide("csv"),
+            mimetype="text/markdown",
+            headers={"Content-Disposition": "attachment; filename=healthsync-lab-prompt.md"},
+        )
+
     @app.get("/charts")
     @login_required
     def charts_home():
@@ -145,6 +156,8 @@ def create_app() -> Flask:
             <nav class=viz-tabs>{% for k, label in tabs.items() %}<a href="{{ url_for('charts_page', tab=k) }}"{% if k == tab %} class=on aria-current=page{% endif %}>{{ label }}</a>{% endfor %}</nav>
             <p class=viz-updated>{% if span %}Glucose {{ span[0] }} to {{ span[1] }}. {% endif %}{% if synced %}Oura and Garmin last synced {{ synced[:16]|replace('T', ' ') }} UTC.{% endif %}
             Charts redraw from the current data every time this page loads.</p>
+            {% if tab == 'labs' %}<p class=viz-updated>To add results, ask Claude (with the healthsync connector) to "import my lab results into healthsync",
+            or <a href="{{ url_for('lab_prompt') }}">download the lab prompt</a> and upload the CSV Claude makes.</p>{% endif %}
             <div id=charts data-empty="{{ empty }}"></div></div>
             <script id=chart-data type="application/json">{{ specs|tojson }}</script>
             <script src="{{ url_for('static', filename='charts.js') }}"></script>""",
@@ -209,7 +222,7 @@ def create_app() -> Flask:
             status=status,
             recent=recent,
             uploads=uploads,
-            kinds=KINDS,
+            kinds={**KINDS, "labs_mcp": "Lab results from Claude", "unknown": "Unknown"},
         )
 
     @app.route("/upload", methods=["GET", "POST"])
@@ -232,6 +245,10 @@ def create_app() -> Flask:
             <button>Import</button></form>
             <p>Upload the Clarity CSV first, then the PDF, so meal notes attach to the right meals.
             Every attempt is listed on the home page. Files up to {{ max_mb }} MB.</p>
+            <h2>Lab results</h2><p>Ask Claude to gather your results from your patient portal, lab reports or a spreadsheet.
+            With the healthsync connector added in Claude, ask it to "import my lab results into healthsync" and it loads them directly.
+            Without the connector, <a href="{{ url_for('lab_prompt') }}">download the lab prompt</a>, give it to Claude with your results,
+            and upload the CSV it makes here.</p>
             <script>document.getElementById('file').addEventListener('change', function () {
               var n = (this.files[0] || {}).name || '', k = document.getElementById('kind');
               if (/\\.pdf$/i.test(n)) k.value = 'clarity_pdf'; else if (k.value === 'clarity_pdf') k.value = 'auto';

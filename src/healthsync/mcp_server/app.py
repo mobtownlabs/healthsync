@@ -15,6 +15,7 @@ from mcp.server.auth.provider import AuthorizeError
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
@@ -27,12 +28,27 @@ from healthsync.security import throttle, verify_passphrase
 
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 
+
+class LabRow(BaseModel):
+    """One lab result. Only collected, analyte and value are required."""
+
+    collected: str = Field(description="Collection date, YYYY-MM-DD")
+    analyte: str = Field(description="Standard analyte name from lab_import_guide, or the lab's own name")
+    value: str = Field(description="Result exactly as reported, e.g. 134, 5.4, <0.5, Negative")
+    test: str = Field("", description="Panel or order name, e.g. Lipid panel")
+    units: str = Field("", description="Units as reported, e.g. mg/dL")
+    ref_range: str = Field("", description="Reference range as printed, e.g. <100 or 65-99")
+    flag: str = Field("", description="H, L, A, C, or empty")
+    ordering_doctor: str = Field("", description="Ordering clinician, if shown")
+    source: str = Field("", description="portal, pdf, screenshot or spreadsheet")
+
 def instructions(settings) -> str:
     whose = f"{settings.owner_name}'s" if settings.owner_name else "The owner's"
     meds = f" ({', '.join(settings.medication_list)})" if settings.medication_list else ""
     return f"""{whose} personal health data: Stelo CGM glucose (every 5 min), meals
 logged in Stelo with descriptions, Oura sleep/readiness/HRV/activity, Garmin HRV, VO2 max,
-weight and workouts, medication doses{meds} and lab results.
+weight and workouts, medication doses{meds} and lab results. To load lab results from a patient
+portal, reports or a spreadsheet, call lab_import_guide first and follow it.
 Dates are ISO (YYYY-MM-DD) in {settings.timezone}. Glucose is mg/dL. Prefer the specific tools;
 use run_sql only when none fits. This is personal health information, not for sharing."""
 
@@ -191,6 +207,40 @@ client read your data.</p>{f'<p class=e>{html.escape(error)}</p>' if error else 
         """Lab results over time, optionally filtered by analyte name (e.g. 'A1c', 'LDL')."""
         with session_scope() as s:
             return queries.labs(s, analyte)
+
+    @server.tool(annotations=READ)
+    def lab_import_guide() -> str:
+        """Instructions for reading lab results from a patient portal, lab report PDFs, screenshots or a
+        spreadsheet and loading them with add_lab_results: the row format, standard analyte names and
+        rules. Call this before add_lab_results."""
+        from healthsync import labs
+
+        return labs.guide("mcp")
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True))
+    def add_lab_results(results: list[LabRow], dry_run: bool = False) -> dict:
+        """Store lab results, one row per analyte per collection date (call lab_import_guide first for
+        the rules). Every row is checked; invalid rows come back in `rejected` with the reason, and
+        results already stored are skipped. With dry_run true nothing is saved. Send at most 200 rows
+        per call."""
+        from healthsync import labs
+
+        if len(results) > 200:
+            return {"error": "Send at most 200 rows per call."}
+        with session_scope() as s:
+            result = labs.add_results(s, [r.model_dump() for r in results], dry_run=dry_run)
+            if not dry_run:
+                span = " to ".join(result["dates"]) if result["dates"] else "no dates"
+                queries.record_upload(
+                    s,
+                    kind="labs_mcp",
+                    filename="",
+                    status="ok" if result["added"] or not result["rejected"] else "failed",
+                    summary=f"{result['added']} lab results added, {result['already_stored']} already stored, "
+                    f"{len(result['rejected'])} rejected; {span}.",
+                    error="; ".join(f"row {r['row']}: {r['reason']}" for r in result["rejected"][:10]),
+                )
+        return result
 
     @server.tool(annotations=READ)
     def sync_status() -> dict:
