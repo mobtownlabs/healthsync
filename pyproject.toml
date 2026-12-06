@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Personal health data service: Oura, Garmin and CGM glucose into Postgres, exposed to Claude over a private MCP connector."
 requires-python = ">=3.12"
 authors = [{ name = "Green Mountain Systems AI Inc." }]
+license = { file = "LICENSE.md" }
 dependencies = [
     "sqlalchemy>=2.0",
     "psycopg[binary]>=3.2",
