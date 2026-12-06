@@ -22,6 +22,8 @@ Single user per deployment. The data is personal health information, so treat it
 - `src/healthsync/db/dedupe.py`: the duplicate rules (events, doses, glucose, Garmin weigh-ins). Imports, migration 0002 and `healthsync dedupe-report` all use it.
 - `src/healthsync/db/migrations/`: Alembic. `healthsync migrate` applies them; a pre-Alembic database is stamped at 0001 first.
 - `src/healthsync/uploads.py`: detects an upload's type from its content.
+- `src/healthsync/charts.py`: chart specs for the web Charts tabs (Glucose, Meals, Body and fitness, Labs), built from `queries.py` on every page view. `web/static/charts.js` draws them as SVG with no dependencies; `charts.css` holds the light and dark palette.
+- `src/healthsync/meal_tags.py`: groups meal descriptions into foods with one Claude API call per batch of new meals (only the descriptions are sent). Runs after Clarity uploads and via `healthsync group-meals`; skipped when `ANTHROPIC_API_KEY` is not set.
 - `src/healthsync/queries.py`: every read query. The MCP tools and the web UI both call it, so add new metrics here first.
 - `src/healthsync/mcp_server/`:
   - `app.py` holds the tools and the `/mcp-login` passphrase page.
@@ -49,6 +51,7 @@ ruff check src tests
 docker compose -f deploy/docker-compose.yml up -d db   # local Postgres
 healthsync migrate     # schema; also run on every deploy
 healthsync dedupe-report   # what the dedupe rules would remove, changes nothing
+healthsync group-meals     # tag meal descriptions with food groups (needs the Claude API key)
 healthsync import-clarity export.csv && healthsync import-clarity-pdf report.pdf
 healthsync web        # http://127.0.0.1:8080
 healthsync mcp        # http://127.0.0.1:8081/mcp
@@ -72,5 +75,6 @@ Tests use SQLite through the `db` fixture in `tests/conftest.py`, so they need n
   - A migration that deletes data must have a dry-run count first. Run it against production and show the owner before deploying.
 - Duplicates: follow the rules in `db/dedupe.py`. Events of one kind within 2 minutes are one event. Doses of one drug within 6 hours are one dose, and drug names go through `queries.normalize_drug` (aliases come from the `DRUG_ALIASES` setting, never from code). Glucose from different devices within 2 minutes is one reading.
 - Every web upload attempt is recorded in `uploads`, failures included.
+- Charts read live data and never call an API. Follow the dataviz rules: one y-axis per chart, a legend for two or more series plus direct labels, a table view, hover tooltips, and dark mode from its own validated steps.
 - Garmin endpoints that take query parameters are listed in `garmin.QUERY_ENDPOINTS`. Their parameter names are unverified, so check them against the first live sync.
 - Writing style for docs and UI text: no colons or double hyphens used as dashes. Use a comma or a new sentence.

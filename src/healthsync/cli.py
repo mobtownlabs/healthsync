@@ -31,6 +31,16 @@ def migrate() -> None:
     typer.echo(upgrade())
 
 
+@app.command("group-meals")
+def group_meals(limit: int = typer.Option(0, help="Tag at most this many meals; 0 for all")) -> None:
+    """Group meal descriptions into foods with the Claude API, for the meal charts."""
+    from healthsync import meal_tags
+
+    with session_scope() as session:
+        result = meal_tags.tag_meals(session, limit=limit or None)
+    typer.echo(json.dumps(result))
+
+
 @app.command("dedupe-report")
 def dedupe_report() -> None:
     """Count what the dedupe rules would remove or change. Changes nothing."""

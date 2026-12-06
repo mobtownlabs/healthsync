@@ -15,6 +15,7 @@ dependencies = [
     "mcp>=2.3,<3",
     "uvicorn>=0.30",
     "alembic>=1.13",
+    "anthropic>=1.0",
 ]
 
 [project.optional-dependencies]

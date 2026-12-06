@@ -12,7 +12,17 @@ import tempfile
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from flask import Flask, abort, flash, redirect, render_template_string, request, session, url_for
+from flask import (
+    Flask,
+    abort,
+    flash,
+    redirect,
+    render_template_string,
+    request,
+    send_from_directory,
+    session,
+    url_for,
+)
 
 from healthsync import queries
 from healthsync.config import get_settings
@@ -26,13 +36,21 @@ class UploadRejected(Exception):
     """The upload was refused before import (wrong or unknown type)."""
 
 PAGE = """<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1">
-<title>healthsync</title><style>
-body{font:16px system-ui;max-width:720px;margin:24px auto;padding:0 16px;color:#222}
+<title>healthsync</title>
+<link rel=icon href="/favicon.ico" sizes="any"><link rel=icon href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+<link rel=apple-touch-icon href="/apple-touch-icon.png"><meta name=theme-color content="#009640">
+<meta name=apple-mobile-web-app-title content="healthsync">
+<style>
+:root{color-scheme:light dark}
+body{font:16px system-ui;max-width:720px;margin:24px auto;padding:0 16px;color:#222;background:#fff}
+@media (prefers-color-scheme:dark){body{color:#efefef;background:#191919}a{color:#7fb4f5}td,th{border-color:#333!important}
+.flash{background:#1f3324!important}.err{background:#3a2020!important}input,select,button{background:#2a2a2a;color:#efefef;border:1px solid #444}}
 h1{font-size:22px}h2{font-size:18px;margin-top:28px}nav a{margin-right:14px}
 input,select,button{font:inherit;padding:8px;margin:4px 0}table{border-collapse:collapse;width:100%}
 td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left;font-size:14px}.flash{background:#eef6ee;padding:8px}
 .err{background:#fbeaea}</style></head><body>
 {% if signed_in %}<nav><a href="{{ url_for('home') }}">Home</a><a href="{{ url_for('upload') }}">Upload</a>
+<a href="{{ url_for('charts_page', tab='glucose') }}">Charts</a>
 <a href="{{ url_for('dose') }}">Doses</a><a href="{{ url_for('connections') }}">Connections</a>
 <form method=post action="{{ url_for('logout') }}" style="display:inline"><input type=hidden name=csrf value="{{ csrf }}"><button>Sign out</button></form></nav>{% endif %}
 {% for cat, msg in get_flashed_messages(with_categories=true) %}<p class="flash {{ cat }}">{{ msg }}</p>{% endfor %}
@@ -87,6 +105,56 @@ def create_app() -> Flask:
     @app.get("/healthz")
     def healthz():
         return "ok"
+
+    @app.get("/favicon.ico")
+    def favicon():
+        return send_from_directory(app.static_folder, "favicon.ico", mimetype="image/vnd.microsoft.icon")
+
+    @app.get("/apple-touch-icon.png")
+    @app.get("/apple-touch-icon-precomposed.png")
+    def touch_icon():
+        return send_from_directory(app.static_folder, "apple-touch-icon.png", mimetype="image/png")
+
+    @app.get("/charts")
+    @login_required
+    def charts_home():
+        return redirect(url_for("charts_page", tab="glucose"))
+
+    @app.get("/charts/<tab>")
+    @login_required
+    def charts_page(tab: str):
+        from healthsync import charts
+
+        if tab not in charts.TABS:
+            abort(404)
+        with session_scope() as s:
+            specs = charts.build(s, tab)
+            span = charts.glucose_span(s)
+            status = queries.sync_status(s)
+        synced = max((r["last_success"] for r in status if r["last_success"]), default=None)
+        empty = {
+            "glucose": "No glucose readings yet. Upload a Clarity CSV export.",
+            "meals": "No meals with glucose readings yet. Upload the Clarity CSV, then the PDF report.",
+            "body": "No Oura or Garmin data yet. Connect them on the Connections page.",
+            "labs": "No lab results yet. Upload a lab results CSV.",
+        }[tab]
+        return render(
+            """<style>body{max-width:960px}</style>
+            <link rel=stylesheet href="{{ url_for('static', filename='charts.css') }}">
+            <div class=viz-root><h1>Charts</h1>
+            <nav class=viz-tabs>{% for k, label in tabs.items() %}<a href="{{ url_for('charts_page', tab=k) }}"{% if k == tab %} class=on aria-current=page{% endif %}>{{ label }}</a>{% endfor %}</nav>
+            <p class=viz-updated>{% if span %}Glucose {{ span[0] }} to {{ span[1] }}. {% endif %}{% if synced %}Oura and Garmin last synced {{ synced[:16]|replace('T', ' ') }} UTC.{% endif %}
+            Charts redraw from the current data every time this page loads.</p>
+            <div id=charts data-empty="{{ empty }}"></div></div>
+            <script id=chart-data type="application/json">{{ specs|tojson }}</script>
+            <script src="{{ url_for('static', filename='charts.js') }}"></script>""",
+            tabs=charts.TABS,
+            tab=tab,
+            specs=specs,
+            span=span,
+            synced=synced,
+            empty=empty,
+        )
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
@@ -206,6 +274,8 @@ def create_app() -> Flask:
                 except Exception as exc:  # the import still runs; the log notes the missed archive
                     record["error"] = f"Not archived to S3: {exc}"
                 summary, new = _import(kind, tmp.name)
+                if kind in ("clarity_csv", "clarity_pdf"):
+                    summary += _group_meals()
                 if earlier_day:
                     summary = f"Same file as the {earlier_day} upload. Re-imported, " + (
                         "nothing new." if not new else summary[0].lower() + summary[1:]
@@ -221,6 +291,19 @@ def create_app() -> Flask:
         finally:
             with session_scope() as s:
                 queries.record_upload(s, **record)
+
+    def _group_meals() -> str:
+        """Group new meal descriptions into foods for the charts. Never fails the upload."""
+        from healthsync import meal_tags
+
+        try:
+            with session_scope() as s:
+                r = meal_tags.tag_meals(s)
+        except Exception as exc:
+            return f" Meal grouping failed, the upload is kept: {exc}"[:300]
+        if r.get("skipped"):
+            return f" {r['pending']} meals not grouped into foods: {r['skipped']}" if r["pending"] else ""
+        return f" Grouped {r['tagged']} meals into foods." if r["tagged"] else ""
 
     def _import(kind: str, path: str) -> tuple[str, int]:
         """Run the importer. Returns the message to show and how many things changed."""
