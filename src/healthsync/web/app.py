@@ -487,12 +487,17 @@ def create_app() -> Flask:
 
         try:
             with session_scope() as s:
-                r = meal_tags.tag_meals(s)
+                r = meal_tags.process_meals(s)
         except Exception as exc:
             return f" Meal grouping failed, the upload is kept: {exc}"[:300]
         if r.get("skipped"):
             return f" {r['pending']} meals not grouped into foods: {r['skipped']}" if r["pending"] else ""
-        return f" Grouped {r['tagged']} meals into foods." if r["tagged"] else ""
+        done = []
+        if r.get("tagged"):
+            done.append(f"Grouped {r['tagged']} meals into foods.")
+        if r.get("estimated"):
+            done.append(f"Estimated nutrition for {r['estimated']} meals.")
+        return (" " + " ".join(done)) if done else ""
 
     def _import(kind: str, path: str) -> tuple[str, int]:
         """Run the importer. Returns the message to show and how many things changed."""

@@ -310,6 +310,8 @@ def meals_tab(session: Session) -> list[dict]:
             }
         )
 
+    charts.extend(_meal_trend_charts(session, first, end))
+
     top = sorted(meals, key=lambda m: -m["rise_mg_dl"])[:10]
     charts.append(
         {
@@ -333,6 +335,63 @@ def meals_tab(session: Session) -> list[dict]:
         }
     )
     return charts
+
+
+LOGGED_NOTE = ("Counts only meals logged in the glucose app, so a week with fewer meals logged reads lower per day. "
+               "The per-meal line holds steady when logging is uneven. Compare with meals logged per day below.")
+
+
+def _meal_trend_charts(session: Session, first: date, end: date) -> list[dict]:
+    """Weekly trends: how meals affect glucose, and estimated intake per logged day."""
+    weeks = queries.meal_trends(session, first, end, "week")
+    if len(weeks) < 2:
+        return []
+    out: list[dict] = [{"type": "heading", "id": "meal-trends", "title": "Trends by week"}]
+
+    def line(cid, title, subtitle, name, unit, key, columns, row, note=None, y=None, context=None):
+        pts = [[w["period_start"], w[key]] for w in weeks if w[key] is not None]
+        if len(pts) < 2:
+            return
+        spec = _simple_line(cid, title, subtitle, name, unit, pts, columns)
+        if context:  # a second line in the same unit, drawn in gray behind the main one
+            ctx_name, ctx_key = context
+            spec["series"].append({"name": ctx_name, "role": "context",
+                                   "points": [[w["period_start"], w[ctx_key]] for w in weeks if w[ctx_key] is not None]})
+        spec["table"]["rows"] = [row(w) for w in weeks]
+        if note:
+            spec["note"] = note
+        spec["y"].update(y or {})
+        out.append(spec)
+
+    line("meal-rise-weekly", "Glucose rise after meals",
+         "Median rise from just before a meal to its 2-hour peak, each week, mg/dL; lower means gentler meals",
+         "Median rise", "mg/dL", "median_rise_mg_dl",
+         ["Week of", "Median rise (mg/dL)", "Meals peaking over 140 (%)", "Meals with glucose"],
+         lambda w: [w["period_start"], w["median_rise_mg_dl"], w["pct_meals_peak_over_140"], w["meals_with_glucose"]])
+    line("meal-over-140-weekly", "Meals peaking above 140",
+         f"Share of each week's meals whose 2-hour peak passed {queries.HIGH_STRICT} mg/dL, %",
+         "Above 140", "%", "pct_meals_peak_over_140",
+         ["Week of", "Meals peaking over 140 (%)", "Meals with glucose"],
+         lambda w: [w["period_start"], w["pct_meals_peak_over_140"], w["meals_with_glucose"]], y={"min": 0, "max": 100})
+    line("meal-kcal-weekly", "Calories",
+         "Estimated calories from logged meals each week, per logged day and per meal",
+         "Per day", "kcal", "kcal_per_logged_day",
+         ["Week of", "Calories per day", "Calories per meal", "Protein (g/day)", "Fat (g/day)", "Fiber (g/day)", "Days logged"],
+         lambda w: [w["period_start"], w["kcal_per_logged_day"], w["kcal_per_meal"], w["protein_g_per_logged_day"],
+                    w["fat_g_per_logged_day"], w["fiber_g_per_logged_day"], w["days_logged"]],
+         note="Estimated by Claude from your meal descriptions. " + LOGGED_NOTE, context=("Per meal", "kcal_per_meal"))
+    line("meal-carbs-weekly", "Carbs",
+         "Grams of carbohydrate from logged meals each week, per logged day and per meal",
+         "Per day", "g", "carbs_g_per_logged_day",
+         ["Week of", "Carbs per day (g)", "Carbs per meal (g)", "Carb share of calories (%)", "Days logged"],
+         lambda w: [w["period_start"], w["carbs_g_per_logged_day"], w["carbs_g_per_meal"], w["carb_share_of_kcal_pct"], w["days_logged"]],
+         note="Uses the carb count you logged, or Claude's estimate when there is none. " + LOGGED_NOTE, context=("Per meal", "carbs_g_per_meal"))
+    line("meal-count-weekly", "Meals logged per day",
+         "Meals logged on each day with any meal logged, averaged per week; how complete the log is",
+         "Meals per day", "meals", "meals_per_logged_day",
+         ["Week of", "Meals per logged day", "Meals logged", "Days logged"],
+         lambda w: [w["period_start"], w["meals_per_logged_day"], w["meals_logged"], w["days_logged"]])
+    return out if len(out) > 1 else []
 
 
 def _weekly_mean(points: list[tuple[date, float]]) -> list[list]:

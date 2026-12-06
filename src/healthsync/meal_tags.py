@@ -7,6 +7,10 @@ tagged once and the tags are stored, so charts never call the API.
 
 Two tiers: each meal gets specific food tags ("eggs and toast"), and each tag is mapped once to a
 broad group ("Egg dishes") in the food_groups table. The meal chart shows both.
+
+Each meal also gets estimated calories, carbs, protein, fat and fiber (estimate_nutrition), so
+trends in intake can be charted. These are estimates from a short description, labelled as such
+everywhere they appear. A carb count the user logged is sent as a hint and always wins on charts.
 """
 
 from __future__ import annotations
@@ -111,14 +115,14 @@ def existing_tags(session) -> list[str]:
     return sorted(tags)
 
 
-def _structured(client: anthropic.Anthropic, model: str, system: str, schema: dict, prompt: str) -> dict:
+def _structured(client: anthropic.Anthropic, model: str, system: str, schema: dict, prompt: str, effort: str = "low") -> dict:
     response = client.beta.messages.create(
         model=model,
         max_tokens=16000,
         betas=["server-side-fallback-2026-07-01"],
         fallbacks="default",
         system=system,
-        output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema}},
+        output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
         messages=[{"role": "user", "content": prompt}],
     )
     if response.stop_reason == "refusal":
@@ -217,3 +221,87 @@ def tag_meals(session, client: anthropic.Anthropic | None = None, limit: int | N
         session.flush()
     grouped = group_tags(session, client, settings.meal_tag_model)
     return {"tagged": tagged, "pending": len(pending) - tagged, "grouped": grouped}
+
+
+# ---------------------------------------------------------------- estimated nutrition
+
+NUTRITION_BATCH = 40
+NUTRIENTS = ("kcal", "carbs_g", "protein_g", "fat_g", "fiber_g")
+
+NUTRITION_SYSTEM = """You estimate the nutrition of meals from short descriptions one person typed into a glucose-monitor app. The estimates feed charts of intake over time, so consistency from meal to meal matters more than precision.
+
+For each meal, estimate total calories (kcal) and grams of carbohydrate, protein, fat and fiber for the whole meal as described. Assume one ordinary adult portion of each item unless the description gives an amount, and assume typical restaurant or home preparation. When a meal line includes "logged carbs", the person counted the carbohydrate themselves, so use that number as the carbohydrate and keep the other values consistent with it. Give your best single estimate for every meal, even a vague one; never leave a value out. Round calories to the nearest 10 and grams to whole numbers."""
+
+NUTRITION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "meals": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"id": {"type": "integer"}, **{n: {"type": "number"} for n in NUTRIENTS}},
+                "required": ["id", *NUTRIENTS],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["meals"],
+    "additionalProperties": False,
+}
+
+# Bounds that reject an obviously broken estimate rather than chart it.
+_LIMITS = {"kcal": 4000, "carbs_g": 500, "protein_g": 300, "fat_g": 300, "fiber_g": 100}
+
+
+def _ask_nutrition(client: anthropic.Anthropic, model: str, meals: list[HealthEvent]) -> dict[int, dict]:
+    lines = []
+    for m in meals:
+        hint = f" (logged carbs {m.carbs_g:g} g)" if m.carbs_g is not None else ""
+        lines.append(f"{m.id}: {' '.join(m.detail.split())}{hint}")
+    prompt = "Meals, one per line as id: description:\n" + "\n".join(lines)
+    data = _structured(client, model, NUTRITION_SYSTEM, NUTRITION_SCHEMA, prompt, effort="medium")
+    wanted = {m.id for m in meals}
+    out: dict[int, dict] = {}
+    for item in data["meals"]:
+        values = {n: item.get(n) for n in NUTRIENTS}
+        if item.get("id") in wanted and all(isinstance(v, (int, float)) and 0 <= v <= _LIMITS[n] for n, v in values.items()):
+            out[item["id"]] = values
+    return out
+
+
+def estimate_nutrition(session, client: anthropic.Anthropic | None = None, redo: bool = False) -> dict:
+    """Estimate nutrition for described meals that have none yet (all of them with redo).
+    Returns counts; never raises for a missing key."""
+    query = select(HealthEvent).where(HealthEvent.kind == "meal", HealthEvent.detail != "")
+    if not redo:
+        query = query.where(HealthEvent.est_kcal.is_(None))
+    pending = session.scalars(query.order_by(HealthEvent.ts)).all()
+    if not pending:
+        return {"estimated": 0}
+    if client is None:
+        key = api_key_for_current_user()
+        if not key:
+            return {"estimated": 0, "skipped": "No Anthropic API key on this account (add one on the Profile page)."}
+        client = anthropic.Anthropic(api_key=key)
+    model = get_settings().meal_tag_model
+    done = 0
+    for i in range(0, len(pending), NUTRITION_BATCH):
+        batch = pending[i : i + NUTRITION_BATCH]
+        result = _ask_nutrition(client, model, batch)
+        for meal in batch:
+            if meal.id in result:
+                v = result[meal.id]
+                meal.est_kcal, meal.est_carbs_g, meal.est_protein_g = v["kcal"], v["carbs_g"], v["protein_g"]
+                meal.est_fat_g, meal.est_fiber_g = v["fat_g"], v["fiber_g"]
+                done += 1
+        session.flush()
+    return {"estimated": done, **({"not_estimated": len(pending) - done} if done < len(pending) else {})}
+
+
+def process_meals(session, client: anthropic.Anthropic | None = None, limit: int | None = None) -> dict:
+    """Everything that runs after new meals arrive: food tags and groups, then nutrition."""
+    result = tag_meals(session, client=client, limit=limit)
+    nutrition = estimate_nutrition(session, client=client)
+    if "skipped" in nutrition and "skipped" in result:
+        nutrition.pop("skipped")
+    return {**result, **nutrition}

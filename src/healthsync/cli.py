@@ -100,13 +100,15 @@ def group_meals(
     limit: int = typer.Option(0, help="Tag at most this many meals; 0 for all"),
     redo: bool = typer.Option(False, help="Forget existing tags and groups and start over"),
 ) -> None:
-    """Group meal descriptions into foods, and foods into groups, with the Claude API."""
+    """Group meal descriptions into foods and foods into groups, and estimate each meal's
+    nutrition, with the Claude API."""
     from healthsync import meal_tags
 
     with session_scope() as session:
         if redo:
             meal_tags.reset(session)
         result = meal_tags.tag_meals(session, limit=limit or None)
+        result.update(meal_tags.estimate_nutrition(session, redo=redo))
     typer.echo(json.dumps(result))
 
 
