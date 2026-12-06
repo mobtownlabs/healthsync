@@ -34,7 +34,7 @@ def _choose_user(
 
             with tenancy.unscoped(), session_scope() as s:
                 q = _select(User.id).where(User.email == as_email.strip().lower()) if as_email else (
-                    _select(User.id).where(User.is_admin.is_(True)).order_by(User.id))
+                    _select(User.id).where(User.role.in_(("owner", "admin"))).order_by(User.role.desc(), User.id))
                 cache["id"] = s.scalar(q)
             if cache["id"] is None:
                 raise typer.BadParameter(f"No account {as_email!r}." if as_email else "No admin account yet; run create-user --admin.")
@@ -47,7 +47,7 @@ def _choose_user(
 def create_user(
     email: str = typer.Option(..., prompt=True),
     name: str = typer.Option("", prompt="Name (optional)"),
-    admin: bool = typer.Option(False, help="Give this account the admin page"),
+    admin: bool = typer.Option(False, help="Make this account an admin (the first account is always the owner)"),
 ) -> None:
     """Create an account. The password is typed here and stored only as a hash."""
     from healthsync import accounts, sql_sandbox

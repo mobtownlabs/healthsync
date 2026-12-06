@@ -83,7 +83,9 @@ def test_legacy_database_is_stamped_and_deduplicated(tmp_path, monkeypatch):
         glucose = conn.execute(sa.text("SELECT source FROM glucose_readings")).all()
         weights = conn.execute(sa.text("SELECT record_id FROM raw_records ORDER BY record_id")).all()
         tables = sa.inspect(conn).get_table_names()
+        owners = conn.execute(sa.text("SELECT email, role FROM users")).all()
     engine.dispose()
+    assert owners == [("owner@example.com", "owner")]  # the first admin becomes the owner (0010)
     assert meals == [("Toast, banana, coffee", 25.0), ("", 40.0)]
     assert doses == [("examplemed",)]
     assert sorted(g[0] for g in glucose) == ["clarity_csv", "clarity_csv"]

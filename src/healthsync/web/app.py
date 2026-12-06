@@ -181,8 +181,13 @@ def create_app() -> Flask:
         ctx.setdefault("csrf", _csrf())  # every form on the page needs it, the login form included
         return render_template_string(
             PAGE, body=render_template_string(body, **ctx), signed_in=session.get("user_id"), csrf=_csrf(), copyright=COPYRIGHT,
-            me=session.get("email", ""), is_admin=session.get("is_admin", False)
+            me=session.get("email", ""), is_admin=_is_admin()
         )
+
+    def _is_admin() -> bool:
+        # Read from the account, not the session, so a role change shows on the next page.
+        user = accounts.get(session["user_id"]) if session.get("user_id") else None
+        return bool(user and user.is_admin and not user.dormant)
 
     def _csrf() -> str:
         if "csrf" not in session:
@@ -193,7 +198,7 @@ def create_app() -> Flask:
         @functools.wraps(view)
         def wrapped(*args, **kwargs):
             user = accounts.get(session["user_id"]) if session.get("user_id") else None
-            if user is None or session.get("pwv") != accounts.password_version(user):
+            if user is None or user.dormant or session.get("pwv") != accounts.password_version(user):
                 session.clear()
                 return redirect(url_for("login", next=request.path))
             expected = session.get("csrf")
@@ -318,12 +323,12 @@ def create_app() -> Flask:
             elif user:
                 session.clear()
                 session.permanent = True
-                session.update(user_id=user.id, email=user.email, is_admin=bool(user.is_admin), pwv=accounts.password_version(user))
+                session.update(user_id=user.id, email=user.email, pwv=accounts.password_version(user))
                 nxt = request.args.get("next", "/")
                 return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else "/")
             else:
                 throttle.fail(email, ip)
-                flash("That email and password do not match.", "err")
+                flash("That email and password do not match, or the account is not active.", "err")
         return render(
             """<h1>healthsync</h1><form method=post><input type=hidden name=csrf value="{{ csrf }}">
             <p><input type=email name=email placeholder=Email autofocus autocomplete=username required size=32></p>

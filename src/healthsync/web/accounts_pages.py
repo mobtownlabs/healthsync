@@ -151,13 +151,36 @@ Links work once and expire after {{ invite_days }} days. Each person adds their 
 <input type=hidden name=invite value="{{ i.token_hash }}"><button class=link>Cancel</button></form></td></tr>{% endfor %}</table>{% endif %}
 </section>
 
-<section class=card><h2>People</h2>
-<table><tr><th>Email</th><th>Name</th><th>Joined</th><th></th></tr>
-{% for u in users %}<tr><td>{{ u.email }}{% if u.is_admin %} <small>(admin)</small>{% endif %}</td><td>{{ u.name }}</td>
+<section class=card id=people><h2>People</h2>
+<table><tr><th>Email</th><th>Name</th><th>Joined</th><th>Role</th><th>Status</th><th>Actions</th></tr>
+{% for u in users %}<tr><td>{{ u.email }}{% if u.id == me.id %} <small>(you)</small>{% endif %}</td><td>{{ u.name }}</td>
 <td>{{ u.created_at|local(false) if u.created_at else '' }}</td>
-<td><form method=post style="display:inline"><input type=hidden name=csrf value="{{ csrf }}"><input type=hidden name=action value=reset>
-<input type=hidden name=user value="{{ u.id }}"><button class=link>Password reset link</button></form></td></tr>{% endfor %}</table>
-<p class=muted>People delete their own accounts on their Profile page.</p></section>
+<td>{% if me.is_owner and u.id != me.id %}<form method=post class=row><input type=hidden name=csrf value="{{ csrf }}">
+<input type=hidden name=action value=role><input type=hidden name=user value="{{ u.id }}">
+<select name=role aria-label="Role for {{ u.email }}" onchange="this.form.submit()">
+{% for r in roles %}<option value="{{ r }}" {% if u.role == r %}selected{% endif %}>{{ role_labels[r] }}</option>{% endfor %}
+</select><noscript><button>Save</button></noscript></form>{% else %}{{ role_labels[u.role] }}{% endif %}</td>
+<td>{% if u.dormant %}<span class="light stale">Dormant</span><br><small>since {{ u.disabled_at|local(false) }}</small>{% else %}<span class="light ok">Active</span>{% endif %}</td>
+<td>{% if can_manage(me, u) %}
+<form method=post style="display:inline"><input type=hidden name=csrf value="{{ csrf }}"><input type=hidden name=user value="{{ u.id }}">
+<button class=link name=action value=reset>Reset link</button> ·
+{% if u.dormant %}<button class=link name=action value=reactivate>Reactivate</button>{% else %}
+<button class=link name=action value=dormant onclick="return confirm('Make {{ u.email }} dormant? They are signed out, cannot sign in, and their syncs and Claude access stop. Their data is kept.')">Make dormant</button>{% endif %}</form>
+<details><summary>Delete</summary><form method=post><input type=hidden name=csrf value="{{ csrf }}">
+<input type=hidden name=action value=delete><input type=hidden name=user value="{{ u.id }}">
+<p class=muted>Deletes the account and all of its data. This cannot be undone.</p>
+<input type=email name=confirm_email required placeholder="Type {{ u.email }}" autocomplete=off>
+<button onclick="return confirm('Delete {{ u.email }} and all of their data?')">Delete account</button></form></details>
+{% endif %}</td></tr>{% endfor %}</table>
+<p class=muted>Owners change roles and manage anyone; admins invite people and manage members. Nobody, owners included,
+can see another person's health data. Dormant accounts keep their data but cannot sign in, sync or use Claude.
+People delete their own accounts on their Profile page.</p></section>
+
+<section class=card><h2>Account log</h2>
+{% if events %}<table><tr><th>When</th><th>Who</th><th>What</th><th>Account</th></tr>
+{% for e in events %}<tr><td>{{ e.at|local(false) }}</td><td>{{ e.actor_email }}</td>
+<td>{{ {'role': 'Role changed', 'dormant': 'Made dormant', 'reactivated': 'Reactivated', 'deleted': 'Deleted', 'reset link': 'Reset link made'}.get(e.action, e.action) }}{% if e.detail and e.action != 'deleted' %}, {{ e.detail }}{% endif %}</td>
+<td>{{ e.target_email or e.detail }}</td></tr>{% endfor %}</table>{% else %}<p class=muted>Nothing yet.</p>{% endif %}</section>
 </div>"""
 
 
@@ -175,7 +198,7 @@ def register(app, render, login_required, csrf) -> None:
     def sign_in(user) -> None:
         session.clear()
         session.permanent = True
-        session.update(user_id=user.id, email=user.email, is_admin=bool(user.is_admin), pwv=accounts.password_version(user))
+        session.update(user_id=user.id, email=user.email, pwv=accounts.password_version(user))
 
     def admin_required(view):
         @functools.wraps(view)
@@ -399,21 +422,30 @@ def register(app, render, login_required, csrf) -> None:
                     flash("Invite cancelled.")
                 elif action == "reset":
                     target = accounts.get(int(request.form.get("user", "0")))
-                    if target is None:
-                        raise accounts.AccountError("No such account.")
-                    token = accounts.create_reset(target.id)
+                    token = accounts.admin_reset_link(session["user_id"], target.id if target else 0)
                     url = link("reset_password", token)
                     if mailer.send(target.email, "Reset your healthsync password", mailer.reset_text(url, accounts.RESET_HOURS)):
                         flash(f"Reset link sent to {target.email}.")
                     else:
                         shown = {"link": url, "link_title": f"Password reset link for {target.email}",
                                  "link_note": f"Send this to them. It works for {accounts.RESET_HOURS} hours."}
-            except accounts.AccountError as exc:
-                flash(str(exc), "err")
+                elif action == "role":
+                    accounts.set_role(session["user_id"], int(request.form.get("user", "0")), request.form.get("role", ""))
+                    flash("Role changed.")
+                elif action in ("dormant", "reactivate"):
+                    accounts.set_dormant(session["user_id"], int(request.form.get("user", "0")), action == "dormant")
+                    flash("Account made dormant. Its data is kept." if action == "dormant" else "Account reactivated.")
+                elif action == "delete":
+                    accounts.admin_delete(session["user_id"], int(request.form.get("user", "0")), request.form.get("confirm_email", ""))
+                    flash("Account and its data deleted.")
+            except (accounts.AccountError, ValueError) as exc:
+                flash(str(exc) if isinstance(exc, accounts.AccountError) else "Something in that form was not right.", "err")
             if not shown:
-                return redirect(url_for("admin"))
+                return redirect(url_for("admin") + ("#people" if action in ("role", "dormant", "reactivate", "delete", "reset") else ""))
         invites = [{"email": i.email, "expires": datetime.fromtimestamp(i.expires_at).astimezone().isoformat(), "token_hash": i.token_hash}
                    for i in accounts.pending_invites()]
         return render(ADMIN, users=accounts.all_users(), invites=invites, email_on=mailer.enabled(),
+                      me=accounts.get(session["user_id"]), roles=accounts.ROLES, role_labels=accounts.ROLE_LABELS,
+                      can_manage=accounts.can_manage, events=accounts.recent_events(),
                       invite_days=accounts.INVITE_DAYS, link=shown.get("link"), link_title=shown.get("link_title"),
                       link_note=shown.get("link_note"))
