@@ -125,8 +125,9 @@ def test_app_sign_in_end_to_end(web, mcp):
 
 
 def test_app_redirects_and_resources(mcp, monkeypatch):
+    # Expo Go is refused unless the operator adds exp:// to the setting.
     r, _ = _authorize(mcp, redirect="exp://192.168.0.10:8081/--/auth/callback")
-    assert r.status_code == 302 and "/mcp-login" in r.headers["location"]
+    assert r.status_code == 400
     r, _ = _authorize(mcp, redirect="http://localhost:8081/auth/callback")
     assert r.status_code == 302 and "/mcp-login" in r.headers["location"]
     r, _ = _authorize(mcp, redirect="https://health.test/auth/callback")
@@ -147,13 +148,13 @@ def test_app_redirects_and_resources(mcp, monkeypatch):
     page = mcp.get(urllib.parse.urlparse(_authorize(mcp, redirect="https://claude.ai/api/mcp/auth_callback", client_id=claude_id,
                                                     resource="https://health.test/mcp")[0].headers["location"]).path + "?request=x")
     assert "Connect Claude" in page.text
-    # Without exp:// in the setting, Expo Go is refused.
+    # With exp:// in the setting, Expo Go may sign in.
     from healthsync import config
 
-    monkeypatch.setenv("HEALTHSYNC_APP_ALLOWED_REDIRECTS", APP_REDIRECT)
+    monkeypatch.setenv("HEALTHSYNC_APP_ALLOWED_REDIRECTS", APP_REDIRECT + ",exp://")
     config.get_settings.cache_clear()
     r, _ = _authorize(mcp, redirect="exp://192.168.0.10:8081/--/auth/callback")
-    assert r.status_code == 400
+    assert r.status_code == 302 and "/mcp-login" in r.headers["location"]
 
 
 def test_unauthenticated_and_foreign_tokens_get_401(web, two_users):
@@ -229,7 +230,7 @@ def test_admin_endpoints_need_an_admin(web, two_users):
     link = web.post(f"/api/v1/admin/users/{two_users}/reset-link", headers=mine).json["link"]
     assert link.startswith("https://health.test/reset/")
     # The owner can't manage their own account here.
-    assert web.post("/api/v1/admin/users/1/reset-link", headers=mine).status_code == 400
+    assert web.post("/api/v1/admin/users/1/reset-link", headers=mine).status_code == 403
     assert web.post("/api/v1/admin/users/nope/reset-link", headers=mine).status_code == 404
 
 
@@ -240,7 +241,9 @@ def test_roles_dormant_and_admin_delete(web, two_users):
     r = web.put(f"/api/v1/admin/users/{two_users}/role", headers=mine, json={"role": "admin"})
     assert r.status_code == 200 and r.json["role"] == "admin" and r.json["is_admin"] is True
     assert web.get("/api/v1/admin/users", headers=theirs).status_code == 200  # admins may now open admin endpoints
-    assert web.put("/api/v1/admin/users/1/role", headers=theirs, json={"role": "member"}).status_code == 400  # owners only
+    r = web.put("/api/v1/admin/users/1/role", headers=theirs, json={"role": "member"})
+    assert r.status_code == 403 and r.json["error"]["code"] == "forbidden"  # owners only
+    assert web.post("/api/v1/admin/users/1/dormant", headers=theirs).status_code == 403  # an admin cannot touch the owner
     assert web.put(f"/api/v1/admin/users/{two_users}/role", headers=mine, json={"role": "boss"}).status_code == 400
     web.put(f"/api/v1/admin/users/{two_users}/role", headers=mine, json={"role": "member"})
 
@@ -364,7 +367,7 @@ def test_uploads_use_the_web_import(web, db):
 
 
 def test_connections(web, db, monkeypatch):
-    from healthsync.collectors import garmin_bp, oura
+    from healthsync.collectors import garmin_bp
     from tests.test_web import FakeGarmin
 
     h = _h(_token(1)["access"])
@@ -387,18 +390,45 @@ def test_connections(web, db, monkeypatch):
     assert web.delete("/api/v1/connections/garmin-bp", headers=h).status_code == 200
     assert web.post("/api/v1/connections/garmin-bp/cancel", headers=h).status_code == 200
 
-    # Oura from the app: the in-app browser has no cookie, so the server-side state names the user.
-    url = web.post("/api/v1/connections/oura/start", headers=h).json["url"]
+
+
+def test_oura_from_the_app_is_finished_by_the_starter(web, two_users, monkeypatch):
+    from healthsync.collectors import oura
+
+    exchanged = []
+    monkeypatch.setattr(oura, "_token_request", lambda data: exchanged.append(data) or
+                        {"access_token": "a", "refresh_token": "r", "expires_at": 9e9})
+    a_tok = _token(1)
+    a, b = _h(a_tok["access"]), _h(_token(two_users)["access"])
+    url = web.post("/api/v1/connections/oura/start", headers=a).json["url"]
     state = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["state"][0]
-    monkeypatch.setattr(oura, "_token_request", lambda data: {"access_token": "a", "refresh_token": "r", "expires_at": 9e9})
+
+    # Whoever's browser approves, the callback stores nothing and hands the code to the app.
     browser = web.application.test_client()
-    with tenancy.as_user(99):  # nothing from the test's own context may leak into the callback
-        bad = browser.get("/oauth/oura/callback?state=guess&code=c")
-        assert bad.status_code == 400
-        ok = browser.get(f"/oauth/oura/callback?state={state}&code=c")
-        assert ok.status_code == 200 and b"Oura connected" in ok.data
-        assert browser.get(f"/oauth/oura/callback?state={state}&code=c").status_code == 400  # used once
-    assert web.get("/api/v1/connections", headers=h).json["connected"]["oura"] is True
+    assert browser.get("/oauth/oura/callback?state=guess&code=c").status_code == 400
+    back = browser.get(f"/oauth/oura/callback?state={state}&code=the-code")
+    assert back.status_code == 302
+    assert back.headers["Location"] == f"healthsync://oura/callback?code=the-code&state={state}"
+    assert b"Return to the app" in back.data
+    assert exchanged == []
+    for uid in (1, two_users):
+        assert not tenancy.user_token_store(uid).load("oura")
+
+    # Another user cannot finish it with their own token, nor can another session of the same user.
+    r = web.post("/api/v1/connections/oura/finish", headers=b, json={"code": "the-code", "state": state})
+    assert r.status_code == 400 and r.json["error"]["code"] == "invalid_state"
+    r = web.post("/api/v1/connections/oura/finish", headers=_h(_token(1)["access"]), json={"code": "the-code", "state": state})
+    assert r.status_code == 400
+    assert exchanged == [] and not tenancy.user_token_store(two_users).load("oura")
+
+    # The starter finishes it, once.
+    r = web.post("/api/v1/connections/oura/finish", headers=a, json={"code": "the-code", "state": state})
+    assert r.status_code == 200 and len(exchanged) == 1
+    assert web.get("/api/v1/connections", headers=a).json["connected"]["oura"] is True
+    assert web.get("/api/v1/connections", headers=b).json["connected"]["oura"] is False
+    r = web.post("/api/v1/connections/oura/finish", headers=a, json={"code": "the-code", "state": state})
+    assert r.status_code == 400 and len(exchanged) == 1
+    assert browser.get(f"/oauth/oura/callback?state={state}&code=c").status_code == 400  # used up
 
 
 def test_public_sign_up_reset_and_legal(web, monkeypatch):

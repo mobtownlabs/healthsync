@@ -187,6 +187,8 @@ def endpoint(method: str, path: str, *, summary: str, tag: str, auth: Literal["u
                 return fn(**args)
             except ValidationError as exc:
                 raise ApiError(400, "invalid_request", _validation_message(exc)) from None
+            except accounts.PermissionDenied as exc:
+                raise ApiError(403, "forbidden", str(exc)) from None
             except accounts.AccountError as exc:
                 raise ApiError(400, "invalid", str(exc)) from None
             except RequestEntityTooLarge:
@@ -1014,9 +1016,27 @@ def connections_status(uid, session):
 
 @endpoint("POST", "/connections/oura/start", summary="Start connecting Oura", tag="Connections", response=UrlOut)
 def oura_start(uid, session):
-    """Open the returned URL in an in-app browser. Oura sends the browser back to this server, which saves the
-    connection and shows a page saying to return to the app. The link works once, for 15 minutes."""
-    return {"url": connections.oura_start_for_app()}
+    """Open the returned URL in an in-app browser (an auth session that returns to healthsync://oura/callback).
+    After the person approves, Oura sends the browser to this server, which stores nothing and sends it on to
+    healthsync://oura/callback?code=...&state=... . The app then calls /connections/oura/finish with both.
+    The sign-in works once, for 15 minutes, and only for the session that started it."""
+    return {"url": connections.oura_start_for_app(session)}
+
+
+class OuraFinish(Strict):
+    code: str
+    state: str
+
+
+@endpoint("POST", "/connections/oura/finish", summary="Finish connecting Oura", tag="Connections", body=OuraFinish,
+          response=Message)
+def oura_finish(uid, session, body: OuraFinish):
+    """With the code and state from healthsync://oura/callback. The state must be unexpired, unused and started by this
+    same signed-in session; it is used up before the code is exchanged."""
+    try:
+        return {"message": connections.oura_finish_for_app(body.code, body.state, session)}
+    except connections.OuraStateError as exc:
+        raise ApiError(400, "invalid_state", str(exc)) from None
 
 
 @endpoint("PUT", "/connections/garmin/key", summary="Save the Garmin personal API key", tag="Connections", body=GarminKeyIn,

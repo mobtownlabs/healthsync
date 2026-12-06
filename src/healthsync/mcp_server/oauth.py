@@ -142,6 +142,14 @@ def stash(kind: str, secret: str, data: dict, ttl: int) -> None:
     _put(kind, secret, APP_CLIENT_ID, data, ttl)
 
 
+def peek(kind: str, secret: str) -> dict | None:
+    """Read a stashed value without using it up. None when it is missing, expired or of another kind."""
+    if not secret:
+        return None
+    g = _get(kind, secret)
+    return dict(g.data or {}) if g else None
+
+
 def take(kind: str, secret: str) -> dict | None:
     """Read and remove a stashed value. None when it is missing, expired or of another kind."""
     if not secret:

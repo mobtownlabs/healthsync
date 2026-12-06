@@ -53,10 +53,10 @@ class Settings(BaseSettings):
         "https://claude.com/api/mcp/auth_callback,"
         "http://localhost,http://127.0.0.1"
     )
-    # Where the healthsync app (client id healthsync-app) may be sent back after sign-in. The app's
-    # own scheme; "exp://" allows any Expo Go address (development, remove it to refuse); localhost
-    # entries allow any port. {PUBLIC_URL}/auth/callback, the app's web build, is always allowed.
-    app_allowed_redirects: str = "healthsync://auth/callback,exp://,http://localhost,http://127.0.0.1"
+    # Where the healthsync app (client id healthsync-app) may be sent back after sign-in: the app's
+    # own scheme, and localhost entries on any port. {PUBLIC_URL}/auth/callback, the app's web build,
+    # is always allowed. For Expo Go in development add "exp://", which allows any exp:// address.
+    app_allowed_redirects: str = "healthsync://auth/callback,http://localhost,http://127.0.0.1"
     # Claude API key for grouping meal descriptions into foods (SSM ANTHROPIC_API_KEY). Empty skips it.
     anthropic_api_key: str = ""
     meal_tag_model: str = "claude-opus-5-5"

@@ -20,6 +20,10 @@ class AccountError(ValueError):
     pass
 
 
+class PermissionDenied(AccountError):
+    """The signed-in account may not do this to that account (the API answers 403)."""
+
+
 def normalize_email(email: str) -> str:
     return (email or "").strip().lower()
 
@@ -561,7 +565,7 @@ def can_manage(actor, target) -> bool:
 def _actor_and_target(actor_id: int, target_id: int):
     actor, target = get(actor_id), get(target_id)
     if actor is None or not actor.is_admin or actor.dormant:
-        raise AccountError("Only owners and admins can do that.")
+        raise PermissionDenied("Only owners and admins can do that.")
     if target is None:
         raise AccountError("No such account.")
     return actor, target
@@ -571,7 +575,7 @@ def set_role(actor_id: int, target_id: int, role: str) -> None:
     """Owners change roles. The last active owner keeps the owner role."""
     actor, target = _actor_and_target(actor_id, target_id)
     if not actor.is_owner:
-        raise AccountError("Only an owner can change roles.")
+        raise PermissionDenied("Only an owner can change roles.")
     if role not in ROLES:
         raise AccountError("Choose owner, admin or member.")
     if target.role == role:
@@ -590,7 +594,7 @@ def set_dormant(actor_id: int, target_id: int, dormant: bool) -> None:
 
     actor, target = _actor_and_target(actor_id, target_id)
     if not can_manage(actor, target):
-        raise AccountError("You cannot change that account.")
+        raise PermissionDenied("You cannot change that account.")
     if dormant == target.dormant:
         return
     if dormant and target.is_owner and _owner_count() <= 1:
@@ -607,7 +611,7 @@ def admin_delete(actor_id: int, target_id: int, confirm_email: str) -> dict:
     """Delete another account and everything stored for it, after the email is typed to confirm."""
     actor, target = _actor_and_target(actor_id, target_id)
     if not can_manage(actor, target):
-        raise AccountError("You cannot delete that account.")
+        raise PermissionDenied("You cannot delete that account.")
     if normalize_email(confirm_email) != target.email:
         raise AccountError(f"Type {target.email} to confirm.")
     result = delete_account(target.id)
@@ -618,7 +622,7 @@ def admin_delete(actor_id: int, target_id: int, confirm_email: str) -> dict:
 def admin_reset_link(actor_id: int, target_id: int) -> str:
     actor, target = _actor_and_target(actor_id, target_id)
     if not can_manage(actor, target):
-        raise AccountError("You cannot send that account a reset link.")
+        raise PermissionDenied("You cannot send that account a reset link.")
     token = create_reset(target.id)
     log_event(actor, target, "reset link")
     return token

@@ -2544,7 +2544,7 @@
         "tags": [
           "Connections"
         ],
-        "description": "Open the returned URL in an in-app browser. Oura sends the browser back to this server, which saves the connection and shows a page saying to return to the app. The link works once, for 15 minutes.",
+        "description": "Open the returned URL in an in-app browser (an auth session that returns to healthsync://oura/callback). After the person approves, Oura sends the browser to this server, which stores nothing and sends it on to healthsync://oura/callback?code=...&state=... . The app then calls /connections/oura/finish with both. The sign-in works once, for 15 minutes, and only for the session that started it.",
         "security": [
           {
             "oauth2": [
@@ -2559,6 +2559,65 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UrlOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connections/oura/finish": {
+      "post": {
+        "operationId": "oura_finish",
+        "summary": "Finish connecting Oura",
+        "tags": [
+          "Connections"
+        ],
+        "description": "With the code and state from healthsync://oura/callback. The state must be unexpired, unused and started by this same signed-in session; it is used up before the code is exchanged.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OuraFinish"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid; message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -4965,6 +5024,25 @@
           "password_again"
         ],
         "title": "NewPassword",
+        "type": "object"
+      },
+      "OuraFinish": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "state"
+        ],
+        "title": "OuraFinish",
         "type": "object"
       },
       "PasswordChange": {

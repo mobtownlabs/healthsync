@@ -20,7 +20,7 @@ The app signs in with OAuth 2.1, the authorization code flow with PKCE, through 
 | PKCE | Required, `S256` only |
 | Scope | `health` |
 | Resource | `{PUBLIC_URL}/api/v1` (sent or not, the app's tokens are always for this) |
-| Redirect URIs | `healthsync://auth/callback`, `{PUBLIC_URL}/auth/callback` for the web build, and in development any `exp://` address (Expo Go) and `http://localhost` or `http://127.0.0.1` on any port |
+| Redirect URIs | `healthsync://auth/callback`, `{PUBLIC_URL}/auth/callback` for the web build, and `http://localhost` or `http://127.0.0.1` on any port for development |
 
 The steps are the usual ones.
 
@@ -32,7 +32,13 @@ The steps are the usual ones.
 6. When the access token expires, `POST /token` with `grant_type=refresh_token`. Refresh tokens rotate, so store the new one each time. The old one stops working.
 7. To sign out, `POST /api/v1/auth/revoke` with the access token. That ends this session only. Other devices stay signed in.
 
-The operator can narrow the redirect URIs with the `APP_ALLOWED_REDIRECTS` setting (comma-separated). Remove `exp://` from it to refuse Expo Go in production.
+The redirect URIs come from the `APP_ALLOWED_REDIRECTS` setting (comma-separated), plus `{PUBLIC_URL}/auth/callback`, which is always allowed. Its default is `healthsync://auth/callback,http://localhost,http://127.0.0.1`. To sign in from Expo Go during development, add `exp://` on a development server, which allows any `exp://` address.
+
+```bash
+HEALTHSYNC_APP_ALLOWED_REDIRECTS=healthsync://auth/callback,exp://,http://localhost,http://127.0.0.1
+```
+
+Leave `exp://` out in production.
 
 ### What a token can open
 
@@ -54,7 +60,7 @@ Every error has the same shape.
 {"error": {"code": "invalid_request", "message": "sex: Input should be '', 'female' or 'male'"}}
 ```
 
-The message is a sentence that can be shown to the person. Codes include `unauthorized` (401), `forbidden` (403, admin only), `not_found` (404), `expired` (410, an invite or reset link), `too_large` (413), `invalid_request` and `invalid` (400).
+The message is a sentence that can be shown to the person. Codes include `unauthorized` (401), `forbidden` (403, when the account may not do this, such as a member calling an admin endpoint or an admin acting on an owner), `not_found` (404), `expired` (410, an invite or reset link), `too_large` (413), `invalid_request` and `invalid` (400).
 
 ## Endpoints
 
@@ -133,13 +139,20 @@ Uploads run the same import as the website's Upload page, including the type che
 |---|---|
 | `GET /connections` | Oura, Garmin and Garmin blood pressure status with lights, and whether Claude is connected |
 | `POST /connections/oura/start` | A URL to open in an in-app browser to connect Oura |
+| `POST /connections/oura/finish` | Finish connecting Oura with the `code` and `state` the app received |
 | `PUT /connections/garmin/key` | Save the Garmin personal API key |
 | `POST /connections/garmin-bp/start` | Sign in to Garmin Connect for blood pressure |
 | `POST /connections/garmin-bp/code` | Finish with the one-time code Garmin sent |
 | `POST /connections/garmin-bp/cancel` | Cancel a sign-in waiting for its code |
 | `DELETE /connections/garmin-bp` | Sign out of Garmin Connect |
 
-Connecting Oura from the app works without the website's cookie. The server remembers which account started the sign-in, Oura sends the browser back to the server, and the server shows a page saying to return to the app.
+Connecting Oura from the app takes three steps, so only the person who started it can finish it.
+
+1. `POST /connections/oura/start` returns Oura's sign-in URL. The server remembers which account and sign-in session asked, for 15 minutes.
+2. The app opens the URL in an auth session that returns to `healthsync://oura/callback`. After the person approves, Oura sends the browser to the server, which stores nothing and sends it on to `healthsync://oura/callback?code=...&state=...` (with a "Return to the app" page in case the browser does not follow).
+3. The app sends `code` and `state` to `POST /connections/oura/finish` with its own token. The server checks that the state is unexpired, unused and was started by this same session, uses it up, and only then exchanges the code.
+
+So a link passed to someone else cannot connect their Oura account to the starter's account. The scheme is the app's own, taken from the first custom-scheme entry in `APP_ALLOWED_REDIRECTS`. The website's Connections page keeps its own flow, finished by the signed-in browser.
 
 ### Admin (owners and admins)
 

@@ -555,17 +555,23 @@ def create_app() -> Flask:
             # Started on the Connections page: the signed-in browser session finishes it.
             session.pop("oura_state", None)
             return _finish_oura_on_web()
-        # Started in the app (POST /api/v1/connections/oura/start): the state, kept on the
-        # server and used once, says whose account it is. The app's browser has no session.
-        uid = conn.oura_user_for_state(state)
-        if uid is None:
+        # Started in the app (POST /api/v1/connections/oura/start). This browser may not be the
+        # starter's, so nothing is stored here: the code goes back to the app, which finishes
+        # with its own token (POST /api/v1/connections/oura/finish).
+        if not conn.is_app_oura_state(state):
             abort(400, "State mismatch. Start the Oura connection again.")
         if "code" not in request.args:
             abort(400, request.args.get("error", "No code returned."))
-        with tenancy.as_user(uid):
-            message = conn.oura_finish(request.args["code"])
-        return render("<h1>Oura connected</h1><p>{{ message }} You can close this window and go back to the app.</p>",
-                      message=message)
+        target = conn.oura_app_return_url(request.args["code"], state)
+        resp = app.response_class(
+            render_template_string(
+                """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+                <title>healthsync</title><body style="font:16px system-ui;max-width:420px;margin:15vh auto;padding:0 16px">
+                <h1>Return to the app</h1><p>Oura is ready to connect. <a href="{{ target }}">Open the healthsync app</a> to finish.</p>""",
+                target=target),
+            status=302, mimetype="text/html")
+        resp.headers["Location"] = target
+        return resp
 
     @login_required
     def _finish_oura_on_web():
