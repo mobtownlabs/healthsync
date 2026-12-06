@@ -7,4 +7,4 @@ color_scheme: light
 search_enabled: true
 aux_links:
   "healthsync on GitHub": "https://github.com/mobtownlabs/healthsync"
-footer_content: "© 2026 Green Mountain Systems AI Inc. Provided as is, with no guarantee of data security, privacy or HIPAA compliance; use at your own risk. Not a medical device and not medical advice. <a href=\"disclaimer.html\">Disclaimer</a>"
+footer_content: "© 2026 Green Mountain Systems AI Inc. Provided as is, with no guarantee of data security, privacy or HIPAA compliance; use at your own risk. Not a medical device and not medical advice. <a href=\"disclaimer.html\">Disclaimer</a> · <a href=\"terms.html\">Terms of Use</a> · <a href=\"privacy-policy.html\">Privacy Policy</a>"

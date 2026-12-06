@@ -4,7 +4,7 @@ Your Oura, Garmin, continuous glucose, lab and blood pressure data in one privat
 
 healthsync pulls data from the devices and services you already use into a Postgres database on a small AWS server, draws charts shaded with researched healthy ranges, and exposes everything to Claude through a private connector. One server can hold several people; accounts are invite only and each person sees only their own data.
 
-> **Use at your own risk.** healthsync is open-source software provided as is, with no warranty. Green Mountain Systems AI Inc. does not guarantee the security or privacy of your data and makes no claim of HIPAA or other privacy-law compliance. Do not assume your health data is safe here. You use it at your own risk. See the [full disclaimer](https://mobtownlabs.github.io/healthsync/disclaimer.html).
+> **Use at your own risk.** healthsync is open-source software provided as is, with no warranty. Green Mountain Systems AI Inc. does not guarantee the security or privacy of your data and makes no claim of HIPAA or other privacy-law compliance. Do not assume your health data is safe here. You use it at your own risk. See the [full disclaimer](https://mobtownlabs.github.io/healthsync/disclaimer.html), the [Terms of Use](https://mobtownlabs.github.io/healthsync/terms.html) and the [Privacy Policy](https://mobtownlabs.github.io/healthsync/privacy-policy.html).
 
 **[Read the documentation](https://mobtownlabs.github.io/healthsync/)**
 

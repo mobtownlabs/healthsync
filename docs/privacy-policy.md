@@ -1,0 +1,97 @@
+---
+title: Privacy Policy
+nav_order: 11
+---
+
+# Privacy Policy
+
+Effective December 6, 2026. Version 2026-12-06.
+
+<!-- Generated from src/healthsync/legal.py by `python -m healthsync.legal --write-docs`. Edit that file, not this one. -->
+
+## Who we are
+
+Green Mountain Systems AI Inc. (“GMS”, “we” or “us”) runs a healthsync server for people it invites (the “Service”). This policy describes what that Service collects, why, where it goes and how long it is kept.
+
+If you use a healthsync server run by someone else, that server’s operator decides how your data is handled, and this policy does not apply to it. GMS has no access to, or responsibility for, servers it does not run.
+
+In short, we collect what you give the Service and what you connect it to, we use it only to provide the Service to you, and we never sell it or use it for advertising.
+
+## What we collect
+
+Account details. Your email, name, password (stored only as a scrypt hash), time zone, and the profile details you choose to add, such as sex, birth date, height, the medications you list and other names for them. Also your Anthropic API key, who invited you, and when you accepted the terms and which version.
+
+Health data from the services you connect. From Oura and Garmin, for example sleep, readiness, activity, workouts, heart rate, heart rate variability, blood oxygen, VO2 max, weight, body composition and blood pressure. We keep both the records each service returns and the tables built from them.
+
+Health data you upload or enter. Dexcom Clarity exports (glucose readings, meals and events), lab results, medication doses, blood pressure readings, and anything you or Claude add through the connector. The uploaded files themselves are kept too.
+
+Data the Service works out from yours, such as food tags, food groups and estimated nutrition for your meals.
+
+Connection credentials. Sign-in tokens for Oura, your Garmin API key and the tokens it is exchanged for, your Garmin Connect session if you connect blood pressure, and Claude connector sign-ins (stored only as hashes). Your Garmin password is passed to Garmin to sign in and is never stored.
+
+Logs. Like most websites, the servers record the network address, time, requested page and browser details of requests, and the results and errors of each sync. Failed sign-in attempts are counted by email and network address to slow down password guessing.
+
+If someone invites you by email, your email address is stored with the invite.
+
+## How we use it
+
+We use your data only to provide the Service to you. That means storing it, syncing it, showing it in charts, answering Claude when you use the connector, grouping your meals into foods, sending invite and password reset emails, and keeping the Service running, secure and fixed.
+
+We do not sell or rent your data, share it for advertising, show ads, or build marketing profiles. GMS does not use your data to train AI models. People who run the Service for GMS can technically reach the database, and they look at personal data only when it is needed to operate, fix or secure the Service, or when the law requires it.
+
+We may disclose data if we believe in good faith that the law, a court order or other legal process requires it, or to protect the rights, property or safety of GMS, its users or others. If GMS is merged, acquired or sells its assets, data may be transferred with the Service, and this policy will continue to apply to it.
+
+## Where it is stored and who processes it
+
+Your data is handled by these services:
+
+- Amazon Web Services, in the United States. The database is on an AWS server with an encrypted disk. Uploaded files and nightly database backups are in a private, encrypted S3 bucket. Tokens and API keys are stored as encrypted SSM SecureString parameters, kept separately for each account. Invite and password reset emails are sent through Amazon SES and carry only the link.
+- Anthropic, using your own API key. Meal descriptions, and any carb count you logged with a meal, are sent to group meals into foods and estimate nutrition. No dates, glucose readings, names or other data go with them. Your agreement with Anthropic governs how it handles them.
+- Claude, when you use the connector. Whatever the healthsync tools return for your questions goes to Claude. That is governed by your Claude account and its data settings.
+- Oura and Garmin. Only the requests needed to fetch your data, signed with your own credentials.
+- GitHub. The code and the documentation site (GitHub Pages) are hosted on GitHub. No health data is stored there. Issues you open on the repository are public.
+- Dexcom data reaches the Service only in the files you export from Clarity and upload yourself.
+
+## How long we keep it
+
+Your data is kept for as long as your account exists, unless you delete it sooner. Uploaded files are kept with every stored version. Nightly backups are kept for 120 days. Logs are kept only as long as they are needed to run, secure and troubleshoot the Service. Unused invites and reset links expire.
+
+## Downloading and deleting your data
+
+On the Profile page you can download everything the Service stores for you, as a zip of spreadsheet files plus your profile.
+
+Also on the Profile page you can delete your account. That removes your rows in every table, your uploaded files (every stored version), your tokens and API key, Claude’s access, and your database views. It cannot be undone. Copies in nightly backups remain for up to 120 days and are then gone.
+
+Deleting your account does not delete copies held by other services, such as your Claude chats, your Anthropic account, Oura, Garmin or Dexcom. Manage those with each service. You can also remove healthsync’s access in your Oura, Garmin and Claude settings.
+
+## Security
+
+The Service tries to protect your data. Accounts are invite only, passwords are hashed, every database query is limited to the signed-in person, the SQL tool Claude can use is read-only and sees only your own rows, forms are protected against forgery, repeated wrong passwords are slowed, and data is encrypted on disk and in transit.
+
+These are efforts, not guarantees. No system is perfectly secure, and the Service may be breached, misconfigured or fail. As the Terms of Use explain, GMS does not guarantee the security of your data and is not liable for any breach, unauthorized access, loss or disclosure. If the law requires us to tell you about a breach, we will do so as the law requires.
+
+## HIPAA and other laws
+
+GMS is not a HIPAA covered entity or business associate in providing the Service, and will not sign a business associate agreement. Data in the Service should not be assumed to be protected by HIPAA.
+
+GMS makes no representation that the Service complies with HIPAA, the HITECH Act, GDPR, CCPA/CPRA, Washington’s My Health My Data Act, other state health or consumer privacy laws, or any other law. Depending on where you live, you may have rights over your data under local law. You can download and delete your data yourself at any time, and you can contact us about any other request.
+
+## Cookies and tracking
+
+The Service sets one cookie, a signed session cookie that keeps you signed in for up to 14 days and protects forms. It has no other purpose. There are no analytics, advertising or tracking cookies, and no third-party scripts on the Service.
+
+The documentation site is hosted on GitHub Pages, and GitHub may log visits to it under its own privacy policy.
+
+## Children
+
+The Service is only for people 18 or older. We do not knowingly collect data from anyone younger. If we learn that we have, we will delete it.
+
+## Changes to this policy
+
+We may change this policy. The updated policy will be posted on the Service and in the documentation with a new effective date, and a notice will appear on the Service. If you keep using the Service after a change takes effect, the updated policy applies to you.
+
+## Contact
+
+For questions about this policy or your data, open an issue on the GitHub repository at <https://github.com/mobtownlabs/healthsync>, or contact the person who invited you. Do not put health information or other personal details in a public issue. Report security problems privately through “Report a vulnerability” on the repository.
+
+© 2026 Green Mountain Systems AI Inc.

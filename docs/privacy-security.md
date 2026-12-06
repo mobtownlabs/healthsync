@@ -7,7 +7,7 @@ nav_order: 7
 
 > **Use at your own risk.** healthsync is open-source software provided as is, with no warranty. Green Mountain Systems AI Inc. does not guarantee the security or privacy of your data and makes no claim of HIPAA or other privacy-law compliance. Do not assume your health data is safe here. You use it at your own risk. See the [full disclaimer](disclaimer.html).
 
-This page describes how healthsync tries to protect data. It is a description of the design, not a promise. healthsync holds personal health information, so it is built to keep each person's data to themselves and to fail closed when something is missing.
+This page describes how healthsync tries to protect data. It is a description of the design, not a promise. For what the hosted server collects and how it is used, see the [Privacy Policy](privacy-policy.html). healthsync holds personal health information, so it is built to keep each person's data to themselves and to fail closed when something is missing.
 
 ## Where data lives
 

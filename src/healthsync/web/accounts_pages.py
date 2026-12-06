@@ -41,14 +41,23 @@ SIGNUP = """<h1>Create your healthsync account</h1>
 <p><label>Password again<br><input type=password name=password2 required minlength=12 size=36 autocomplete=new-password></label></p>
 <p><label>Anthropic API key<br><input type=password name=api_key required size=36 autocomplete=off placeholder="sk-ant-..."></label></p>
 """ + API_KEY_HELP + """
-<p class=problem>{{ notice }} <a href="/disclaimer" target=_blank>Read the full disclaimer</a>.</p>
-<p><label><input type=checkbox name=accept value=yes required> {{ accept_label }}</label></p>
+<p class=problem>{{ notice }} <a href="/disclaimer" target=_blank rel=noopener>Read the full disclaimer</a>.</p>
+<p><label><input type=checkbox name=accept value=yes required> I agree to the
+<a href="/terms" target=_blank rel=noopener>Terms of Use</a> and the <a href="/privacy" target=_blank rel=noopener>Privacy Policy</a>,
+and I accept the <a href="/disclaimer" target=_blank rel=noopener>disclaimer</a>. {{ accept_label }}</label></p>
 <p><button>Create account</button></p></form>"""
 
 DISCLAIMER_PAGE = """<h1>Disclaimer</h1>
 {% for para in paragraphs %}<p>{{ para }}</p>{% endfor %}
 <p class=muted>healthsync is open source. Anyone can run their own copy, and whoever runs a server is responsible
 for operating it. {{ company }} makes no promise about any server, including one it runs.</p>"""
+
+LEGAL_PAGE = """<h1>{{ title }}</h1>
+<p class=muted>Effective {{ effective }}. Version {{ version }}.</p>
+{% for heading, paragraphs in sections %}<h2>{{ heading }}</h2>
+{% for para in paragraphs %}{% if para is string %}<p>{{ para|urlize }}</p>{% else %}<ul>{% for item in para %}<li>{{ item|urlize }}</li>{% endfor %}</ul>{% endif %}
+{% endfor %}{% endfor %}
+<p class=muted>See also the {% for label, href in others %}<a href="{{ href }}">{{ label }}</a>{{ ' and ' if loop.first else '.' }}{% endfor %}</p>"""
 
 RESET = """<h1>Choose a new password</h1><p>For {{ email }}.</p>
 <form method=post><input type=hidden name=csrf value="{{ csrf }}">
@@ -198,7 +207,7 @@ def register(app, render, login_required, csrf) -> None:
             password, api_key = request.form.get("password", ""), request.form.get("api_key", "").strip()
             problem = None
             if request.form.get("accept") != "yes":
-                problem = "Please read the disclaimer and tick the box to accept it."
+                problem = "Please read the Terms of Use, the Privacy Policy and the disclaimer, then tick the box to accept them."
             elif password != request.form.get("password2", ""):
                 problem = "The two passwords do not match."
             elif len(password) < accounts.MIN_PASSWORD:
@@ -211,7 +220,8 @@ def register(app, render, login_required, csrf) -> None:
                 try:
                     user = accounts.redeem_invite(token, form["email"], password, name=form["name"],
                                                   timezone=(inviter.timezone if inviter else "UTC"),
-                                                  terms_accepted_at=datetime.now(timezone.utc))
+                                                  terms_accepted_at=datetime.now(timezone.utc),
+                                                  terms_version=legal.TERMS_VERSION)
                 except accounts.AccountError as exc:
                     problem = str(exc)
             if problem:
@@ -228,6 +238,18 @@ def register(app, render, login_required, csrf) -> None:
     @app.get("/disclaimer")
     def disclaimer():
         return render(DISCLAIMER_PAGE, paragraphs=legal.DISCLAIMER, company=legal.COMPANY)
+
+    def legal_page(title: str, sections, others):
+        return render(LEGAL_PAGE, title=title, sections=sections, others=others,
+                      effective=legal.EFFECTIVE_DATE, version=legal.TERMS_VERSION)
+
+    @app.get("/terms")
+    def terms():
+        return legal_page("Terms of Use", legal.TERMS, [("Privacy Policy", "/privacy"), ("Disclaimer", "/disclaimer")])
+
+    @app.get("/privacy")
+    def privacy():
+        return legal_page("Privacy Policy", legal.PRIVACY, [("Terms of Use", "/terms"), ("Disclaimer", "/disclaimer")])
 
     # ------------------------------------------------------------ password reset
 
