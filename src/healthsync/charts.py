@@ -667,3 +667,27 @@ def build(session: Session, tab: str) -> list[dict]:
         if spec.get("type") == "line" and cols[:1] == ["Week of"]:
             spec.setdefault("x", {})["period"] = "week"
     return specs
+
+
+EMPTY = {
+    "glucose": "No glucose readings yet. Upload a Clarity CSV export.",
+    "meals": "No meals with glucose readings yet. Upload the Clarity CSV, then the PDF report.",
+    "body": "No Oura or Garmin data yet. Connect them on the Connections page.",
+    "labs": "No lab results yet. Upload a lab results CSV.",
+}
+
+
+def page(session: Session, tab: str) -> dict:
+    """One Charts tab: its specs, the glucose date span, when Oura and Garmin last synced, and the
+    message for when there is nothing to draw. The web page and the app both use it."""
+    specs = build(session, tab)
+    span = glucose_span(session)
+    synced = max((r["last_success"] for r in queries.sync_status(session) if r["last_success"]), default=None)
+    return {
+        "tab": tab,
+        "label": TABS[tab],
+        "specs": specs,
+        "glucose_span": [span[0].isoformat(), span[1].isoformat()] if span else None,
+        "last_synced": synced,
+        "empty_message": EMPTY[tab],
+    }

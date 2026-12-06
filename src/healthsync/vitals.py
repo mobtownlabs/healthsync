@@ -1,4 +1,4 @@
-"""Blood pressure readings sent by Claude through the add_blood_pressure MCP tool.
+"""Blood pressure readings sent by Claude (the add_blood_pressure MCP tool) or the healthsync app.
 
 Garmin's Personal API has no blood pressure endpoint, so readings from a Garmin Index BPM cuff
 (visible in Garmin Connect) or from clinic visits arrive this way. Each reading is checked;
@@ -9,7 +9,19 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+from pydantic import BaseModel, Field
 from sqlalchemy import select
+
+
+class BPReading(BaseModel):
+    """One blood pressure reading."""
+
+    when: str = Field(description="Local date and time of the reading, e.g. 2026-11-20T07:30")
+    systolic: int = Field(description="Systolic pressure, mmHg")
+    diastolic: int = Field(description="Diastolic pressure, mmHg")
+    pulse: int | None = Field(None, description="Pulse, bpm, if shown")
+    source: str = Field("", description="garmin_bpm, clinic, or another short source name")
+    note: str = Field("", description="Optional note, e.g. arm or position")
 
 
 def check_reading(raw: dict) -> tuple[dict | None, str | None]:
@@ -64,3 +76,25 @@ def add_readings(session, readings: list[dict], dry_run: bool = False) -> dict:
         "rejected": rejected,
         "span": [times[0].isoformat(timespec="minutes"), times[-1].isoformat(timespec="minutes")] if times else [],
     }
+
+
+MAX_READINGS = 500
+
+
+def add_and_log(session, readings: list[dict], dry_run: bool = False, kind: str = "bp_mcp") -> dict:
+    """add_readings, then record the import in the upload log (unless it is a dry run). Used by the
+    add_blood_pressure MCP tool ("bp_mcp") and the app's POST /api/v1/blood-pressure ("bp_app")."""
+    from healthsync import queries
+
+    result = add_readings(session, readings, dry_run=dry_run)
+    if not dry_run:
+        queries.record_upload(
+            session,
+            kind=kind,
+            filename="",
+            status="ok" if result["added"] or not result["rejected"] else "failed",
+            summary=f"{result['added']} blood pressure readings added, {result['already_stored']} already stored, "
+            f"{len(result['rejected'])} rejected.",
+            error="; ".join(f"row {r['row']}: {r['reason']}" for r in result["rejected"][:10]),
+        )
+    return result

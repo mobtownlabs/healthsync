@@ -9,9 +9,7 @@ from __future__ import annotations
 
 import functools
 import secrets
-import tempfile
 from datetime import date, datetime, timedelta
-from pathlib import Path
 
 from flask import (
     Flask,
@@ -25,16 +23,12 @@ from flask import (
     url_for,
 )
 
-from healthsync import accounts, legal, queries, tenancy
+from healthsync import accounts, legal, queries, tenancy, uploads
+from healthsync import connections as conn
 from healthsync.config import get_settings
 from healthsync.db.models import session_scope
 from healthsync.security import client_ip, throttle
-from healthsync.tenancy import user_token_store
-from healthsync.uploads import KINDS, detect_kind, file_facts
-
-
-class UploadRejected(Exception):
-    """The upload was refused before import (wrong or unknown type)."""
+from healthsync.uploads import KINDS, MAX_UPLOAD_MB
 
 PAGE = """<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>healthsync</title>
@@ -79,12 +73,10 @@ No guarantee of data security or HIPAA compliance; use at your own risk.
 COPYRIGHT = legal.COPYRIGHT
 
 
-MAX_UPLOAD_MB = 100
-
 # Upload and import log, shared by the home and upload pages.
 UPLOAD_TABLE = """{% if uploads %}<table><tr><th>When</th><th>Type</th><th>File</th><th>Result</th><th>Status</th></tr>
     {% for u in uploads %}<tr><td>{{ u.uploaded_at|local(false) }}</td><td>{{ kinds.get(u.kind, u.kind) }}</td>
-    <td>{{ u.filename or ('via the Claude connector' if u.kind.endswith('_mcp') else '') }}</td>
+    <td>{{ u.filename or ('via the Claude connector' if u.kind.endswith('_mcp') else ('from the app' if u.kind.endswith('_app') else '')) }}</td>
     <td>{{ u.summary if u.status == 'ok' else u.error }}</td>
     <td{% if u.status != 'ok' %} class=err{% endif %}>{{ u.status }}</td></tr>{% endfor %}</table>
     {% else %}<p>No uploads yet.</p>{% endif %}"""
@@ -175,7 +167,7 @@ def create_app() -> Flask:
     app.jinja_env.filters["local"] = lambda v, ago=True: timefmt.fmt(_as_dt(v), with_ago=ago) if v else "never"
     app.jinja_env.filters["wall"] = lambda v, ago=True: timefmt.fmt_wall(_as_dt(v), with_ago=ago) if v else "never"
     app.jinja_env.filters["day"] = lambda v: timefmt.day_text(date.fromisoformat(v[:10]) if isinstance(v, str) and v else v)
-    log_kinds = {**KINDS, "labs_mcp": "Lab results from Claude", "bp_mcp": "Blood pressure from Claude", "unknown": "Unknown"}
+    log_kinds = uploads.log_kinds()
 
     def render(body: str, **ctx) -> str:
         ctx.setdefault("csrf", _csrf())  # every form on the page needs it, the login form included
@@ -213,7 +205,8 @@ def create_app() -> Flask:
         # Every request runs as the signed-in user; queries on personal data are scoped to them.
         from flask import g
 
-        uid = session.get("user_id")
+        # /api/v1 never reads the cookie: it binds the user from its bearer token (web/api.py).
+        uid = None if request.path.startswith("/api/") else session.get("user_id")
         g.user_token = tenancy._current.set(int(uid)) if uid else None
 
     @app.teardown_request
@@ -239,6 +232,10 @@ def create_app() -> Flask:
         # Errors use the site's own page (with its footer) rather than the bare default.
         from markupsafe import escape
 
+        if request.path.startswith("/api/"):
+            from healthsync.web.api import error_response
+
+            return error_response(exc.code or 500, exc.name.lower().replace(" ", "_"), exc.description or exc.name)
         return render(f"<h1>{escape(exc.name)}</h1><p>{escape(exc.description or '')}</p>"), exc.code
 
     @app.get("/healthz")
@@ -278,16 +275,8 @@ def create_app() -> Flask:
         if tab not in charts.TABS:
             abort(404)
         with session_scope() as s:
-            specs = charts.build(s, tab)
-            span = charts.glucose_span(s)
-            status = queries.sync_status(s)
-        synced = max((r["last_success"] for r in status if r["last_success"]), default=None)
-        empty = {
-            "glucose": "No glucose readings yet. Upload a Clarity CSV export.",
-            "meals": "No meals with glucose readings yet. Upload the Clarity CSV, then the PDF report.",
-            "body": "No Oura or Garmin data yet. Connect them on the Connections page.",
-            "labs": "No lab results yet. Upload a lab results CSV.",
-        }[tab]
+            p = charts.page(s, tab)
+        span, synced, specs, empty = p["glucose_span"], p["last_synced"], p["specs"], p["empty_message"]
         return render(
             """<style>body{max-width:960px}</style>
             <link rel=stylesheet href="{{ url_for('static', filename='charts.css') }}">
@@ -349,18 +338,7 @@ def create_app() -> Flask:
     @login_required
     def home():
         with session_scope() as s:
-            status = queries.sync_status(s)
-            for r in status:
-                r["health"] = queries.connection_health(r, True)
-            fresh = queries.glucose_freshness(s)
-            latest = fresh["latest_reading"]
-            week = None
-            if latest:
-                end = latest.date()
-                week = queries.glucose_stats(s, end - timedelta(days=6), end)
-            recent = queries.doses(s, date.today() - timedelta(days=60), date.today())[-5:]
-            uploads = queries.upload_history(s, 10)
-        stale = latest is not None and (datetime.now() - latest).days >= 7
+            d = queries.dashboard(s)
         return render(
             """<h1>healthsync</h1>
             <h2>Glucose</h2>
@@ -381,24 +359,24 @@ def create_app() -> Flask:
             <h2>Recent uploads and imports</h2>
             {% if uploads %}<table><tr><th>When</th><th>Type</th><th>File</th><th>Result</th><th>Status</th></tr>
             {% for u in uploads %}<tr><td>{{ u.uploaded_at|local(false) }}</td><td>{{ kinds.get(u.kind, u.kind) }}</td>
-            <td>{{ u.filename or ('via the Claude connector' if u.kind.endswith('_mcp') else '') }}</td>
+            <td>{{ u.filename or ('via the Claude connector' if u.kind.endswith('_mcp') else ('from the app' if u.kind.endswith('_app') else '')) }}</td>
             <td>{{ u.summary if u.status == 'ok' else u.error }}</td>
             <td{% if u.status != 'ok' %} class=err{% endif %}>{{ u.status }}</td></tr>{% endfor %}</table>
             {% else %}<p>No uploads yet.</p>{% endif %}
 
             <h2>Recent doses</h2>
             {% if recent %}<table><tr><th>When</th><th>Drug</th><th>Dose</th></tr>
-            {% for d in recent|reverse %}<tr><td>{{ d.ts|wall(false) }}</td><td>{{ d.drug }}</td><td>{{ d.dose_mg ~ ' mg' if d.dose_mg else '' }}</td></tr>{% endfor %}</table>
+            {% for d in recent %}<tr><td>{{ d.ts|wall(false) }}</td><td>{{ d.drug }}</td><td>{{ d.dose_mg ~ ' mg' if d.dose_mg else '' }}</td></tr>{% endfor %}</table>
             {% else %}<p>No doses in the last 60 days. <a href="{{ url_for('dose') }}">Log a dose</a>.</p>{% endif %}""",
-            week=week,
-            latest=latest,
-            stale=stale,
-            status=status,
-            recent=recent,
-            uploads=uploads,
+            week=d["glucose"]["last_7_days"],
+            latest=d["glucose"]["latest_reading"],
+            stale=d["glucose"]["stale"],
+            status=d["sync"],
+            recent=d["recent_doses"],
+            uploads=d["recent_uploads"],
             kinds=log_kinds,
-            schedule=timefmt.schedule_text(),
-            next_sync=timefmt.next_sync(),
+            schedule=d["schedule"],
+            next_sync=d["next_sync"],
         )
 
     @app.route("/upload", methods=["GET", "POST"])
@@ -409,11 +387,11 @@ def create_app() -> Flask:
             if not f or not f.filename:
                 flash("Choose a file first.", "err")
                 return redirect(url_for("upload"))
-            ok, msg = _handle_upload(f, request.form.get("kind") or "auto")
+            ok, msg = uploads.handle_upload(f.filename, f.save, request.form.get("kind") or "auto")
             flash(msg, "message" if ok else "err")
             return redirect(url_for("upload"))
         with session_scope() as s:
-            uploads = queries.upload_history(s, 5)
+            recent = queries.upload_history(s, 5)
             fresh = queries.glucose_freshness(s)
         return render(
             """<h1>Upload</h1>
@@ -452,143 +430,21 @@ def create_app() -> Flask:
             kinds=log_kinds,
             upload_kinds=KINDS,
             max_mb=MAX_UPLOAD_MB,
-            uploads=uploads,
+            uploads=recent,
             fresh=fresh,
         )
 
-    def _handle_upload(f, chosen: str) -> tuple[bool, str]:
-        """Import one uploaded file and log the attempt, whatever the outcome."""
-        name = Path(f.filename).name[:255]
-        record = {"kind": chosen if chosen in KINDS else "unknown", "filename": name, "status": "failed", "summary": "", "error": ""}
-        try:
-            with tempfile.NamedTemporaryFile(suffix=Path(name).suffix.lower(), delete=True) as tmp:
-                f.save(tmp.name)
-                size, sha, head = file_facts(tmp.name)
-                record.update(size_bytes=size, sha256=sha)
-                detected = detect_kind(head)
-                if chosen == "auto":
-                    if not detected:
-                        raise UploadRejected(
-                            "Could not tell what kind of file this is. Choose the type from the list and try again."
-                        )
-                    kind = detected
-                elif chosen not in KINDS:
-                    raise UploadRejected("Unknown upload type.")
-                else:
-                    kind = chosen
-                    if detected and detected != chosen:
-                        raise UploadRejected(
-                            f"This file looks like a {KINDS[detected]}, but {KINDS[chosen]} was selected. Nothing was imported."
-                        )
-                record["kind"] = kind
-                with session_scope() as s:
-                    earlier = queries.previous_upload(s, kind, sha)
-                    earlier_day = f"{earlier.uploaded_at:%b %d}" if earlier and earlier.uploaded_at else None
-                try:
-                    record["s3_key"] = _archive(tmp.name, kind, name)
-                except Exception as exc:  # the import still runs; the log notes the missed archive
-                    record["error"] = f"Not archived to S3: {exc}"
-                summary, new = _import(kind, tmp.name)
-                if kind in ("clarity_csv", "clarity_pdf"):
-                    summary += _group_meals()
-                if earlier_day:
-                    summary = f"Same file as the {earlier_day} upload. Re-imported, " + (
-                        "nothing new." if not new else summary[0].lower() + summary[1:]
-                    )
-                record.update(status="ok", summary=summary)
-                return True, summary
-        except UploadRejected as exc:
-            record["error"] = str(exc)
-            return False, str(exc)
-        except Exception as exc:
-            record["error"] = f"Import failed: {exc}"[:2000]
-            return False, record["error"]
-        finally:
-            with session_scope() as s:
-                queries.record_upload(s, **record)
-
-    def _group_meals() -> str:
-        """Group new meal descriptions into foods for the charts. Never fails the upload."""
-        from healthsync import meal_tags
-
-        try:
-            with session_scope() as s:
-                r = meal_tags.process_meals(s)
-        except Exception as exc:
-            return f" Meal grouping failed, the upload is kept: {exc}"[:300]
-        if r.get("skipped"):
-            return f" {r['pending']} meals not grouped into foods: {r['skipped']}" if r["pending"] else ""
-        done = []
-        if r.get("tagged"):
-            done.append(f"Grouped {r['tagged']} meals into foods.")
-        if r.get("estimated"):
-            done.append(f"Estimated nutrition for {r['estimated']} meals.")
-        return (" " + " ".join(done)) if done else ""
-
-    def _import(kind: str, path: str) -> tuple[str, int]:
-        """Run the importer. Returns the message to show and how many things changed."""
-        with session_scope() as s:
-            if kind == "clarity_csv":
-                from healthsync.collectors import clarity_csv
-
-                p = clarity_csv.load(path, s)
-                new = p.added_readings + p.added_events
-                return (
-                    f"Read {len(p.readings)} readings and {len(p.events)} events: "
-                    f"{p.added_readings} new readings, {p.added_events} new events.",
-                    new,
-                )
-            if kind == "clarity_pdf":
-                from healthsync.collectors import clarity_pdf
-
-                r = clarity_pdf.load(path, s)
-                if not r["meals"]:
-                    raise ValueError("No meals found in this PDF. Is it the Clarity daily report?")
-                return (
-                    f"{r['meals']} meals in the report: {r['matched']} matched, {r['added']} added, "
-                    f"{r['unchanged']} already had notes.",
-                    r["matched"] + r["added"],
-                )
-            if kind == "labs_csv":
-                from sqlalchemy import func, select
-
-                from healthsync.collectors import labs_csv
-                from healthsync.db.models import LabResult
-
-                before = s.scalar(select(func.count()).select_from(LabResult))
-                read = labs_csv.load(path, s)
-                s.flush()
-                new = s.scalar(select(func.count()).select_from(LabResult)) - before
-                return f"Read {read} lab results: {new} new.", new
-        raise ValueError("Unknown upload type.")
-
     @app.errorhandler(413)
     def too_large(_exc):
+        if request.path.startswith("/api/"):
+            from healthsync.web.api import too_large as api_too_large
+
+            return api_too_large()
         if session.get("user_id"):
-            with session_scope() as s:
-                queries.record_upload(
-                    s,
-                    kind="unknown",
-                    filename="",
-                    size_bytes=request.content_length,
-                    status="failed",
-                    summary="",
-                    error=f"File is larger than the {MAX_UPLOAD_MB} MB limit. Nothing was imported.",
-                )
+            uploads.record_too_large(request.content_length)
             flash(f"That file is larger than the {MAX_UPLOAD_MB} MB limit. Nothing was imported.", "err")
             return redirect(url_for("upload"))
         return "File too large", 413
-
-    def _archive(path: str, kind: str, name: str) -> str | None:
-        if not settings.s3_bucket:
-            return None
-        import boto3
-
-        key = f"uploads/u{tenancy.require_user_id()}/{kind}/{datetime.now():%Y%m%dT%H%M%S}-{Path(name).name}"
-        boto3.client("s3", region_name=settings.aws_region).upload_file(
-            path, settings.s3_bucket, key, ExtraArgs={"ServerSideEncryption": "aws:kms"}
-        )
-        return key
 
     @app.route("/dose", methods=["GET", "POST"])
     @login_required
@@ -626,45 +482,22 @@ def create_app() -> Flask:
             now=timefmt.now_local().strftime("%Y-%m-%dT%H:%M"),
         )
 
-    def _clear_error(source: str) -> None:
-        from sqlalchemy import select
-
-        from healthsync.db.models import SyncState
-
-        with session_scope() as s:
-            state = s.scalar(select(SyncState).where(SyncState.source == source))
-            if state is not None:
-                state.last_error = None
-
     @app.get("/connections")
     @login_required
     def connections():
-        from healthsync.collectors import garmin_bp
-
-        store = user_token_store()
         with session_scope() as s:
-            status = {r["source"]: r for r in queries.sync_status(s)}
-            claude = queries.claude_connection(s, tenancy.require_user_id())
-        key = store.load("garmin_api_key") or {}
-        connected = {
-            "oura": bool(store.load("oura")),
-            "garmin": bool(key.get("key")),
-            "garmin_bp": bool((store.load(garmin_bp.TOKEN_NAME) or {}).get("tokens")),
-        }
-        health = {src: queries.connection_health(status.get(src), connected[src]) for src in connected}
-        summary = "ok" if all(h["level"] == "ok" for h in health.values()) else (
-            "error" if any(h["level"] == "error" for h in health.values()) else "stale")
+            c = conn.overview(s)
         return render(
             CONNECTIONS,
-            status=status,
-            health=health,
-            summary=summary,
-            connected=connected,
-            key_saved=(key.get("saved_at") or "")[:10],
-            needs_code=session.get("garmin_code_until", 0) > datetime.now().timestamp() and garmin_bp.pending_login(store),
-            claude=claude,
-            next_sync=timefmt.next_sync(),
-            mcp_url=settings.public_url.rstrip("/") + "/mcp",
+            status=c["status"],
+            health=c["health"],
+            summary=c["summary"],
+            connected=c["connected"],
+            key_saved=c["garmin_key_saved"] or "",
+            needs_code=session.get("garmin_code_until", 0) > datetime.now().timestamp() and c["garmin_bp_code_pending"],
+            claude=c["claude"],
+            next_sync=c["next_sync"],
+            mcp_url=c["mcp_url"],
         )
 
     @app.post("/connections/garmin-key")
@@ -672,11 +505,7 @@ def create_app() -> Flask:
     def garmin_key():
         key = request.form.get("garmin_key", "").strip()
         if key:
-            store = user_token_store()
-            store.save("garmin_api_key", {"key": key, "saved_at": datetime.now().isoformat()})
-            store.save("garmin_token", {})
-            _clear_error("garmin")
-            flash("Garmin key saved. It is stored encrypted and never shown again.")
+            flash(conn.save_garmin_key(key))
         return redirect(url_for("connections") + "#garmin")
 
     @app.post("/connections/garmin-bp")
@@ -684,27 +513,22 @@ def create_app() -> Flask:
     def garmin_bp_login():
         from healthsync.collectors import garmin_bp
 
-        store = user_token_store()
         try:
             if request.form.get("action") == "cancel":
-                garmin_bp.cancel_login(store)
+                conn.garmin_bp_cancel()
                 session.pop("garmin_code_until", None)
             elif request.form.get("action") == "disconnect":
-                store.save(garmin_bp.TOKEN_NAME, {})
-                flash("Signed out of Garmin Connect. Blood pressure stops syncing until you sign in again.")
+                flash(conn.garmin_bp_disconnect())
             elif "code" in request.form:
-                garmin_bp.finish_login(request.form.get("code", ""), store)
+                message = conn.garmin_bp_finish(request.form.get("code", ""))
                 session.pop("garmin_code_until", None)
-                _clear_error("garmin_bp")
-                flash("Signed in to Garmin Connect. Blood pressure readings arrive with the next sync.")
+                flash(message)
             else:
-                result = garmin_bp.start_login(request.form.get("email", ""), request.form.get("password", ""), store)
+                result, message = conn.garmin_bp_start(request.form.get("email", ""), request.form.get("password", ""))
                 if result == "needs_code":
                     session["garmin_code_until"] = datetime.now().timestamp() + garmin_bp.PENDING_SECONDS
-                    flash("Garmin sent you a one-time code. Enter it below to finish signing in.")
-                else:
-                    _clear_error("garmin_bp")
-                    flash("Signed in to Garmin Connect. Blood pressure readings arrive with the next sync.")
+                    message = "Garmin sent you a one-time code. Enter it below to finish signing in."
+                flash(message)
         except garmin_bp.LoginError as exc:
             session.pop("garmin_code_until", None)
             flash(str(exc), "err")
@@ -725,16 +549,39 @@ def create_app() -> Flask:
         return redirect(url)
 
     @app.get("/oauth/oura/callback")
-    @login_required
     def oura_callback():
-        from healthsync.collectors import oura
-
-        if not request.args.get("state") or request.args.get("state") != session.pop("oura_state", None):
+        state = request.args.get("state", "")
+        if session.get("oura_state") and state == session.get("oura_state"):
+            # Started on the Connections page: the signed-in browser session finishes it.
+            session.pop("oura_state", None)
+            return _finish_oura_on_web()
+        # Started in the app (POST /api/v1/connections/oura/start). This browser may not be the
+        # starter's, so nothing is stored here: the code goes back to the app, which finishes
+        # with its own token (POST /api/v1/connections/oura/finish).
+        if not conn.is_app_oura_state(state):
             abort(400, "State mismatch. Start the Oura connection again.")
         if "code" not in request.args:
             abort(400, request.args.get("error", "No code returned."))
-        oura.exchange_code(request.args["code"], user_token_store())
-        flash("Oura connected. The first sync runs on the next timer, or run a backfill.")
+        target = conn.oura_app_return_url(request.args["code"], state)
+        resp = app.response_class(
+            render_template_string(
+                """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+                <title>healthsync</title><body style="font:16px system-ui;max-width:420px;margin:15vh auto;padding:0 16px">
+                <h1>Return to the app</h1><p>Oura is ready to connect. <a href="{{ target }}">Open the healthsync app</a> to finish.</p>""",
+                target=target),
+            status=302, mimetype="text/html")
+        resp.headers["Location"] = target
+        return resp
+
+    @login_required
+    def _finish_oura_on_web():
+        if "code" not in request.args:
+            abort(400, request.args.get("error", "No code returned."))
+        flash(conn.oura_finish(request.args["code"]))
         return redirect(url_for("connections"))
+
+    from healthsync.web import api
+
+    app.register_blueprint(api.bp)
 
     return app

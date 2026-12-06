@@ -1,0 +1,484 @@
+"""The /api/v1 JSON API and the app's OAuth sign-in. All data here is made up."""
+
+import base64
+import hashlib
+import io
+import json
+import re
+import secrets
+import urllib.parse
+import zipfile
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+from starlette.testclient import TestClient
+
+from healthsync import accounts, meal_tags, tenancy
+from healthsync.db.models import GlucoseReading, LabResult, MedicationDose, OAuthGrant, Upload, session_scope
+from healthsync.mcp_server.oauth import APP_CLIENT_ID, SCOPE, OwnerOAuthProvider, api_resource
+from tests.conftest import TEST_EMAIL, TEST_PASSWORD
+from tests.test_uploads import CLARITY, LABS
+
+APP_REDIRECT = "healthsync://auth/callback"
+OTHER_EMAIL = "sam@example.com"
+OTHER_PASSWORD = "sam's long test password"
+
+
+def _token(user_id: int, client_id: str = APP_CLIENT_ID, resource: str | None = None) -> dict:
+    tok = OwnerOAuthProvider()._issue(client_id, [SCOPE], resource if resource is not None else api_resource(), user_id)
+    return {"access": tok.access_token, "refresh": tok.refresh_token}
+
+
+def _h(access: str) -> dict:
+    return {"Authorization": f"Bearer {access}"}
+
+
+@pytest.fixture
+def two_users(db):
+    """User 1 (admin, from the db fixture) and user 2, each with their own made-up data."""
+    other = accounts.create(OTHER_EMAIL, OTHER_PASSWORD, name="Sam Example")
+    now = datetime.now().replace(second=0, microsecond=0)
+    for uid, base, drug in ((1, 100, "examplemed"), (other.id, 200, "othermed")):
+        with tenancy.as_user(uid), session_scope() as s:
+            for i in range(24):
+                s.add(GlucoseReading(ts=now - timedelta(minutes=5 * i), mg_dl=base + i % 3, device="test", source="test"))
+            s.add(MedicationDose(drug=drug, ts=now - timedelta(days=1), dose_mg=5, note="", source="test"))
+            s.add(LabResult(collected=(now - timedelta(days=30)).date(), test="Panel", analyte=f"Analyte {uid}", value="1"))
+    tenancy._profile_cache.clear()
+    return other.id
+
+
+@pytest.fixture
+def mcp(db, monkeypatch):
+    from healthsync.mcp_server.app import build_server
+    from healthsync.security import throttle
+
+    throttle.failures.clear()
+    app = build_server().streamable_http_app(host="0.0.0.0")
+    with TestClient(app, base_url="https://health.test") as c:
+        yield c
+
+
+def _pkce() -> tuple[str, str]:
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    return verifier, challenge
+
+
+def _authorize(mcp, redirect=APP_REDIRECT, client_id=APP_CLIENT_ID, resource=None):
+    verifier, challenge = _pkce()
+    params = {"response_type": "code", "client_id": client_id, "redirect_uri": redirect, "code_challenge": challenge,
+              "code_challenge_method": "S256", "state": "st8", "scope": SCOPE}
+    if resource:
+        params["resource"] = resource
+    return mcp.get("/authorize", params=params, follow_redirects=False), verifier
+
+
+# ---------------------------------------------------------------- sign-in
+
+
+def test_app_sign_in_end_to_end(web, mcp):
+    r, verifier = _authorize(mcp)
+    assert r.status_code == 302, r.text
+    login = urllib.parse.urlparse(r.headers["location"])
+    assert login.path == "/mcp-login"
+    page = mcp.get(f"/mcp-login?{login.query}")
+    assert "Sign in to the healthsync app" in page.text and "Connect Claude" not in page.text
+    r = mcp.post(f"/mcp-login?{login.query}", data={"email": TEST_EMAIL, "password": TEST_PASSWORD}, follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"].startswith(APP_REDIRECT + "?")
+    q = urllib.parse.parse_qs(urllib.parse.urlparse(r.headers["location"]).query)
+    assert q["state"] == ["st8"]
+    # PKCE is required: a wrong verifier gets nothing.
+    bad = mcp.post("/token", data={"grant_type": "authorization_code", "code": q["code"][0], "redirect_uri": APP_REDIRECT,
+                                   "client_id": APP_CLIENT_ID, "code_verifier": "x" * 50})
+    assert bad.status_code == 400
+    tok = mcp.post("/token", data={"grant_type": "authorization_code", "code": q["code"][0], "redirect_uri": APP_REDIRECT,
+                                   "client_id": APP_CLIENT_ID, "code_verifier": verifier})
+    assert tok.status_code == 200, tok.text
+    access, refresh = tok.json()["access_token"], tok.json()["refresh_token"]
+
+    me = web.get("/api/v1/me", headers=_h(access))
+    assert me.status_code == 200 and me.json["email"] == TEST_EMAIL and me.json["is_admin"] is True
+    # The app's token does not open the MCP endpoint.
+    init = mcp.post("/mcp", headers={**_h(access), "Accept": "application/json, text/event-stream"},
+                    json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18",
+                          "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}})
+    assert init.status_code == 401
+    # Not counted as a Claude connection.
+    assert web.get("/api/v1/connections", headers=_h(access)).json["claude"]["connected"] is False
+
+    # Refresh tokens rotate: the new pair works, the old refresh token does not.
+    new = mcp.post("/token", data={"grant_type": "refresh_token", "refresh_token": refresh, "client_id": APP_CLIENT_ID})
+    assert new.status_code == 200, new.text
+    again = mcp.post("/token", data={"grant_type": "refresh_token", "refresh_token": refresh, "client_id": APP_CLIENT_ID})
+    assert again.status_code == 400
+    access2, refresh2 = new.json()["access_token"], new.json()["refresh_token"]
+    assert web.get("/api/v1/me", headers=_h(access2)).status_code == 200
+
+    # Signing out ends this session: both tokens stop working.
+    out = web.post("/api/v1/auth/revoke", headers=_h(access2))
+    assert out.status_code == 200
+    assert web.get("/api/v1/me", headers=_h(access2)).status_code == 401
+    assert mcp.post("/token", data={"grant_type": "refresh_token", "refresh_token": refresh2,
+                                    "client_id": APP_CLIENT_ID}).status_code == 400
+
+
+def test_app_redirects_and_resources(mcp, monkeypatch):
+    # Expo Go is refused unless the operator adds exp:// to the setting.
+    r, _ = _authorize(mcp, redirect="exp://192.168.0.10:8081/--/auth/callback")
+    assert r.status_code == 400
+    r, _ = _authorize(mcp, redirect="http://localhost:8081/auth/callback")
+    assert r.status_code == 302 and "/mcp-login" in r.headers["location"]
+    r, _ = _authorize(mcp, redirect="https://health.test/auth/callback")
+    assert r.status_code == 302 and "/mcp-login" in r.headers["location"]
+    r, _ = _authorize(mcp, redirect="https://evil.test/cb")
+    assert r.status_code == 400
+    # The app asks only for the API, never for /mcp.
+    r, _ = _authorize(mcp, resource="https://health.test/mcp")
+    assert r.status_code == 302 and "invalid_target" in r.headers["location"]
+    # Dynamic registration cannot take the app's id or its custom scheme.
+    reg = mcp.post("/register", json={"redirect_uris": [APP_REDIRECT], "token_endpoint_auth_method": "none"})
+    assert reg.status_code == 400
+    # A Claude client cannot ask for the API.
+    reg = mcp.post("/register", json={"redirect_uris": ["https://claude.ai/api/mcp/auth_callback"], "token_endpoint_auth_method": "none"})
+    claude_id = reg.json()["client_id"]
+    r, _ = _authorize(mcp, redirect="https://claude.ai/api/mcp/auth_callback", client_id=claude_id, resource=api_resource())
+    assert r.status_code == 302 and "invalid_target" in r.headers["location"]
+    page = mcp.get(urllib.parse.urlparse(_authorize(mcp, redirect="https://claude.ai/api/mcp/auth_callback", client_id=claude_id,
+                                                    resource="https://health.test/mcp")[0].headers["location"]).path + "?request=x")
+    assert "Connect Claude" in page.text
+    # With exp:// in the setting, Expo Go may sign in.
+    from healthsync import config
+
+    monkeypatch.setenv("HEALTHSYNC_APP_ALLOWED_REDIRECTS", APP_REDIRECT + ",exp://")
+    config.get_settings.cache_clear()
+    r, _ = _authorize(mcp, redirect="exp://192.168.0.10:8081/--/auth/callback")
+    assert r.status_code == 302 and "/mcp-login" in r.headers["location"]
+
+
+def test_unauthenticated_and_foreign_tokens_get_401(web, two_users):
+    from healthsync.web.api import ROUTES
+
+    mcp_token = _token(1, client_id="claude-client", resource="https://health.test/mcp")["access"]
+    app_for_mcp = _token(1, resource="https://health.test/mcp")["access"]  # app client, wrong audience
+    expired = _token(1)["access"]
+    with session_scope() as s:
+        for g in s.query(OAuthGrant).filter(OAuthGrant.kind == "access"):
+            if g.data.get("resource") == api_resource():
+                g.expires_at = 0
+    checked = 0
+    for r in ROUTES:
+        if r.auth == "none":
+            continue
+        path = "/api/v1" + re.sub(r"\{\w+\}", "x", r.path)
+        call = getattr(web, r.method.lower())
+        for headers in ({}, _h("not-a-token"), _h(mcp_token), _h(app_for_mcp), _h(expired), {"Authorization": "Basic abc"}):
+            resp = call(path, headers=headers)
+            assert resp.status_code == 401, (r.method, path, headers, resp.status_code)
+            assert resp.json["error"]["code"] == "unauthorized" and resp.json["error"]["message"]
+            assert "Bearer" in resp.headers.get("WWW-Authenticate", "")
+        checked += 1
+    assert checked >= 35
+
+
+def test_session_cookie_is_ignored(web):
+    from tests.test_web import login
+
+    login(web)
+    assert web.get("/").status_code == 200
+    assert web.get("/api/v1/me").status_code == 401
+
+
+def test_each_token_sees_only_its_own_data(web, two_users):
+    mine, theirs = _h(_token(1)["access"]), _h(_token(two_users)["access"])
+    assert web.get("/api/v1/me", headers=mine).json["email"] == TEST_EMAIL
+    assert web.get("/api/v1/me", headers=theirs).json["email"] == OTHER_EMAIL
+    assert [d["drug"] for d in web.get("/api/v1/doses", headers=mine).json] == ["examplemed"]
+    assert [d["drug"] for d in web.get("/api/v1/doses", headers=theirs).json] == ["othermed"]
+    assert [r["analyte"] for r in web.get("/api/v1/labs", headers=mine).json] == ["Analyte 1"]
+    assert [r["analyte"] for r in web.get("/api/v1/labs", headers=theirs).json] == [f"Analyte {two_users}"]
+    assert web.get("/api/v1/glucose/summary", headers=mine).json["mean_mg_dl"] < 150
+    assert web.get("/api/v1/glucose/summary", headers=theirs).json["mean_mg_dl"] > 150
+    web.post("/api/v1/uploads", headers=theirs, data={"file": (io.BytesIO(LABS), "labs.csv")}, content_type="multipart/form-data")
+    assert web.get("/api/v1/uploads", headers=mine).json["uploads"] == []
+    assert len(web.get("/api/v1/uploads", headers=theirs).json["uploads"]) == 1
+    assert web.get("/api/v1/dashboard", headers=mine).json["recent_doses"][0]["drug"] == "examplemed"
+    readout = web.get("/api/v1/readout?days=30", headers=theirs).json
+    assert readout["medications"] and "othermed" in json.dumps(readout["medications"]) and "examplemed" not in json.dumps(readout)
+    # Writes land with the token's user.
+    web.post("/api/v1/doses", headers=theirs, json={"drug": "newmed", "when": "2026-11-01T08:00"})
+    with tenancy.as_user(1), session_scope() as s:
+        assert {d.drug for d in s.query(MedicationDose)} == {"examplemed"}
+
+
+def test_admin_endpoints_need_an_admin(web, two_users):
+    theirs = _h(_token(two_users)["access"])
+    for method, path in (("get", "/api/v1/admin/users"), ("get", "/api/v1/admin/invites"), ("post", "/api/v1/admin/invites"),
+                         ("delete", "/api/v1/admin/invites/x"), ("post", "/api/v1/admin/users/1/reset-link")):
+        r = getattr(web, method)(path, headers=theirs, json={})
+        assert r.status_code == 403 and r.json["error"]["code"] == "forbidden"
+    mine = _h(_token(1)["access"])
+    users = web.get("/api/v1/admin/users", headers=mine).json
+    assert {u["email"] for u in users} == {TEST_EMAIL, OTHER_EMAIL}
+    made = web.post("/api/v1/admin/invites", headers=mine, json={"email": "new@example.com"})
+    assert made.status_code == 201 and made.json["link"].startswith("https://health.test/invite/")
+    invites = web.get("/api/v1/admin/invites", headers=mine).json
+    assert [i["email"] for i in invites] == ["new@example.com"]
+    assert web.delete(f"/api/v1/admin/invites/{invites[0]['id']}", headers=mine).status_code == 200
+    assert web.get("/api/v1/admin/invites", headers=mine).json == []
+    link = web.post(f"/api/v1/admin/users/{two_users}/reset-link", headers=mine).json["link"]
+    assert link.startswith("https://health.test/reset/")
+    # The owner can't manage their own account here.
+    assert web.post("/api/v1/admin/users/1/reset-link", headers=mine).status_code == 403
+    assert web.post("/api/v1/admin/users/nope/reset-link", headers=mine).status_code == 404
+
+
+def test_roles_dormant_and_admin_delete(web, two_users):
+    mine, theirs = _h(_token(1)["access"]), _h(_token(two_users)["access"])
+    assert web.get("/api/v1/me", headers=mine).json["role"] == "owner"
+    assert web.get("/api/v1/me", headers=theirs).json["role"] == "member"
+    r = web.put(f"/api/v1/admin/users/{two_users}/role", headers=mine, json={"role": "admin"})
+    assert r.status_code == 200 and r.json["role"] == "admin" and r.json["is_admin"] is True
+    assert web.get("/api/v1/admin/users", headers=theirs).status_code == 200  # admins may now open admin endpoints
+    r = web.put("/api/v1/admin/users/1/role", headers=theirs, json={"role": "member"})
+    assert r.status_code == 403 and r.json["error"]["code"] == "forbidden"  # owners only
+    assert web.post("/api/v1/admin/users/1/dormant", headers=theirs).status_code == 403  # an admin cannot touch the owner
+    assert web.put(f"/api/v1/admin/users/{two_users}/role", headers=mine, json={"role": "boss"}).status_code == 400
+    web.put(f"/api/v1/admin/users/{two_users}/role", headers=mine, json={"role": "member"})
+
+    r = web.post(f"/api/v1/admin/users/{two_users}/dormant", headers=mine)
+    assert r.status_code == 200 and r.json["dormant"] is True
+    assert web.get("/api/v1/me", headers=theirs).status_code == 401  # signed out
+    assert web.get("/api/v1/me", headers=_h(_token(two_users)["access"])).status_code == 401  # and cannot use a new token
+    assert web.post(f"/api/v1/admin/users/{two_users}/reactivate", headers=mine).json["dormant"] is False
+    assert web.get("/api/v1/me", headers=_h(_token(two_users)["access"])).status_code == 200
+
+    r = web.post(f"/api/v1/admin/users/{two_users}/delete", headers=mine, json={"email": "wrong@example.com"})
+    assert r.status_code == 400
+    assert web.post(f"/api/v1/admin/users/{two_users}/delete", headers=mine, json={"email": OTHER_EMAIL}).status_code == 200
+    assert accounts.find(OTHER_EMAIL) is None
+    actions = [e["action"] for e in web.get("/api/v1/admin/events", headers=mine).json]
+    assert actions[0] == "deleted" and "dormant" in actions and "role" in actions
+
+
+# ---------------------------------------------------------------- endpoints
+
+
+def test_profile_password_api_key_and_delete(web, two_users, monkeypatch):
+    first, second = _token(two_users), _token(two_users)
+    h = _h(first["access"])
+    r = web.patch("/api/v1/me", headers=h, json={"sex": "other"})
+    assert r.status_code == 400 and r.json["error"]["code"] == "invalid_request"
+    r = web.patch("/api/v1/me", headers=h, json={"timezone": "Mars/Base"})
+    assert r.status_code == 400 and "time zone" in r.json["error"]["message"]
+    r = web.patch("/api/v1/me", headers=h, json={"name": "Sam E", "height_cm": 170, "medications": "othermed, examplemed"})
+    assert r.status_code == 200 and r.json["name"] == "Sam E" and r.json["medication_list"] == ["othermed", "examplemed"]
+
+    monkeypatch.setattr(meal_tags, "check_api_key", lambda k: None if k.startswith("sk-ant-") else "Not a key.")
+    assert web.put("/api/v1/me/api-key", headers=h, json={"api_key": "nope"}).status_code == 400
+    assert web.put("/api/v1/me/api-key", headers=h, json={"api_key": "sk-ant-test"}).status_code == 200
+    assert web.get("/api/v1/me", headers=h).json["has_api_key"] is True
+
+    new = "a new long test password"
+    r = web.post("/api/v1/me/password", headers=h, json={"current_password": "wrong", "new_password": new, "new_password_again": new})
+    assert r.status_code == 400
+    r = web.post("/api/v1/me/password", headers=h, json={"current_password": OTHER_PASSWORD, "new_password": new,
+                                                         "new_password_again": new})
+    assert r.status_code == 200
+    assert web.get("/api/v1/me", headers=h).status_code == 200  # this session stays
+    assert web.get("/api/v1/me", headers=_h(second["access"])).status_code == 401  # the other one ends
+
+    exp = web.get("/api/v1/me/export", headers=h)
+    assert exp.status_code == 200 and exp.mimetype == "application/zip"
+    names = zipfile.ZipFile(io.BytesIO(exp.data)).namelist()
+    assert "profile.json" in names and "medication_doses.csv" in names
+
+    assert web.post("/api/v1/me/delete", headers=h, json={"email": OTHER_EMAIL, "password": "wrong"}).status_code == 400
+    assert web.post("/api/v1/me/delete", headers=h, json={"email": OTHER_EMAIL, "password": new}).status_code == 200
+    assert accounts.find(OTHER_EMAIL) is None
+    assert web.get("/api/v1/me", headers=h).status_code == 401
+
+
+def test_home_charts_and_health_data(web, two_users):
+    h = _h(_token(1)["access"])
+    d = web.get("/api/v1/dashboard", headers=h)
+    assert d.status_code == 200 and d.json["glucose"]["last_7_days"]["readings"] == 24 and d.json["next_sync"]
+    assert [t["key"] for t in web.get("/api/v1/charts", headers=h).json] == ["glucose", "meals", "body", "labs"]
+    for tab in ("glucose", "meals", "body", "labs"):
+        r = web.get(f"/api/v1/charts/{tab}", headers=h)
+        assert r.status_code == 200 and r.json["tab"] == tab and isinstance(r.json["specs"], list)
+    assert web.get("/api/v1/charts/nope", headers=h).status_code == 404
+    assert web.get("/api/v1/readout?days=3", headers=h).status_code == 400
+    assert web.get("/api/v1/readout?days=30", headers=h).json["period"]["days"] == 30
+    assert web.get("/api/v1/glucose/summary?start=2026-02-01&end=2026-01-01", headers=h).status_code == 400
+    assert web.get("/api/v1/glucose/summary?bogus=1", headers=h).status_code == 400
+    for path in ("/glucose/trend?period=day", "/glucose/by-hour", "/meals?sort=rise", "/meals/trends?period=month", "/sleep",
+                 "/activity", "/workouts", "/body", "/blood-pressure", "/daily-summary", "/labs?analyte=Analyte",
+                 "/connections", "/uploads?limit=5", "/timezones"):
+        r = web.get("/api/v1" + path, headers=h)
+        assert r.status_code == 200, (path, r.json)
+    guide = web.get("/api/v1/labs/guide", headers=h)
+    assert guide.status_code == 200 and guide.mimetype == "text/markdown" and b"analyte" in guide.data
+
+
+def test_doses_labs_and_blood_pressure(web, db):
+    h = _h(_token(1)["access"])
+    r = web.post("/api/v1/doses", headers=h, json={"drug": " ExampleMed ", "when": "2026-12-01T08:00", "dose_mg": 5})
+    assert r.status_code == 200 and r.json["logged"] is True
+    r = web.post("/api/v1/doses", headers=h, json={"drug": "examplemed", "when": "2026-12-01T10:00"})
+    assert r.json["duplicate"] is True and "already logged" in r.json["message"]
+    assert web.post("/api/v1/doses", headers=h, json={"drug": "", "when": "2026-12-01T10:00"}).status_code == 400
+    assert web.post("/api/v1/doses", headers=h, data="not json").status_code == 400
+    assert web.get("/api/v1/doses?drug=examplemed", headers=h).json[0]["source"] == "app"
+
+    rows = [{"collected": "2025-03-14", "test": "Lipid panel", "analyte": "LDL", "value": "128", "units": "mg/dL"},
+            {"collected": "not a date", "analyte": "LDL", "value": "1"}]
+    dry = web.post("/api/v1/labs", headers=h, json={"results": rows, "dry_run": True}).json
+    assert dry["added"] == 1 and len(dry["rejected"]) == 1
+    assert web.get("/api/v1/labs", headers=h).json == []
+    done = web.post("/api/v1/labs", headers=h, json={"results": rows}).json
+    assert done["added"] == 1 and web.get("/api/v1/labs?analyte=LDL", headers=h).json[0]["value"] == "128"
+
+    bp = web.post("/api/v1/blood-pressure", headers=h, json={"readings": [{"when": "2026-11-20T07:30", "systolic": 121,
+                                                                           "diastolic": 79, "pulse": 60}]}).json
+    assert bp["added"] == 1
+    assert web.get("/api/v1/blood-pressure", headers=h).json[0]["systolic"] == 121
+    kinds = [u["kind"] for u in web.get("/api/v1/uploads", headers=h).json["uploads"]]
+    assert kinds == ["bp_app", "labs_app"]
+    assert web.get("/api/v1/uploads", headers=h).json["log_kinds"]["labs_app"] == "Lab results from the app"
+
+
+def test_uploads_use_the_web_import(web, db):
+    h = _h(_token(1)["access"])
+    r = web.post("/api/v1/uploads", headers=h, data={"file": (io.BytesIO(CLARITY), "export.csv")}, content_type="multipart/form-data")
+    assert r.status_code == 200 and r.json["ok"] is True and "1 new readings" in r.json["message"]
+    assert r.json["upload"]["kind"] == "clarity_csv" and r.json["upload"]["status"] == "ok"
+    r = web.post("/api/v1/uploads", headers=h, data={"file": (io.BytesIO(LABS), "labs.csv"), "kind": "clarity_csv"},
+                 content_type="multipart/form-data")
+    assert r.json["ok"] is False and "looks like a Lab results CSV" in r.json["message"]
+    assert web.post("/api/v1/uploads", headers=h, data={}, content_type="multipart/form-data").status_code == 400
+    web.application.config["MAX_CONTENT_LENGTH"] = 100
+    r = web.post("/api/v1/uploads", headers=h, data={"file": (io.BytesIO(b"x" * 500), "big.csv")}, content_type="multipart/form-data")
+    assert r.status_code == 413 and r.json["error"]["code"] == "too_large"
+    with session_scope() as s:
+        assert [(u.kind, u.status) for u in s.query(Upload).order_by(Upload.id)] == [
+            ("clarity_csv", "ok"), ("clarity_csv", "failed"), ("unknown", "failed")]
+
+
+def test_connections(web, db, monkeypatch):
+    from healthsync.collectors import garmin_bp
+    from tests.test_web import FakeGarmin
+
+    h = _h(_token(1)["access"])
+    c = web.get("/api/v1/connections", headers=h).json
+    assert c["connected"] == {"oura": False, "garmin": False, "garmin_bp": False} and c["mcp_url"] == "https://health.test/mcp"
+    assert web.put("/api/v1/connections/garmin/key", headers=h, json={"key": " "}).status_code == 400
+    assert web.put("/api/v1/connections/garmin/key", headers=h, json={"key": "made-up-key"}).status_code == 200
+    assert web.get("/api/v1/connections", headers=h).json["connected"]["garmin"] is True
+
+    real_start, real_finish = garmin_bp.start_login, garmin_bp.finish_login
+    monkeypatch.setattr(garmin_bp, "start_login", lambda e, p, st: real_start(e, p, st, factory=FakeGarmin))
+    monkeypatch.setattr(garmin_bp, "finish_login", lambda c, st: real_finish(c, st, factory=FakeGarmin))
+    r = web.post("/api/v1/connections/garmin-bp/start", headers=h, json={"email": "a@example.com", "password": "wrong"})
+    assert r.status_code == 400 and r.json["error"]["code"] == "garmin_login_failed"
+    r = web.post("/api/v1/connections/garmin-bp/start", headers=h, json={"email": "a@example.com", "password": "pw"})
+    assert r.json["status"] == "needs_code"
+    assert web.get("/api/v1/connections", headers=h).json["garmin_bp_code_pending"] is True
+    assert web.post("/api/v1/connections/garmin-bp/code", headers=h, json={"code": "123456"}).status_code == 200
+    assert web.get("/api/v1/connections", headers=h).json["connected"]["garmin_bp"] is True
+    assert web.delete("/api/v1/connections/garmin-bp", headers=h).status_code == 200
+    assert web.post("/api/v1/connections/garmin-bp/cancel", headers=h).status_code == 200
+
+
+
+def test_oura_from_the_app_is_finished_by_the_starter(web, two_users, monkeypatch):
+    from healthsync.collectors import oura
+
+    exchanged = []
+    monkeypatch.setattr(oura, "_token_request", lambda data: exchanged.append(data) or
+                        {"access_token": "a", "refresh_token": "r", "expires_at": 9e9})
+    a_tok = _token(1)
+    a, b = _h(a_tok["access"]), _h(_token(two_users)["access"])
+    url = web.post("/api/v1/connections/oura/start", headers=a).json["url"]
+    state = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["state"][0]
+
+    # Whoever's browser approves, the callback stores nothing and hands the code to the app.
+    browser = web.application.test_client()
+    assert browser.get("/oauth/oura/callback?state=guess&code=c").status_code == 400
+    back = browser.get(f"/oauth/oura/callback?state={state}&code=the-code")
+    assert back.status_code == 302
+    assert back.headers["Location"] == f"healthsync://oura/callback?code=the-code&state={state}"
+    assert b"Return to the app" in back.data
+    assert exchanged == []
+    for uid in (1, two_users):
+        assert not tenancy.user_token_store(uid).load("oura")
+
+    # Another user cannot finish it with their own token, nor can another session of the same user.
+    r = web.post("/api/v1/connections/oura/finish", headers=b, json={"code": "the-code", "state": state})
+    assert r.status_code == 400 and r.json["error"]["code"] == "invalid_state"
+    r = web.post("/api/v1/connections/oura/finish", headers=_h(_token(1)["access"]), json={"code": "the-code", "state": state})
+    assert r.status_code == 400
+    assert exchanged == [] and not tenancy.user_token_store(two_users).load("oura")
+
+    # The starter finishes it, once.
+    r = web.post("/api/v1/connections/oura/finish", headers=a, json={"code": "the-code", "state": state})
+    assert r.status_code == 200 and len(exchanged) == 1
+    assert web.get("/api/v1/connections", headers=a).json["connected"]["oura"] is True
+    assert web.get("/api/v1/connections", headers=b).json["connected"]["oura"] is False
+    r = web.post("/api/v1/connections/oura/finish", headers=a, json={"code": "the-code", "state": state})
+    assert r.status_code == 400 and len(exchanged) == 1
+    assert browser.get(f"/oauth/oura/callback?state={state}&code=c").status_code == 400  # used up
+
+
+def test_public_sign_up_reset_and_legal(web, monkeypatch):
+    monkeypatch.setattr(meal_tags, "check_api_key", lambda k: None if k.startswith("sk-ant-") else "Not a key.")
+    assert web.get("/api/v1/invites/nope").status_code == 410
+    token = accounts.create_invite(1, "pat@example.com")
+    info = web.get(f"/api/v1/invites/{token}").json
+    assert info["email"] == "pat@example.com" and info["email_locked"] is True and info["inviter"] == "Test Owner"
+    body = {"name": "Pat", "password": "pat's long password", "password_again": "pat's long password", "api_key": "sk-ant-x",
+            "accept_terms": False}
+    assert web.post(f"/api/v1/invites/{token}/accept", json=body).status_code == 400
+    r = web.post(f"/api/v1/invites/{token}/accept", json={**body, "accept_terms": True})
+    assert r.status_code == 201 and r.json["email"] == "pat@example.com"
+    assert web.post(f"/api/v1/invites/{token}/accept", json={**body, "accept_terms": True}).status_code == 410
+
+    assert web.post("/api/v1/password/forgot", json={"email": "pat@example.com"}).status_code == 202
+    reset = accounts.create_reset(accounts.find("pat@example.com").id)
+    assert web.get(f"/api/v1/password/reset/{reset}").json == {"email": "pat@example.com"}
+    r = web.post(f"/api/v1/password/reset/{reset}", json={"password": "a different password", "password_again": "nope"})
+    assert r.status_code == 400
+    r = web.post(f"/api/v1/password/reset/{reset}", json={"password": "a different password", "password_again": "a different password"})
+    assert r.status_code == 200 and accounts.authenticate("pat@example.com", "a different password")
+    assert web.get(f"/api/v1/password/reset/{reset}").status_code == 410
+
+    legal = web.get("/api/v1/legal").json
+    assert legal["terms"] and legal["privacy"] and legal["disclaimer_short"]
+    cfg = web.get("/api/v1/auth/config").json
+    assert cfg["client_id"] == APP_CLIENT_ID and cfg["resource"] == "https://health.test/api/v1" and APP_REDIRECT in cfg["redirect_uris"]
+
+
+def test_unknown_paths_are_json(web, db):
+    for path in ("/api/v1/nope", "/api/v1", "/api/v1/"):
+        r = web.get(path)
+        assert r.status_code == 404 and r.json["error"]["code"] == "not_found"
+
+
+def test_cors_only_for_local_development(web, db):
+    pre = web.options("/api/v1/me", headers={"Origin": "http://localhost:8081", "Access-Control-Request-Method": "GET"})
+    assert pre.status_code == 200 and pre.headers["Access-Control-Allow-Origin"] == "http://localhost:8081"
+    assert "Authorization" in pre.headers["Access-Control-Allow-Headers"]
+    other = web.options("/api/v1/me", headers={"Origin": "https://evil.test", "Access-Control-Request-Method": "GET"})
+    assert "Access-Control-Allow-Origin" not in other.headers
+    assert "Access-Control-Allow-Origin" not in web.get("/", headers={"Origin": "http://localhost:8081"}).headers
+
+
+def test_openapi_committed_matches_code(web):
+    from healthsync.web.api import openapi_text
+
+    committed = Path(__file__).resolve().parent.parent / "apps" / "api" / "openapi.json"
+    assert committed.read_text() == openapi_text(), "Run `healthsync openapi` and commit apps/api/openapi.json."
+    served = web.get("/api/v1/openapi.json")
+    assert served.status_code == 200 and served.json["openapi"] == "3.1.0"
+    assert "/api/v1/me" in served.json["paths"] and served.json["paths"]["/api/v1/me"]["get"]["security"]

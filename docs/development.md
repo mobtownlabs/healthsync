@@ -37,7 +37,8 @@ cd infra && npm ci && npx cdk synth
 | Chart specs and healthy ranges | `charts.py`, `lab_references.py`, `body_references.py` |
 | Meal grouping and nutrition estimates with Claude | `src/healthsync/meal_tags.py` |
 | Web app (Flask) | `src/healthsync/web/` |
-| Claude connector (MCP server with OAuth 2.1) | `src/healthsync/mcp_server/` |
+| Claude connector (MCP server with OAuth 2.1, also the app's sign-in) | `src/healthsync/mcp_server/` |
+| JSON API for the app, and its OpenAPI document (see [App API](api.html)) | `src/healthsync/web/api.py`, `apps/api/openapi.json` |
 | Containers, Caddy, timers and deploy scripts | `deploy/` |
 | AWS infrastructure (CDK, TypeScript) | `infra/` |
 

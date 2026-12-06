@@ -9,7 +9,7 @@ from __future__ import annotations
 from sqlalchemy import func, select
 
 from healthsync.db.models import User, session_scope
-from healthsync.security import hash_passphrase, verify_passphrase
+from healthsync.security import LoginThrottle, hash_passphrase, verify_passphrase
 
 MIN_PASSWORD = 12
 ROLES = ("owner", "admin", "member")
@@ -18,6 +18,10 @@ ROLE_LABELS = {"owner": "Owner", "admin": "Admin", "member": "Member"}
 
 class AccountError(ValueError):
     pass
+
+
+class PermissionDenied(AccountError):
+    """The signed-in account may not do this to that account (the API answers 403)."""
 
 
 def normalize_email(email: str) -> str:
@@ -115,6 +119,17 @@ def all_users() -> list[User]:
 
 
 SEXES = ("", "female", "male")
+COMMON_ZONES = [
+    "America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles",
+    "America/Anchorage", "Pacific/Honolulu", "Europe/London", "Europe/Paris", "Asia/Tokyo", "Australia/Sydney", "UTC",
+]
+
+
+def time_zones() -> list[str]:
+    """Every time zone the profile offers, sorted (the common ones are in COMMON_ZONES)."""
+    from zoneinfo import available_timezones
+
+    return sorted(z for z in available_timezones() if "/" in z and not z.startswith(("Etc/", "SystemV/")))
 PROFILE_FIELDS = ("name", "sex", "birth_date", "height_cm", "timezone", "medications", "drug_aliases")
 
 
@@ -155,11 +170,145 @@ def update_profile(user_id: int, **fields) -> None:
     forget_profile(user_id)
 
 
-def change_password(user_id: int, current: str, new: str) -> None:
+def change_password(user_id: int, current: str, new: str, confirm: str | None = None, keep_session: str | None = None) -> None:
+    """Change a password after checking the current one. Other app sign-ins end (as other browsers
+    do); keep_session names the app session making the change, which stays signed in."""
+    from healthsync.mcp_server.oauth import APP_CLIENT_ID, end_sessions
+
+    if confirm is not None and new != confirm:
+        raise AccountError("The two new passwords do not match.")
     user = get(user_id)
     if user is None or not verify_passphrase(current or "", user.password_hash):
         raise AccountError("Your current password is not right.")
     set_password(user_id, new)
+    end_sessions(user_id, client_id=APP_CLIENT_ID, keep_family=keep_session)
+
+
+def has_api_key(user_id: int) -> bool:
+    from healthsync import meal_tags
+    from healthsync.tenancy import user_token_store
+
+    return bool((user_token_store(user_id).load(meal_tags.API_KEY_NAME) or {}).get("key"))
+
+
+def save_api_key(user_id: int, key: str) -> None:
+    """Check an Anthropic API key with Anthropic, then store it. Raises AccountError if it fails."""
+    from datetime import datetime
+
+    from healthsync import meal_tags
+    from healthsync.tenancy import user_token_store
+
+    key = (key or "").strip()
+    problem = meal_tags.check_api_key(key)
+    if problem:
+        raise AccountError(problem)
+    user_token_store(user_id).save(meal_tags.API_KEY_NAME, {"key": key, "saved_at": datetime.now().isoformat()})
+
+
+def delete_confirmed(user_id: int, confirm_email: str, password: str) -> dict:
+    """Delete an account once the user has typed their own email and password."""
+    user = get(user_id)
+    if user is None:
+        raise AccountError("No such account.")
+    if normalize_email(confirm_email) != user.email:
+        raise AccountError("Type your own email to confirm.")
+    if authenticate(user.email, password) is None:
+        raise AccountError("Your password is not right.")
+    return delete_account(user_id)
+
+
+def sign_up(token: str, email: str, name: str, password: str, password2: str, api_key: str, accepted: bool) -> User:
+    """Create an account from an invite: the checks and steps of the sign-up page. The account
+    gets the inviter's time zone, the accepted terms version, its API key and its SQL views."""
+    from datetime import datetime, timezone
+
+    from healthsync import legal, meal_tags, sql_sandbox
+    from healthsync.db.models import get_engine
+
+    inv = open_invite(token)
+    if inv is None:
+        raise AccountError("This invite link has expired or was already used. Ask for a new one.")
+    inviter = get(inv.created_by) if inv.created_by else None
+    email = inv.email or email
+    api_key = (api_key or "").strip()
+    if not accepted:
+        raise AccountError("Please read the Terms of Use, the Privacy Policy and the disclaimer, then tick the box to accept them.")
+    if password != password2:
+        raise AccountError("The two passwords do not match.")
+    if len(password or "") < MIN_PASSWORD:
+        raise AccountError(f"Use a password of at least {MIN_PASSWORD} characters.")
+    if find(email):
+        raise AccountError("An account with that email already exists. Sign in instead.")
+    problem = meal_tags.check_api_key(api_key)
+    if problem:
+        raise AccountError(problem)
+    user = redeem_invite(token, email, password, name=name, timezone=(inviter.timezone if inviter else "UTC"),
+                         terms_accepted_at=datetime.now(timezone.utc), terms_version=legal.TERMS_VERSION)
+    from healthsync.tenancy import user_token_store
+
+    user_token_store(user.id).save(meal_tags.API_KEY_NAME, {"key": api_key, "saved_at": datetime.now().isoformat()})
+    with get_engine().begin() as conn:
+        sql_sandbox.ensure_user_views(conn, user.id)
+    return user
+
+
+def issue_invite(created_by: int, email: str, link_for) -> dict:
+    """Create an invite. With an email and mail set up it is sent; otherwise the link comes back
+    to be copied. link_for(token) builds the sign-up URL."""
+    from healthsync import mailer
+
+    token = create_invite(created_by, email)
+    url = link_for(token)
+    email = normalize_email(email)
+    me = get(created_by)
+    if email and mailer.send(email, "You're invited to healthsync", mailer.invite_text(url, me.name or me.email, INVITE_DAYS)):
+        return {"sent_to": email, "link": None}
+    return {"sent_to": None, "link": url, "only_for": email or None}
+
+
+def issue_reset_link(actor_id: int, target_id: int, link_for) -> dict:
+    """A password reset link for another account (admin_reset_link checks who may), emailed when
+    mail is set up, else returned to copy."""
+    from healthsync import mailer
+
+    url = link_for(admin_reset_link(actor_id, target_id))
+    target = get(target_id)
+    if mailer.send(target.email, "Reset your healthsync password", mailer.reset_text(url, RESET_HOURS)):
+        return {"sent_to": target.email, "link": None, "email": target.email}
+    return {"sent_to": None, "link": url, "email": target.email}
+
+
+# Reset emails per address and per visitor, so the forgot page cannot be used to flood an inbox.
+reset_throttle = LoginThrottle(per_email=3, per_ip=10, window=3600)
+
+
+def request_reset(email: str, ip: str, link_for) -> None:
+    """Email a reset link if the address has an account and mail is set up. Says nothing either
+    way, so it cannot be used to learn who has an account."""
+    from healthsync import mailer
+
+    email = normalize_email(email)
+    if not mailer.enabled() or reset_throttle.blocked(email, ip):
+        return
+    reset_throttle.fail(email, ip)
+    user = find(email)
+    if user is not None and user.password_hash != "!":
+        mailer.send(user.email, "Reset your healthsync password", mailer.reset_text(link_for(create_reset(user.id)), RESET_HOURS))
+
+
+def redeem_reset_checked(token: str, password: str, password2: str) -> User:
+    if password != password2:
+        raise AccountError("The two passwords do not match.")
+    return redeem_reset(token, password)
+
+
+def invite_info(token: str) -> dict | None:
+    """What the sign-up page shows about an open invite, or None if it expired or was used."""
+    inv = open_invite(token)
+    if inv is None:
+        return None
+    inviter = get(inv.created_by) if inv.created_by else None
+    return {"email": inv.email or "", "email_locked": bool(inv.email), "inviter": (inviter.name or inviter.email) if inviter else ""}
 
 
 # ---------------------------------------------------------------- invites and reset links
@@ -416,7 +565,7 @@ def can_manage(actor, target) -> bool:
 def _actor_and_target(actor_id: int, target_id: int):
     actor, target = get(actor_id), get(target_id)
     if actor is None or not actor.is_admin or actor.dormant:
-        raise AccountError("Only owners and admins can do that.")
+        raise PermissionDenied("Only owners and admins can do that.")
     if target is None:
         raise AccountError("No such account.")
     return actor, target
@@ -426,7 +575,7 @@ def set_role(actor_id: int, target_id: int, role: str) -> None:
     """Owners change roles. The last active owner keeps the owner role."""
     actor, target = _actor_and_target(actor_id, target_id)
     if not actor.is_owner:
-        raise AccountError("Only an owner can change roles.")
+        raise PermissionDenied("Only an owner can change roles.")
     if role not in ROLES:
         raise AccountError("Choose owner, admin or member.")
     if target.role == role:
@@ -445,7 +594,7 @@ def set_dormant(actor_id: int, target_id: int, dormant: bool) -> None:
 
     actor, target = _actor_and_target(actor_id, target_id)
     if not can_manage(actor, target):
-        raise AccountError("You cannot change that account.")
+        raise PermissionDenied("You cannot change that account.")
     if dormant == target.dormant:
         return
     if dormant and target.is_owner and _owner_count() <= 1:
@@ -462,7 +611,7 @@ def admin_delete(actor_id: int, target_id: int, confirm_email: str) -> dict:
     """Delete another account and everything stored for it, after the email is typed to confirm."""
     actor, target = _actor_and_target(actor_id, target_id)
     if not can_manage(actor, target):
-        raise AccountError("You cannot delete that account.")
+        raise PermissionDenied("You cannot delete that account.")
     if normalize_email(confirm_email) != target.email:
         raise AccountError(f"Type {target.email} to confirm.")
     result = delete_account(target.id)
@@ -473,7 +622,7 @@ def admin_delete(actor_id: int, target_id: int, confirm_email: str) -> dict:
 def admin_reset_link(actor_id: int, target_id: int) -> str:
     actor, target = _actor_and_target(actor_id, target_id)
     if not can_manage(actor, target):
-        raise AccountError("You cannot send that account a reset link.")
+        raise PermissionDenied("You cannot send that account a reset link.")
     token = create_reset(target.id)
     log_event(actor, target, "reset link")
     return token

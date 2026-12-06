@@ -11,7 +11,23 @@ import re
 from datetime import date
 from importlib import resources
 
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
+
+
+class LabRow(BaseModel):
+    """One lab result. Only collected, analyte and value are required."""
+
+    collected: str = Field(description="Collection date, YYYY-MM-DD")
+    analyte: str = Field(description="Standard analyte name from lab_import_guide, or the lab's own name")
+    value: str = Field(description="Result exactly as reported, e.g. 134, 5.4, <0.5, Negative")
+    test: str = Field("", description="Panel or order name, e.g. Lipid panel")
+    units: str = Field("", description="Units as reported, e.g. mg/dL")
+    ref_range: str = Field("", description="Reference range as printed, e.g. <100 or 65-99")
+    flag: str = Field("", description="H, L, A, C, or empty")
+    ordering_doctor: str = Field("", description="Ordering clinician, if shown")
+    source: str = Field("", description="portal, pdf, screenshot or spreadsheet")
+
 
 # Standard name -> other names labs use. The guide's table is generated from this.
 ANALYTES: dict[str, list[str]] = {
@@ -205,3 +221,26 @@ def guide(delivery: str = "csv") -> str:
     other = "mcp" if delivery == "csv" else "csv"
     text = re.sub(rf"<!-- delivery:{other} -->.*?<!-- /delivery -->\n?", "", text, flags=re.S)
     return re.sub(r"<!-- /?delivery(:\w+)? -->\n?", "", text)
+
+
+MAX_ROWS = 200
+
+
+def add_and_log(session, rows: list[dict], dry_run: bool = False, kind: str = "labs_mcp") -> dict:
+    """add_results, then record the import in the upload log (unless it is a dry run). Used by the
+    add_lab_results MCP tool ("labs_mcp") and the app's POST /api/v1/labs ("labs_app")."""
+    from healthsync import queries
+
+    result = add_results(session, rows, dry_run=dry_run)
+    if not dry_run:
+        span = " to ".join(result["dates"]) if result["dates"] else "no dates"
+        queries.record_upload(
+            session,
+            kind=kind,
+            filename="",
+            status="ok" if result["added"] or not result["rejected"] else "failed",
+            summary=f"{result['added']} lab results added, {result['already_stored']} already stored, "
+            f"{len(result['rejected'])} rejected; {span}.",
+            error="; ".join(f"row {r['row']}: {r['reason']}" for r in result["rejected"][:10]),
+        )
+    return result

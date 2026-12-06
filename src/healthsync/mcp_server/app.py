@@ -14,42 +14,19 @@ from mcp.server.auth.provider import AuthorizeError
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
-from pydantic import BaseModel, Field
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from healthsync import accounts, legal, queries
 from healthsync.config import get_settings
 from healthsync.db.models import session_scope
-from healthsync.mcp_server.oauth import SCOPE, OwnerOAuthProvider
+from healthsync.labs import LabRow
+from healthsync.mcp_server.oauth import APP_CLIENT_ID, SCOPE, OwnerOAuthProvider
 from healthsync.security import client_ip, throttle
+from healthsync.vitals import BPReading
 
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 
-
-class BPReading(BaseModel):
-    """One blood pressure reading."""
-
-    when: str = Field(description="Local date and time of the reading, e.g. 2026-11-20T07:30")
-    systolic: int = Field(description="Systolic pressure, mmHg")
-    diastolic: int = Field(description="Diastolic pressure, mmHg")
-    pulse: int | None = Field(None, description="Pulse, bpm, if shown")
-    source: str = Field("", description="garmin_bpm, clinic, or another short source name")
-    note: str = Field("", description="Optional note, e.g. arm or position")
-
-
-class LabRow(BaseModel):
-    """One lab result. Only collected, analyte and value are required."""
-
-    collected: str = Field(description="Collection date, YYYY-MM-DD")
-    analyte: str = Field(description="Standard analyte name from lab_import_guide, or the lab's own name")
-    value: str = Field(description="Result exactly as reported, e.g. 134, 5.4, <0.5, Negative")
-    test: str = Field("", description="Panel or order name, e.g. Lipid panel")
-    units: str = Field("", description="Units as reported, e.g. mg/dL")
-    ref_range: str = Field("", description="Reference range as printed, e.g. <100 or 65-99")
-    flag: str = Field("", description="H, L, A, C, or empty")
-    ordering_doctor: str = Field("", description="Ordering clinician, if shown")
-    source: str = Field("", description="portal, pdf, screenshot or spreadsheet")
 
 def instructions(settings=None) -> str:
     return """The signed-in user's personal health data: Stelo CGM glucose (every 5 min), meals logged in
@@ -116,15 +93,20 @@ def build_server() -> MCPServer:
             else:
                 throttle.fail(email, ip)
                 error = "That email and password do not match."
+        # The same page signs in Claude connectors and the healthsync app; only the wording differs.
+        if provider.pending_client(request_id) == APP_CLIENT_ID:
+            heading, lede, button = ("Sign in to the healthsync app", "Sign in with your healthsync account.", "Sign in")
+        else:
+            heading, lede, button = ("Connect Claude to your health data",
+                                     "Sign in with your healthsync account to let this Claude client read your data.", "Allow")
         page = f"""<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1">
 <title>healthsync sign in</title><style>body{{font:16px system-ui;max-width:360px;margin:15vh auto;padding:0 16px}}
 input,button{{font:inherit;width:100%;padding:10px;margin-top:8px;box-sizing:border-box}}.e{{color:#b00}}</style></head>
-<body><h2>Connect Claude to your health data</h2><p>Sign in with your healthsync account to let this Claude
-client read your data.</p>{f'<p class=e>{html.escape(error)}</p>' if error else ''}
+<body><h2>{heading}</h2><p>{lede}</p>{f'<p class=e>{html.escape(error)}</p>' if error else ''}
 <form method=post action="/mcp-login?request={html.escape(request_id)}">
 <input type=email name=email placeholder=Email autofocus autocomplete=username required>
 <input type=password name=password placeholder=Password autocomplete=current-password required>
-<button>Allow</button></form>
+<button>{button}</button></form>
 <p style="margin-top:24px;font-size:13px;background:#fbeaea;padding:8px 10px;border-radius:6px">{html.escape(legal.DISCLAIMER_SHORT)}
 <a href="/disclaimer" target=_blank>Read the disclaimer</a>. By signing in you agree to the
 <a href="/terms" target=_blank>Terms of Use</a> and <a href="/privacy" target=_blank>Privacy Policy</a>.</p>
@@ -259,22 +241,10 @@ client read your data.</p>{f'<p class=e>{html.escape(error)}</p>' if error else 
         skipped. With dry_run true nothing is saved. Send at most 200 rows per call."""
         from healthsync import labs
 
-        if len(results) > 200:
-            return {"error": "Send at most 200 rows per call."}
+        if len(results) > labs.MAX_ROWS:
+            return {"error": f"Send at most {labs.MAX_ROWS} rows per call."}
         with session_scope() as s:
-            result = labs.add_results(s, [r.model_dump() for r in results], dry_run=dry_run)
-            if not dry_run:
-                span = " to ".join(result["dates"]) if result["dates"] else "no dates"
-                queries.record_upload(
-                    s,
-                    kind="labs_mcp",
-                    filename="",
-                    status="ok" if result["added"] or not result["rejected"] else "failed",
-                    summary=f"{result['added']} lab results added, {result['already_stored']} already stored, "
-                    f"{len(result['rejected'])} rejected; {span}.",
-                    error="; ".join(f"row {r['row']}: {r['reason']}" for r in result["rejected"][:10]),
-                )
-        return result
+            return labs.add_and_log(s, [r.model_dump() for r in results], dry_run=dry_run, kind="labs_mcp")
 
     @server.tool(annotations=READ)
     def blood_pressure(start: str | None = None, end: str | None = None) -> list[dict]:
@@ -292,31 +262,16 @@ client read your data.</p>{f'<p class=e>{html.escape(error)}</p>' if error else 
         as a stored one is skipped. dry_run true saves nothing. At most 500 readings per call."""
         from healthsync import vitals
 
-        if len(readings) > 500:
-            return {"error": "Send at most 500 readings per call."}
+        if len(readings) > vitals.MAX_READINGS:
+            return {"error": f"Send at most {vitals.MAX_READINGS} readings per call."}
         with session_scope() as s:
-            result = vitals.add_readings(s, [r.model_dump() for r in readings], dry_run=dry_run)
-            if not dry_run:
-                queries.record_upload(
-                    s,
-                    kind="bp_mcp",
-                    filename="",
-                    status="ok" if result["added"] or not result["rejected"] else "failed",
-                    summary=f"{result['added']} blood pressure readings added, {result['already_stored']} already stored, "
-                    f"{len(result['rejected'])} rejected.",
-                    error="; ".join(f"row {r['row']}: {r['reason']}" for r in result["rejected"][:10]),
-                )
-        return result
+            return vitals.add_and_log(s, [r.model_dump() for r in readings], dry_run=dry_run, kind="bp_mcp")
 
     @server.tool(annotations=READ)
     def my_profile() -> dict:
         """The signed-in user's profile: name, time zone, age, sex, height and medications. Use it to
         interpret results (healthy ranges depend on age and sex) and to read dates in their time zone."""
-        from healthsync.tenancy import current_profile
-
-        p = current_profile()
-        return {"name": p.owner_name, "timezone": p.timezone, "age": p.age, "sex": p.sex or None,
-                "height_cm": p.height_cm or None, "medications": p.medication_list}
+        return queries.profile_summary()
 
     @server.tool(annotations=READ)
     def visit_readout(days: int = 90, end: str | None = None) -> dict:
@@ -331,10 +286,8 @@ client read your data.</p>{f'<p class=e>{html.escape(error)}</p>' if error else 
         what is missing from `data_gaps`, and include the `notes` caveats. Do not diagnose or suggest
         treatment changes; offer questions the user could ask the clinician instead.
         The printable version is the Readout page on the healthsync website."""
-        days = max(7, min(int(days), 730))
-        end_d = _d(end, date.today())
         with session_scope() as s:
-            return queries.visit_readout(s, end_d - timedelta(days=days - 1), end_d)
+            return queries.readout_for(s, days, _d(end, date.today()))
 
     @server.tool(annotations=READ)
     def sync_status() -> dict:
