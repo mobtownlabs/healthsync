@@ -9,22 +9,17 @@ from __future__ import annotations
 import functools
 import secrets
 import tempfile
-from datetime import datetime, timezone
-from zoneinfo import available_timezones
+from datetime import datetime
 
 from flask import abort, after_this_request, flash, redirect, request, send_file, session, url_for
 
 from healthsync import accounts, legal, mailer
 from healthsync.config import get_settings
-from healthsync.security import LoginThrottle, client_ip
+from healthsync.security import client_ip
 
-# Reset emails per address and per visitor, so the forgot page cannot be used to flood an inbox.
-reset_throttle = LoginThrottle(per_email=3, per_ip=10, window=3600)
+reset_throttle = accounts.reset_throttle
 
-COMMON_ZONES = [
-    "America/New_York", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles",
-    "America/Anchorage", "Pacific/Honolulu", "Europe/London", "Europe/Paris", "Asia/Tokyo", "Australia/Sydney", "UTC",
-]
+COMMON_ZONES = accounts.COMMON_ZONES
 
 API_KEY_HELP = """<p class=muted>healthsync uses Claude to group your meals into foods and estimate their nutrition. That runs on
 your own Anthropic API key, so the cost (usually a few cents a month) is billed to you. Create a key at
@@ -215,47 +210,23 @@ def register(app, render, login_required, csrf) -> None:
 
     @app.route("/invite/<token>", methods=["GET", "POST"])
     def signup(token: str):
-        from healthsync import meal_tags, sql_sandbox
-        from healthsync.db.models import get_engine
-        from healthsync.tenancy import user_token_store
-
-        inv = accounts.open_invite(token)
-        if inv is None:
+        info = accounts.invite_info(token)
+        if info is None:
             return render("<h1>This invite has expired</h1><p>The link was already used or is too old. Ask for a new one.</p>"), 410
-        inviter = accounts.get(inv.created_by) if inv.created_by else None
-        form = {"email": inv.email, "name": ""}
+        form = {"email": info["email"], "name": ""}
         if request.method == "POST":
             check_csrf()
-            form = {"email": inv.email or request.form.get("email", ""), "name": request.form.get("name", "")}
-            password, api_key = request.form.get("password", ""), request.form.get("api_key", "").strip()
-            problem = None
-            if request.form.get("accept") != "yes":
-                problem = "Please read the Terms of Use, the Privacy Policy and the disclaimer, then tick the box to accept them."
-            elif password != request.form.get("password2", ""):
-                problem = "The two passwords do not match."
-            elif len(password) < accounts.MIN_PASSWORD:
-                problem = f"Use a password of at least {accounts.MIN_PASSWORD} characters."
-            elif accounts.find(form["email"]):
-                problem = "An account with that email already exists. Sign in instead."
+            form = {"email": info["email"] or request.form.get("email", ""), "name": request.form.get("name", "")}
+            try:
+                user = accounts.sign_up(token, form["email"], form["name"], request.form.get("password", ""),
+                                        request.form.get("password2", ""), request.form.get("api_key", ""),
+                                        request.form.get("accept") == "yes")
+            except accounts.AccountError as exc:
+                flash(str(exc), "err")
             else:
-                problem = meal_tags.check_api_key(api_key)
-            if problem is None:
-                try:
-                    user = accounts.redeem_invite(token, form["email"], password, name=form["name"],
-                                                  timezone=(inviter.timezone if inviter else "UTC"),
-                                                  terms_accepted_at=datetime.now(timezone.utc),
-                                                  terms_version=legal.TERMS_VERSION)
-                except accounts.AccountError as exc:
-                    problem = str(exc)
-            if problem:
-                flash(problem, "err")
-            else:
-                user_token_store(user.id).save(meal_tags.API_KEY_NAME, {"key": api_key, "saved_at": datetime.now().isoformat()})
-                with get_engine().begin() as conn:
-                    sql_sandbox.ensure_user_views(conn, user.id)
                 sign_in(user)
                 return redirect(url_for("profile", welcome=1))
-        return render(SIGNUP, inviter=(inviter.name or inviter.email) if inviter else "", locked=bool(inv.email),
+        return render(SIGNUP, inviter=info["inviter"], locked=info["email_locked"],
                       notice=legal.DISCLAIMER_SHORT, accept_label=legal.ACCEPT_LABEL, **form)
 
     @app.get("/disclaimer")
@@ -283,32 +254,22 @@ def register(app, render, login_required, csrf) -> None:
             return render("<h1>This reset link has expired</h1><p>It was already used or is too old. Ask for a new one.</p>"), 410
         if request.method == "POST":
             check_csrf()
-            password = request.form.get("password", "")
-            if password != request.form.get("password2", ""):
-                flash("The two passwords do not match.", "err")
+            try:
+                accounts.redeem_reset_checked(token, request.form.get("password", ""), request.form.get("password2", ""))
+            except accounts.AccountError as exc:
+                flash(str(exc), "err")
             else:
-                try:
-                    accounts.redeem_reset(token, password)
-                except accounts.AccountError as exc:
-                    flash(str(exc), "err")
-                else:
-                    session.clear()
-                    flash("Password saved. Sign in with it now.")
-                    return redirect(url_for("login"))
+                session.clear()
+                flash("Password saved. Sign in with it now.")
+                return redirect(url_for("login"))
         return render(RESET, email=user.email)
 
     @app.route("/forgot", methods=["GET", "POST"])
     def forgot():
         if request.method == "POST" and mailer.enabled():
             check_csrf()
-            email = accounts.normalize_email(request.form.get("email", ""))
             ip = client_ip(request.headers.get("X-Forwarded-For"), request.remote_addr)
-            if not reset_throttle.blocked(email, ip):
-                reset_throttle.fail(email, ip)
-                user = accounts.find(email)
-                if user is not None and user.password_hash != "!":
-                    token = accounts.create_reset(user.id)
-                    mailer.send(user.email, "Reset your healthsync password", mailer.reset_text(link("reset_password", token), accounts.RESET_HOURS))
+            accounts.request_reset(request.form.get("email", ""), ip, lambda token: link("reset_password", token))
             # The same answer whether or not the email has an account.
             flash("If that email has an account, a link to reset the password is on its way.")
             return redirect(url_for("login"))
@@ -319,9 +280,6 @@ def register(app, render, login_required, csrf) -> None:
     @app.route("/profile", methods=["GET", "POST"])
     @login_required
     def profile():
-        from healthsync import meal_tags
-        from healthsync.tenancy import user_token_store
-
         uid = session["user_id"]
         if request.method == "POST":
             action = request.form.get("action")
@@ -338,25 +296,15 @@ def register(app, render, login_required, csrf) -> None:
                                             drug_aliases=request.form.get("drug_aliases", ""))
                     flash("Saved.")
                 elif action == "api_key":
-                    key = request.form.get("api_key", "").strip()
-                    problem = meal_tags.check_api_key(key)
-                    if problem:
-                        raise accounts.AccountError(problem)
-                    user_token_store(uid).save(meal_tags.API_KEY_NAME, {"key": key, "saved_at": datetime.now().isoformat()})
+                    accounts.save_api_key(uid, request.form.get("api_key", ""))
                     flash("API key saved.")
                 elif action == "password":
-                    if request.form.get("password", "") != request.form.get("password2", ""):
-                        raise accounts.AccountError("The two new passwords do not match.")
-                    accounts.change_password(uid, request.form.get("current", ""), request.form.get("password", ""))
+                    accounts.change_password(uid, request.form.get("current", ""), request.form.get("password", ""),
+                                             confirm=request.form.get("password2", ""))
                     session["pwv"] = accounts.password_version(accounts.get(uid))
                     flash("Password changed. Your other browsers are signed out.")
                 elif action == "delete":
-                    user = accounts.get(uid)
-                    if accounts.normalize_email(request.form.get("confirm_email", "")) != user.email:
-                        raise accounts.AccountError("Type your own email to confirm.")
-                    if accounts.authenticate(user.email, request.form.get("current", "")) is None:
-                        raise accounts.AccountError("Your password is not right.")
-                    accounts.delete_account(uid)
+                    accounts.delete_confirmed(uid, request.form.get("confirm_email", ""), request.form.get("current", ""))
                     session.clear()
                     flash("Your account and its data are deleted.")
                     return redirect(url_for("login"))
@@ -372,8 +320,8 @@ def register(app, render, login_required, csrf) -> None:
             ft=int(inches // 12) if inches else "",
             inch=f"{round((inches % 12) * 2) / 2:g}" if inches else "",
             common=COMMON_ZONES,
-            zones=sorted(z for z in available_timezones() if "/" in z and not z.startswith(("Etc/", "SystemV/"))),
-            has_key=bool((user_token_store(uid).load(meal_tags.API_KEY_NAME) or {}).get("key")),
+            zones=accounts.time_zones(),
+            has_key=accounts.has_api_key(uid),
             welcome=request.args.get("welcome") == "1",
         )
 
@@ -407,27 +355,22 @@ def register(app, render, login_required, csrf) -> None:
             action = request.form.get("action")
             try:
                 if action == "invite":
-                    email = request.form.get("email", "")
-                    token = accounts.create_invite(session["user_id"], email)
-                    url = link("signup", token)
-                    me = accounts.get(session["user_id"])
-                    if email and mailer.send(accounts.normalize_email(email), "You're invited to healthsync",
-                                             mailer.invite_text(url, me.name or me.email, accounts.INVITE_DAYS)):
-                        flash(f"Invite sent to {accounts.normalize_email(email)}.")
+                    sent = accounts.issue_invite(session["user_id"], request.form.get("email", ""), lambda t: link("signup", t))
+                    if sent["sent_to"]:
+                        flash(f"Invite sent to {sent['sent_to']}.")
                     else:
-                        shown = {"link": url, "link_title": "Invite link",
-                                 "link_note": "Send this to the person you are inviting." + (" It only works for " + accounts.normalize_email(email) + "." if email else "")}
+                        shown = {"link": sent["link"], "link_title": "Invite link",
+                                 "link_note": "Send this to the person you are inviting." + (" It only works for " + sent["only_for"] + "." if sent["only_for"] else "")}
                 elif action == "revoke":
                     accounts.revoke_invite(request.form.get("invite", ""))
                     flash("Invite cancelled.")
                 elif action == "reset":
-                    target = accounts.get(int(request.form.get("user", "0")))
-                    token = accounts.admin_reset_link(session["user_id"], target.id if target else 0)
-                    url = link("reset_password", token)
-                    if mailer.send(target.email, "Reset your healthsync password", mailer.reset_text(url, accounts.RESET_HOURS)):
-                        flash(f"Reset link sent to {target.email}.")
+                    sent = accounts.issue_reset_link(session["user_id"], int(request.form.get("user", "0") or 0),
+                                                     lambda t: link("reset_password", t))
+                    if sent["sent_to"]:
+                        flash(f"Reset link sent to {sent['sent_to']}.")
                     else:
-                        shown = {"link": url, "link_title": f"Password reset link for {target.email}",
+                        shown = {"link": sent["link"], "link_title": f"Password reset link for {sent['email']}",
                                  "link_note": f"Send this to them. It works for {accounts.RESET_HOURS} hours."}
                 elif action == "role":
                     accounts.set_role(session["user_id"], int(request.form.get("user", "0")), request.form.get("role", ""))

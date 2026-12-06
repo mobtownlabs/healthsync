@@ -631,10 +631,12 @@ def claude_connection(session: Session, user_id: int) -> dict:
     import time
 
     from healthsync.db.models import OAuthGrant
+    from healthsync.mcp_server.oauth import APP_CLIENT_ID
 
     grants = session.scalars(
-        # Live sign-ins are every grant past the pending and code stages that has not expired.
-        select(OAuthGrant).where(OAuthGrant.kind.not_in(["pending", "code"]), OAuthGrant.expires_at > time.time())
+        # Live sign-ins are unexpired access and refresh tokens; the healthsync app's own are not Claude.
+        select(OAuthGrant).where(OAuthGrant.kind.in_(["access", "refresh"]), OAuthGrant.client_id != APP_CLIENT_ID,
+                                 OAuthGrant.expires_at > time.time())
     ).all()
     mine = [g for g in grants if (g.data or {}).get("user_id") == user_id]
     return {"connected": bool(mine), "clients": len({g.client_id for g in mine})}
@@ -1044,4 +1046,58 @@ def visit_readout(session: Session, start: date, end: date) -> dict:
         **sections,
         "data_gaps": _readout_gaps(session, end, sections),
         "notes": VISIT_NOTES,
+    }
+
+
+READOUT_MIN_DAYS, READOUT_MAX_DAYS = 7, 730
+
+
+def readout_for(session: Session, days: int, end: date) -> dict:
+    """visit_readout for the `days` days ending `end`, with days held to 7 through 730."""
+    days = max(READOUT_MIN_DAYS, min(int(days), READOUT_MAX_DAYS))
+    return visit_readout(session, end - timedelta(days=days - 1), end)
+
+
+# ---------------------------------------------------------------- profile and home page
+
+
+def profile_summary() -> dict:
+    """The signed-in user's profile as Claude and the app see it."""
+    from healthsync.tenancy import current_profile
+
+    p = current_profile()
+    return {"name": p.owner_name, "timezone": p.timezone, "age": p.age, "sex": p.sex or None,
+            "height_cm": p.height_cm or None, "medications": p.medication_list}
+
+
+STALE_GLUCOSE_DAYS = 7
+
+
+def dashboard(session: Session, now: datetime | None = None) -> dict:
+    """What the home page shows: each automatic source with its traffic light, glucose freshness
+    and the latest 7 days of readings, recent uploads and doses, and the sync schedule."""
+    from healthsync import timefmt
+
+    status = sync_status(session)
+    for r in status:
+        r["health"] = connection_health(r, True)
+    fresh = glucose_freshness(session)
+    latest = fresh["latest_reading"]
+    week = None
+    if latest:
+        end = latest.date()
+        week = glucose_stats(session, end - timedelta(days=6), end)
+    now = now or datetime.now()
+    return {
+        "sync": status,
+        "glucose": {
+            "latest_reading": latest,
+            "last_upload": fresh["last_upload"],
+            "stale": latest is not None and (now - latest).days >= STALE_GLUCOSE_DAYS,
+            "last_7_days": week,
+        },
+        "recent_uploads": upload_history(session, 10),
+        "recent_doses": list(reversed(doses(session, date.today() - timedelta(days=60), date.today())[-5:])),
+        "schedule": timefmt.schedule_text(),
+        "next_sync": timefmt.next_sync(),
     }

@@ -1,7 +1,9 @@
 {$HEALTHSYNC_DOMAIN} {
 	encode gzip
 
-	# MCP server and its OAuth endpoints
+	# MCP server and its OAuth endpoints. The healthsync app signs in through these too
+	# (/authorize, /mcp-login, /token, /revoke); its JSON API (/api/v1) and the Oura
+	# callback are served by web below.
 	@mcp path /mcp /mcp/* /mcp-login /authorize /token /register /revoke /.well-known/*
 	handle @mcp {
 		reverse_proxy mcp:8001

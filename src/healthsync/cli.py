@@ -356,6 +356,16 @@ def mcp(port: int = 8081) -> None:
     uvicorn.run("healthsync.mcp_server.app:asgi_app", factory=True, host="127.0.0.1", port=port)
 
 
+@app.command("openapi")
+def openapi_cmd(out: Path = typer.Option(Path("apps/api/openapi.json"), help="Where to write it")) -> None:
+    """Write the /api/v1 OpenAPI document (the app generates its typed client from it)."""
+    from healthsync.web.api import openapi_text
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(openapi_text())
+    typer.echo(f"Wrote {out}")
+
+
 @app.command("status")
 def status() -> None:
     """Row counts per table."""

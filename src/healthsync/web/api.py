@@ -1,0 +1,1297 @@
+"""The JSON API, version 1, for the healthsync app (iOS, Android and web) at /api/v1.
+
+Every endpoint except a few public ones (invites, password reset, legal text, the OpenAPI
+document) needs `Authorization: Bearer <access token>` from the OAuth server, issued to the
+built-in client `healthsync-app` for the resource `{PUBLIC_URL}/api/v1`. Claude's MCP tokens
+are refused here, and these tokens are refused on /mcp (see mcp_server/oauth.py). The request
+runs as the token's user, so every query sees only that user's data (healthsync.tenancy).
+Cookies are never read, so there is no CSRF to guard against.
+
+Endpoints are declared with `@endpoint`, which also records them for the OpenAPI 3.1 document
+at /api/v1/openapi.json (committed as apps/api/openapi.json; `healthsync openapi` rewrites it).
+Request bodies and query strings are pydantic models. Responses are the plain dicts and lists
+from queries.py, accounts.py, charts.py and connections.py, the same ones the web pages and the
+MCP tools use. Errors are always {"error": {"code": ..., "message": ...}}.
+"""
+
+from __future__ import annotations
+
+import re
+import tempfile
+import typing
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from typing import Any, Callable, Literal
+
+from flask import Blueprint, Response, after_this_request, current_app, jsonify, request, send_file, url_for
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from werkzeug.exceptions import RequestEntityTooLarge
+
+from healthsync import accounts, charts, connections, legal, queries, tenancy, uploads
+from healthsync.db.models import session_scope
+from healthsync.labs import MAX_ROWS as MAX_LAB_ROWS
+from healthsync.labs import LabRow
+from healthsync.vitals import MAX_READINGS as MAX_BP_READINGS
+from healthsync.vitals import BPReading
+
+bp = Blueprint("api", __name__, url_prefix="/api/v1")
+PREFIX = "/api/v1"
+
+
+# ---------------------------------------------------------------- errors
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(message)
+        self.status, self.code, self.message = status, code, message
+
+
+def error_response(status: int, code: str, message: str, headers: dict | None = None):
+    resp = jsonify({"error": {"code": code, "message": message}})
+    resp.status_code = status
+    for k, v in (headers or {}).items():
+        resp.headers[k] = v
+    return resp
+
+
+def too_large():
+    return error_response(413, "too_large", f"File is larger than the {uploads.MAX_UPLOAD_MB} MB limit. Nothing was imported.")
+
+
+def _unauthorized(message: str = "Sign in again.") -> ApiError:
+    return ApiError(401, "unauthorized", message)
+
+
+def _validation_message(exc: ValidationError) -> str:
+    parts = []
+    for e in exc.errors()[:5]:
+        where = ".".join(str(x) for x in e.get("loc", ()) if x != "__root__")
+        parts.append(f"{where}: {e.get('msg', 'invalid')}" if where else e.get("msg", "invalid"))
+    return "; ".join(parts) or "The request is not valid."
+
+
+# ---------------------------------------------------------------- JSON
+
+
+def jsonable(value: Any) -> Any:
+    """Dates and datetimes as ISO text, tuples as lists, all the way down."""
+    if isinstance(value, dict):
+        return {str(k): jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [jsonable(v) for v in value]
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, BaseModel):
+        return jsonable(value.model_dump())
+    return value
+
+
+# ---------------------------------------------------------------- auth
+
+
+def _bearer_user() -> tuple[int, str | None]:
+    """The user id and session of a valid app access token, or ApiError 401. Fail closed: the
+    token must exist, be unexpired, belong to the app client, be for this API and name a user."""
+    from healthsync.mcp_server import oauth
+
+    header = request.headers.get("Authorization", "")
+    if not header.lower().startswith("bearer ") or not header[7:].strip():
+        raise _unauthorized("Sign in first. Send the access token as Authorization: Bearer <token>.")
+    raw = header[7:].strip()
+    tok = oauth.access_token_info(raw)
+    if tok is None:
+        raise _unauthorized("This access token is not valid or has expired. Refresh it or sign in again.")
+    if tok.client_id != oauth.APP_CLIENT_ID or not oauth.same_resource(tok.resource, oauth.api_resource()):
+        raise _unauthorized("This token was not issued for the healthsync API.")
+    if oauth.SCOPE not in (tok.scopes or []) or not (tok.subject and str(tok.subject).isdigit()):
+        raise _unauthorized("This token was not issued for the healthsync API.")
+    uid = int(tok.subject)
+    user = accounts.get(uid)
+    if user is None or user.dormant:
+        raise _unauthorized("This account no longer exists or is not active.")
+    return uid, oauth.session_of(raw)
+
+
+# ---------------------------------------------------------------- the endpoint registry
+
+
+@dataclass
+class Route:
+    method: str
+    path: str
+    name: str
+    summary: str
+    tag: str
+    auth: str
+    query: type[BaseModel] | None
+    body: type[BaseModel] | None
+    response: Any
+    status: int
+    multipart: dict | None
+    produces: str | None
+    description: str = ""
+    errors: list[int] = field(default_factory=list)
+
+
+ROUTES: list[Route] = []
+
+
+def endpoint(method: str, path: str, *, summary: str, tag: str, auth: Literal["user", "admin", "none"] = "user",
+             query: type[BaseModel] | None = None, body: type[BaseModel] | None = None, response: Any = None,
+             status: int = 200, multipart: dict | None = None, produces: str | None = None, errors: list[int] | None = None):
+    """Declare an API endpoint. The view gets path parameters, plus `q` (the parsed query model)
+    and `body` (the parsed JSON body model) when declared, and `uid` and `session` for signed-in
+    endpoints. It returns plain data (sent as JSON) or a Flask Response."""
+
+    def deco(fn: Callable) -> Callable:
+        flask_path = re.sub(r"\{(\w+)\}", r"<\1>", path)
+
+        def view(**kwargs):
+            try:
+                if auth != "none":
+                    uid, sess = _bearer_user()
+                    if auth == "admin" and not accounts.get(uid).is_admin:
+                        raise ApiError(403, "forbidden", "Only an admin can do this.")
+                    with tenancy.as_user(uid):
+                        result = _call(fn, kwargs, uid, sess)
+                else:
+                    result = _call(fn, kwargs, None, None)
+            except ApiError as exc:
+                headers = {"WWW-Authenticate": 'Bearer error="invalid_token"'} if exc.status == 401 else None
+                return error_response(exc.status, exc.code, exc.message, headers)
+            if isinstance(result, Response):
+                return result
+            data = jsonable(result)
+            if current_app.testing and response is not None:
+                TypeAdapter(response).validate_python(data)  # the OpenAPI document must match what is sent
+            resp = jsonify(data)
+            resp.status_code = status
+            return resp
+
+        def _call(fn, kwargs, uid, sess):
+            args = dict(kwargs)
+            try:
+                if query is not None:
+                    args["q"] = query.model_validate({k: v for k, v in request.args.items() if v != ""})
+                if body is not None:
+                    payload = request.get_json(silent=True)
+                    if not isinstance(payload, dict):
+                        raise ApiError(400, "invalid_request", "Send a JSON object body with Content-Type: application/json.")
+                    args["body"] = body.model_validate(payload)
+                if auth != "none":
+                    args["uid"], args["session"] = uid, sess
+                return fn(**args)
+            except ValidationError as exc:
+                raise ApiError(400, "invalid_request", _validation_message(exc)) from None
+            except accounts.AccountError as exc:
+                raise ApiError(400, "invalid", str(exc)) from None
+            except RequestEntityTooLarge:
+                raise ApiError(413, "too_large", uploads.record_too_large(request.content_length) if uid else
+                               f"File is larger than the {uploads.MAX_UPLOAD_MB} MB limit.") from None
+
+        view.__name__ = fn.__name__
+        bp.add_url_rule(flask_path, endpoint=fn.__name__, view_func=view, methods=[method])
+        ROUTES.append(Route(method, path, fn.__name__, summary, tag, auth, query, body, response, status, multipart, produces,
+                            description=(fn.__doc__ or "").strip(), errors=errors or []))
+        return fn
+
+    return deco
+
+
+# ---------------------------------------------------------------- request and response models
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Message(BaseModel):
+    message: str
+
+
+class ErrorDetail(BaseModel):
+    code: str = Field(description="Stable, machine-readable, e.g. unauthorized, invalid_request, not_found")
+    message: str = Field(description="A sentence to show the user")
+
+
+class ErrorBody(BaseModel):
+    error: ErrorDetail
+
+
+class Range(Strict):
+    start: date | None = Field(None, description="First day, YYYY-MM-DD, in the user's time zone")
+    end: date | None = Field(None, description="Last day, YYYY-MM-DD. Default today")
+
+
+def _span(q: Range, days: int) -> tuple[date, date]:
+    end = q.end or date.today()
+    start = q.start or end - timedelta(days=days - 1)
+    if start > end:
+        raise ApiError(400, "invalid_request", "start is after end.")
+    return start, end
+
+
+class Me(BaseModel):
+    id: int
+    email: str
+    name: str
+    role: Literal["owner", "admin", "member"]
+    is_admin: bool = Field(description="Owners and admins, who can use the admin endpoints")
+    sex: str = Field(description="female, male, or empty when not set")
+    birth_date: str = Field(description="YYYY-MM-DD, or empty")
+    height_cm: float = Field(description="0 when not set")
+    timezone: str
+    medications: str = Field(description="Comma-separated, as typed")
+    drug_aliases: str = Field(description="alias=standard name pairs, comma-separated")
+    medication_list: list[str]
+    age: int | None
+    has_api_key: bool = Field(description="Whether an Anthropic API key is saved (it is never sent back)")
+    terms_version: str | None
+
+
+def _me(uid: int) -> dict:
+    user = accounts.get(uid)
+    prof = tenancy.profile_of(user)
+    return {"id": user.id, "email": user.email, "name": user.name or "", "role": user.role, "is_admin": bool(user.is_admin),
+            "sex": user.sex or "", "birth_date": user.birth_date or "", "height_cm": user.height_cm or 0.0,
+            "timezone": user.timezone or "UTC", "medications": user.medications or "", "drug_aliases": user.drug_aliases or "",
+            "medication_list": prof.medication_list, "age": prof.age, "has_api_key": accounts.has_api_key(uid),
+            "terms_version": user.terms_version}
+
+
+class ProfilePatch(Strict):
+    name: str | None = None
+    sex: Literal["", "female", "male"] | None = None
+    birth_date: str | None = Field(None, description="YYYY-MM-DD, or empty to clear")
+    height_cm: float | None = Field(None, description="90 to 250, or 0 to clear")
+    timezone: str | None = Field(None, description="An IANA time zone, e.g. America/New_York")
+    medications: str | None = Field(None, description="Comma-separated")
+    drug_aliases: str | None = Field(None, description="alias=standard name pairs, comma-separated")
+
+
+class TimeZones(BaseModel):
+    common: list[str]
+    all: list[str]
+
+
+class PasswordChange(Strict):
+    current_password: str
+    new_password: str = Field(description=f"At least {accounts.MIN_PASSWORD} characters")
+    new_password_again: str
+
+
+class ApiKeyIn(Strict):
+    api_key: str = Field(description="An Anthropic API key, sk-ant-...; checked with Anthropic before saving")
+
+
+class DeleteAccount(Strict):
+    email: str = Field(description="The account's own email, typed to confirm")
+    password: str
+
+
+class AuthConfig(BaseModel):
+    client_id: str
+    authorization_endpoint: str
+    token_endpoint: str
+    revocation_endpoint: str
+    scope: str
+    resource: str
+    code_challenge_method: str
+    redirect_uris: list[str] = Field(description="Allowed redirect URIs. Entries ending :// allow any URI with that scheme; "
+                                                 "http://localhost and http://127.0.0.1 allow any port")
+
+
+class InviteInfo(BaseModel):
+    email: str
+    email_locked: bool
+    inviter: str
+    min_password: int
+    disclaimer_short: str
+    accept_label: str
+
+
+class SignUp(Strict):
+    email: str = Field("", description="Ignored when the invite is for one address")
+    name: str = ""
+    password: str
+    password_again: str
+    api_key: str
+    accept_terms: bool = Field(description="Accepts the Terms of Use, Privacy Policy and disclaimer")
+
+
+class SignedUp(BaseModel):
+    id: int
+    email: str
+    message: str
+
+
+class EmailIn(Strict):
+    email: str
+
+
+class ResetInfo(BaseModel):
+    email: str
+
+
+class NewPassword(Strict):
+    password: str
+    password_again: str
+
+
+class LegalSection(BaseModel):
+    heading: str
+    paragraphs: list[str | list[str]] = Field(description="A paragraph, or a list of bullet items")
+
+
+class LegalText(BaseModel):
+    disclaimer_short: str
+    disclaimer: list[str]
+    terms: list[LegalSection]
+    privacy: list[LegalSection]
+    accept_label: str
+    effective_date: str
+    version: str
+    copyright: str
+
+
+class Light(BaseModel):
+    level: Literal["ok", "stale", "error", "off"]
+    label: str
+
+
+class SyncSource(BaseModel):
+    source: str
+    label: str
+    brings: str
+    last_success: str | None
+    last_error: str | None
+    fix: str
+    data_through: str | None
+    health: Light | None = None
+
+
+class UploadRecord(BaseModel):
+    uploaded_at: str | None
+    kind: str
+    filename: str
+    size_bytes: int | None
+    status: Literal["ok", "failed"]
+    summary: str
+    error: str
+
+
+class Dose(BaseModel):
+    ts: str = Field(description="Local time, YYYY-MM-DDTHH:MM")
+    drug: str
+    dose_mg: float | None
+    note: str | None
+    source: str | None
+
+
+class GlucoseWeek(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    start: str
+    end: str
+    readings: int
+
+
+class DashboardGlucose(BaseModel):
+    latest_reading: str | None
+    last_upload: str | None
+    stale: bool = Field(description="True when the newest reading is 7 or more days old: time to upload a Clarity export")
+    last_7_days: dict | None = Field(description="glucose_stats for the 7 days ending at the newest reading")
+
+
+class Dashboard(BaseModel):
+    sync: list[SyncSource]
+    glucose: DashboardGlucose
+    recent_uploads: list[UploadRecord]
+    recent_doses: list[Dose] = Field(description="Up to 5 doses from the last 60 days, newest first")
+    schedule: str
+    next_sync: str
+
+
+class ChartTab(BaseModel):
+    key: str
+    label: str
+
+
+class ChartsPage(BaseModel):
+    tab: str
+    label: str
+    specs: list[dict] = Field(description="Chart specs as charts.build returns them, drawn by web/static/charts.js")
+    glucose_span: list[str] | None
+    last_synced: str | None
+    empty_message: str
+
+
+class ReadoutQuery(Strict):
+    days: int = Field(90, ge=queries.READOUT_MIN_DAYS, le=queries.READOUT_MAX_DAYS)
+    end: date | None = None
+
+
+class DayQuery(Strict):
+    day: date | None = Field(None, description="Default today")
+
+
+class TrendQuery(Range):
+    period: Literal["day", "week"] = "week"
+
+
+class MealsQuery(Range):
+    sort: Literal["time", "rise"] = "time"
+
+
+class MealTrendsQuery(Range):
+    period: Literal["day", "week", "month"] = "week"
+
+
+class MealTrends(BaseModel):
+    note: str
+    period: str
+    rows: list[dict]
+
+
+class BodyAndFitness(BaseModel):
+    weight: list[dict]
+    fitness: list[dict]
+
+
+class DosesQuery(Range):
+    drug: str | None = None
+    limit: int = Field(200, ge=1, le=5000)
+
+
+class DoseIn(Strict):
+    drug: str
+    when: datetime = Field(description="Local time, e.g. 2026-12-05T08:00")
+    dose_mg: float | None = Field(None, ge=0)
+    note: str = Field("", max_length=500)
+
+
+class DoseLogged(BaseModel):
+    logged: bool
+    duplicate: bool = Field(description="True when the same drug was already logged within 6 hours; nothing was added")
+    drug: str
+    ts: str
+    dose_mg: float | None
+    message: str
+
+
+class LabsQuery(Strict):
+    analyte: str | None = None
+
+
+class LabResultRow(BaseModel):
+    collected: str
+    test: str | None
+    analyte: str
+    value: str
+    units: str | None
+    ref_range: str | None
+    flag: str | None
+    ordering_doctor: str | None
+
+
+class Rejected(BaseModel):
+    row: int
+    reason: str
+
+
+class LabsIn(Strict):
+    results: list[LabRow] = Field(max_length=MAX_LAB_ROWS)
+    dry_run: bool = False
+
+
+class LabsAdded(BaseModel):
+    dry_run: bool
+    received: int
+    added: int
+    already_stored: int
+    rejected: list[Rejected]
+    renamed_to_standard: list[str]
+    dates: list[str]
+
+
+class BPIn(Strict):
+    readings: list[BPReading] = Field(max_length=MAX_BP_READINGS)
+    dry_run: bool = False
+
+
+class BPAdded(BaseModel):
+    dry_run: bool
+    received: int
+    added: int
+    already_stored: int
+    rejected: list[Rejected]
+    span: list[str]
+
+
+class UploadsQuery(Strict):
+    limit: int = Field(20, ge=1, le=200)
+
+
+class UploadsPage(BaseModel):
+    uploads: list[UploadRecord]
+    kinds: dict[str, str] = Field(description="Kinds a file upload may be, with labels")
+    log_kinds: dict[str, str] = Field(description="Labels for every kind in the upload log")
+    max_mb: int
+    latest_glucose_reading: str | None
+    last_clarity_upload: str | None
+
+
+class UploadResult(BaseModel):
+    ok: bool
+    message: str
+    upload: UploadRecord | None
+
+
+class ClaudeConnection(BaseModel):
+    connected: bool
+    clients: int
+
+
+class Connections(BaseModel):
+    status: dict[str, SyncSource]
+    connected: dict[str, bool]
+    health: dict[str, Light]
+    summary: Literal["ok", "stale", "error"]
+    garmin_key_saved: str | None
+    garmin_bp_code_pending: bool = Field(description="Garmin sent a one-time code; send it to /connections/garmin-bp/code")
+    claude: ClaudeConnection
+    next_sync: str
+    mcp_url: str
+
+
+class UrlOut(BaseModel):
+    url: str
+
+
+class GarminKeyIn(Strict):
+    key: str
+
+
+class GarminLogin(Strict):
+    email: str
+    password: str = Field(description="Passed to Garmin and never stored")
+
+
+class GarminLoginResult(BaseModel):
+    status: Literal["ok", "needs_code"]
+    message: str
+
+
+class CodeIn(Strict):
+    code: str
+
+
+class AdminUser(BaseModel):
+    id: int
+    email: str
+    name: str
+    role: Literal["owner", "admin", "member"]
+    is_admin: bool
+    dormant: bool
+    disabled_at: str | None
+    created_at: str | None
+    can_manage: bool = Field(description="Whether the signed-in admin may send a reset link, make dormant, reactivate or delete it")
+    can_change_role: bool = Field(description="Only owners change roles, and not their own")
+
+
+class RoleIn(Strict):
+    role: Literal["owner", "admin", "member"]
+
+
+class ConfirmEmail(Strict):
+    email: str = Field(description="The account's email, typed to confirm")
+
+
+class AccountEvent(BaseModel):
+    at: str | None
+    actor_email: str
+    action: str = Field(description="role, dormant, reactivated, deleted or reset link")
+    detail: str
+    target_email: str
+
+
+def _admin_user(actor, u) -> dict:
+    return {"id": u.id, "email": u.email, "name": u.name or "", "role": u.role, "is_admin": bool(u.is_admin),
+            "dormant": bool(u.dormant), "disabled_at": u.disabled_at, "created_at": u.created_at,
+            "can_manage": accounts.can_manage(actor, u), "can_change_role": bool(actor.is_owner and actor.id != u.id)}
+
+
+def _user_id(user_id: str) -> int:
+    if not user_id.isdigit():
+        raise ApiError(404, "not_found", "No such account.")
+    return int(user_id)
+
+
+class PendingInvite(BaseModel):
+    id: str = Field(description="Use to cancel the invite")
+    email: str = Field(description="Empty when anyone with the link may use it")
+    expires: str
+
+
+class InviteIn(Strict):
+    email: str = Field("", description="Optional. Locks the invite to this address and emails it when mail is set up")
+
+
+class LinkOut(BaseModel):
+    sent_to: str | None = Field(description="Set when the link was emailed")
+    link: str | None = Field(description="Set when it was not emailed. Show it once for the admin to copy")
+
+
+# ---------------------------------------------------------------- auth and account
+
+
+@endpoint("GET", "/auth/config", summary="OAuth settings the app signs in with", tag="Auth", auth="none", response=AuthConfig)
+def auth_config():
+    """Everything the app needs to run the OAuth 2.1 authorization code flow with PKCE (S256)."""
+    from healthsync.config import get_settings
+    from healthsync.mcp_server import oauth
+
+    base = get_settings().public_url.rstrip("/")
+    return {"client_id": oauth.APP_CLIENT_ID, "authorization_endpoint": base + "/authorize", "token_endpoint": base + "/token",
+            "revocation_endpoint": base + "/revoke", "scope": oauth.SCOPE, "resource": oauth.api_resource(),
+            "code_challenge_method": "S256", "redirect_uris": oauth.app_redirects()}
+
+
+@endpoint("POST", "/auth/revoke", summary="Sign out", tag="Auth", response=Message)
+def revoke(uid, session):
+    """Ends this sign-in session. Its access token and refresh token stop working. Other devices stay signed in."""
+    from healthsync.mcp_server import oauth
+
+    raw = request.headers.get("Authorization", "")[7:].strip()
+    if session:
+        oauth.end_sessions(uid, client_id=oauth.APP_CLIENT_ID, family=session)
+    else:
+        oauth._drop(raw)
+    return {"message": "Signed out."}
+
+
+@endpoint("GET", "/me", summary="The signed-in account and profile", tag="Account", response=Me)
+def me(uid, session):
+    return _me(uid)
+
+
+@endpoint("GET", "/timezones", summary="Time zones the profile accepts", tag="Account", response=TimeZones)
+def timezones(uid, session):
+    return {"common": accounts.COMMON_ZONES, "all": accounts.time_zones()}
+
+
+@endpoint("PATCH", "/me", summary="Change profile fields", tag="Account", body=ProfilePatch, response=Me)
+def update_me(uid, session, body: ProfilePatch):
+    """Send only the fields to change. Checked as on the Profile page."""
+    fields = body.model_dump(exclude_unset=True)
+    if any(v is None for v in fields.values()):
+        raise ApiError(400, "invalid_request", "Send a value for each field, or leave the field out.")
+    if fields:
+        accounts.update_profile(uid, **fields)
+    return _me(uid)
+
+
+@endpoint("POST", "/me/password", summary="Change the password", tag="Account", body=PasswordChange, response=Message)
+def change_password(uid, session, body: PasswordChange):
+    """Other app sign-ins and browsers are signed out. This session stays signed in."""
+    accounts.change_password(uid, body.current_password, body.new_password, confirm=body.new_password_again, keep_session=session)
+    return {"message": "Password changed. Your other devices and browsers are signed out."}
+
+
+@endpoint("PUT", "/me/api-key", summary="Save an Anthropic API key", tag="Account", body=ApiKeyIn, response=Message)
+def save_api_key(uid, session, body: ApiKeyIn):
+    """Checked with Anthropic first. Stored encrypted and never sent back."""
+    accounts.save_api_key(uid, body.api_key)
+    return {"message": "API key saved."}
+
+
+@endpoint("GET", "/me/export", summary="Download all of my data", tag="Account", produces="application/zip")
+def export(uid, session):
+    """A zip with one CSV per kind of data and profile.json. Tokens and the password are left out."""
+    tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
+    tmp.close()
+    accounts.export_zip(uid, tmp.name)
+
+    @after_this_request
+    def cleanup(resp):
+        import os
+
+        try:
+            os.unlink(tmp.name)
+        except OSError:
+            pass
+        return resp
+
+    return send_file(tmp.name, mimetype="application/zip", as_attachment=True,
+                     download_name=f"healthsync-export-{datetime.now():%Y-%m-%d}.zip")
+
+
+@endpoint("POST", "/me/delete", summary="Delete the account and all its data", tag="Account", body=DeleteAccount, response=Message)
+def delete_me(uid, session, body: DeleteAccount):
+    """Needs the account's own email and password. Cannot be undone; every sign-in ends."""
+    accounts.delete_confirmed(uid, body.email, body.password)
+    return {"message": "Your account and its data are deleted."}
+
+
+# ---------------------------------------------------------------- public: invites, reset, legal
+
+
+def _link(endpoint_name: str, token: str) -> str:
+    from healthsync.config import get_settings
+
+    return get_settings().public_url.rstrip("/") + url_for(endpoint_name, token=token)
+
+
+@endpoint("GET", "/invites/{token}", summary="Check an invite link", tag="Sign-up", auth="none", response=InviteInfo, errors=[410])
+def invite(token: str):
+    info = accounts.invite_info(token)
+    if info is None:
+        raise ApiError(410, "expired", "This invite link has expired or was already used. Ask for a new one.")
+    return {**info, "min_password": accounts.MIN_PASSWORD, "disclaimer_short": legal.DISCLAIMER_SHORT,
+            "accept_label": legal.ACCEPT_LABEL}
+
+
+@endpoint("POST", "/invites/{token}/accept", summary="Create an account from an invite", tag="Sign-up", auth="none",
+          body=SignUp, response=SignedUp, status=201, errors=[410])
+def accept_invite(token: str, body: SignUp):
+    """Creates the account. The app then signs in with the OAuth flow as usual."""
+    if accounts.invite_info(token) is None:
+        raise ApiError(410, "expired", "This invite link has expired or was already used. Ask for a new one.")
+    user = accounts.sign_up(token, body.email, body.name, body.password, body.password_again, body.api_key, body.accept_terms)
+    return {"id": user.id, "email": user.email, "message": "Account created. Sign in to continue."}
+
+
+@endpoint("POST", "/password/forgot", summary="Email a password reset link", tag="Sign-up", auth="none", body=EmailIn,
+          response=Message, status=202)
+def forgot(body: EmailIn):
+    """The same answer whether or not the email has an account. Without email set up, ask an admin for a link."""
+    from healthsync import mailer
+    from healthsync.security import client_ip
+
+    ip = client_ip(request.headers.get("X-Forwarded-For"), request.remote_addr)
+    accounts.request_reset(body.email, ip, lambda t: _link("reset_password", t))
+    if not mailer.enabled():
+        return {"message": "Ask the person who invited you to healthsync for a password reset link."}
+    return {"message": "If that email has an account, a link to reset the password is on its way."}
+
+
+@endpoint("GET", "/password/reset/{token}", summary="Check a password reset link", tag="Sign-up", auth="none",
+          response=ResetInfo, errors=[410])
+def reset_info(token: str):
+    user = accounts.reset_user(token)
+    if user is None:
+        raise ApiError(410, "expired", "This reset link has expired or was already used. Ask for a new one.")
+    return {"email": user.email}
+
+
+@endpoint("POST", "/password/reset/{token}", summary="Choose a new password with a reset link", tag="Sign-up", auth="none",
+          body=NewPassword, response=Message, errors=[410])
+def reset_password(token: str, body: NewPassword):
+    """Every sign-in of the account ends, Claude's and the app's included."""
+    if accounts.reset_user(token) is None:
+        raise ApiError(410, "expired", "This reset link has expired or was already used. Ask for a new one.")
+    accounts.redeem_reset_checked(token, body.password, body.password_again)
+    return {"message": "Password saved. Sign in with it now."}
+
+
+@endpoint("GET", "/legal", summary="Disclaimer, Terms of Use and Privacy Policy", tag="Sign-up", auth="none", response=LegalText)
+def legal_text():
+    def sections(items):
+        return [{"heading": h, "paragraphs": list(p)} for h, p in items]
+
+    return {"disclaimer_short": legal.DISCLAIMER_SHORT, "disclaimer": legal.DISCLAIMER, "terms": sections(legal.TERMS),
+            "privacy": sections(legal.PRIVACY), "accept_label": legal.ACCEPT_LABEL, "effective_date": legal.EFFECTIVE_DATE,
+            "version": legal.TERMS_VERSION, "copyright": legal.COPYRIGHT}
+
+
+# ---------------------------------------------------------------- home, charts, readout
+
+
+@endpoint("GET", "/dashboard", summary="What the home page shows", tag="Home", response=Dashboard)
+def dashboard(uid, session):
+    """Sync status with traffic lights, glucose freshness and the last 7 days, recent uploads and doses, next sync."""
+    with session_scope() as s:
+        return queries.dashboard(s)
+
+
+@endpoint("GET", "/charts", summary="The chart tabs", tag="Charts", response=list[ChartTab])
+def chart_tabs(uid, session):
+    return [{"key": k, "label": v} for k, v in charts.TABS.items()]
+
+
+@endpoint("GET", "/charts/{tab}", summary="One tab of charts", tag="Charts", response=ChartsPage, errors=[404])
+def chart_tab(tab: str, uid, session):
+    """The same chart specs the web Charts page draws, built from the current data."""
+    if tab not in charts.TABS:
+        raise ApiError(404, "not_found", f"No chart tab {tab}. Use one of {', '.join(charts.TABS)}.")
+    with session_scope() as s:
+        return charts.page(s, tab)
+
+
+@endpoint("GET", "/readout", summary="Visit readout for a clinician", tag="Home", query=ReadoutQuery, response=dict)
+def readout(uid, session, q: ReadoutQuery):
+    """The last `days` days (7 to 730, default 90) compared with the period before. The Readout page and the
+    visit_readout MCP tool show the same."""
+    with session_scope() as s:
+        return queries.readout_for(s, q.days, q.end or date.today())
+
+
+@endpoint("GET", "/daily-summary", summary="Everything for one day", tag="Home", query=DayQuery, response=dict)
+def daily_summary(uid, session, q: DayQuery):
+    with session_scope() as s:
+        return queries.daily_summary(s, q.day or date.today())
+
+
+# ---------------------------------------------------------------- health data
+
+
+@endpoint("GET", "/glucose/summary", summary="CGM summary for a date range", tag="Glucose", query=Range, response=dict)
+def glucose_summary(uid, session, q: Range):
+    """Mean, GMI, SD, CV, time in 70 to 140 and 70 to 145, time above 180, overnight median. Default last 14 days."""
+    with session_scope() as s:
+        return queries.glucose_stats(s, *_span(q, 14))
+
+
+@endpoint("GET", "/glucose/trend", summary="Glucose stats per day or week", tag="Glucose", query=TrendQuery, response=list[dict])
+def glucose_trend(uid, session, q: TrendQuery):
+    """Weeks start Sunday. Default last 90 days."""
+    with session_scope() as s:
+        return queries.glucose_by_period(s, *_span(q, 90), q.period)
+
+
+@endpoint("GET", "/glucose/by-hour", summary="Glucose percentiles by hour of day", tag="Glucose", query=Range, response=list[dict])
+def glucose_by_hour(uid, session, q: Range):
+    """25th, 50th and 75th percentile by hour. Default last 30 days."""
+    with session_scope() as s:
+        return queries.glucose_by_hour(s, *_span(q, 30))
+
+
+@endpoint("GET", "/meals", summary="Meals with their glucose response", tag="Meals", query=MealsQuery, response=list[dict])
+def meals(uid, session, q: MealsQuery):
+    """Pre-meal glucose, 2 hour peak, rise and minutes to peak, with estimated nutrition. Default last 30 days."""
+    with session_scope() as s:
+        rows = queries.meal_responses(s, *_span(q, 30))
+    return sorted(rows, key=lambda r: -r["rise_mg_dl"]) if q.sort == "rise" else rows
+
+
+@endpoint("GET", "/meals/trends", summary="Eating and meal responses over time", tag="Meals", query=MealTrendsQuery,
+          response=MealTrends)
+def meal_trends(uid, session, q: MealTrendsQuery):
+    """Per day, week or month. Read `note` before drawing conclusions. Default last 90 days."""
+    with session_scope() as s:
+        rows = queries.meal_trends(s, *_span(q, 90), q.period)
+    return {"note": queries.MEAL_TREND_NOTE, "period": q.period, "rows": rows}
+
+
+@endpoint("GET", "/sleep", summary="Sleep and recovery per night", tag="Body", query=Range, response=list[dict])
+def sleep(uid, session, q: Range):
+    """From Oura: sleep score, readiness, hours, HRV, heart rate, temperature deviation. Default last 30 days."""
+    with session_scope() as s:
+        return queries.sleep_recovery(s, *_span(q, 30))
+
+
+@endpoint("GET", "/activity", summary="Activity per day", tag="Body", query=Range, response=list[dict])
+def activity(uid, session, q: Range):
+    """Steps, active calories, Garmin stress and resting heart rate. Default last 30 days."""
+    with session_scope() as s:
+        return queries.activity(s, *_span(q, 30))
+
+
+@endpoint("GET", "/workouts", summary="Workouts from Oura and Garmin", tag="Body", query=Range, response=list[dict])
+def workouts(uid, session, q: Range):
+    with session_scope() as s:
+        return queries.workouts(s, *_span(q, 30))
+
+
+@endpoint("GET", "/body", summary="Weight, body composition and fitness", tag="Body", query=Range, response=BodyAndFitness)
+def body(uid, session, q: Range):
+    """Weight and body fat (Garmin scale), VO2 max and HRV. Default last 180 days."""
+    a, b = _span(q, 180)
+    with session_scope() as s:
+        return {"weight": queries.weight(s, a, b), "fitness": queries.fitness(s, a, b)}
+
+
+@endpoint("GET", "/blood-pressure", summary="Blood pressure readings", tag="Body", query=Range, response=list[dict])
+def blood_pressure(uid, session, q: Range):
+    """Default the last 365 days."""
+    with session_scope() as s:
+        return queries.blood_pressure(s, *_span(q, 365))
+
+
+@endpoint("POST", "/blood-pressure", summary="Add blood pressure readings", tag="Body", body=BPIn, response=BPAdded)
+def add_blood_pressure(uid, session, body: BPIn):
+    """Each reading is checked; invalid ones come back in `rejected`, and one at the time of a stored reading is skipped.
+    With dry_run nothing is saved."""
+    from healthsync import vitals
+
+    with session_scope() as s:
+        return vitals.add_and_log(s, [r.model_dump() for r in body.readings], dry_run=body.dry_run, kind="bp_app")
+
+
+@endpoint("GET", "/doses", summary="Logged medication doses, newest first", tag="Doses", query=DosesQuery, response=list[Dose])
+def doses(uid, session, q: DosesQuery):
+    with session_scope() as s:
+        rows = queries.doses(s, q.start, q.end, q.drug)
+    return list(reversed(rows))[: q.limit]
+
+
+@endpoint("POST", "/doses", summary="Log a dose", tag="Doses", body=DoseIn, response=DoseLogged)
+def log_dose(uid, session, body: DoseIn):
+    """Brand and generic names are stored under one name. If the same drug was logged within 6 hours nothing is
+    added and duplicate is true."""
+    try:
+        with session_scope() as s:
+            return queries.log_dose(s, body.drug, body.when.replace(tzinfo=None), body.dose_mg, body.note, "app")
+    except ValueError as exc:
+        raise ApiError(400, "invalid", str(exc)) from None
+
+
+@endpoint("GET", "/labs", summary="Lab results", tag="Labs", query=LabsQuery, response=list[LabResultRow])
+def lab_results(uid, session, q: LabsQuery):
+    """Oldest first, optionally filtered by analyte name (e.g. A1c, LDL)."""
+    with session_scope() as s:
+        return queries.labs(s, q.analyte)
+
+
+@endpoint("POST", "/labs", summary="Add lab results", tag="Labs", body=LabsIn, response=LabsAdded)
+def add_labs(uid, session, body: LabsIn):
+    """One row per analyte per collection date. Invalid rows come back in `rejected`; results already stored are
+    skipped. With dry_run nothing is saved."""
+    from healthsync import labs
+
+    with session_scope() as s:
+        return labs.add_and_log(s, [r.model_dump() for r in body.results], dry_run=body.dry_run, kind="labs_app")
+
+
+@endpoint("GET", "/labs/guide", summary="The lab extraction prompt", tag="Labs", produces="text/markdown")
+def lab_guide(uid, session):
+    """The prompt to give Claude with lab reports, so it writes a CSV to upload. Same as the web download."""
+    from healthsync import labs
+
+    return current_app.response_class(labs.guide("csv"), mimetype="text/markdown",
+                                      headers={"Content-Disposition": "attachment; filename=healthsync-lab-prompt.md"})
+
+
+# ---------------------------------------------------------------- uploads
+
+
+@endpoint("GET", "/uploads", summary="Upload history", tag="Uploads", query=UploadsQuery, response=UploadsPage)
+def upload_history(uid, session, q: UploadsQuery):
+    """Newest first, failures included, with what each kind of file is."""
+    with session_scope() as s:
+        rows = queries.upload_history(s, q.limit)
+        fresh = queries.glucose_freshness(s)
+    return {"uploads": rows, "kinds": uploads.KINDS, "log_kinds": uploads.log_kinds(), "max_mb": uploads.MAX_UPLOAD_MB,
+            "latest_glucose_reading": fresh["latest_reading"], "last_clarity_upload": fresh["last_upload"]}
+
+
+@endpoint("POST", "/uploads", summary="Upload a Clarity CSV or PDF, or a lab results CSV", tag="Uploads", response=UploadResult,
+          multipart={"file": "The file", "kind": "auto (detect from the file), clarity_csv, clarity_pdf or labs_csv"},
+          errors=[413])
+def upload(uid, session):
+    """The same import as the web Upload page. The type is checked against the file, the attempt is logged, and after a
+    Clarity upload meals are grouped into foods. ok is false when the import failed, and message says why."""
+    f = request.files.get("file")
+    if not f or not f.filename:
+        raise ApiError(400, "invalid_request", "Send the file as multipart/form-data in the field named file.")
+    ok, message = uploads.handle_upload(f.filename, f.save, request.form.get("kind") or "auto")
+    with session_scope() as s:
+        latest = queries.upload_history(s, 1)
+    return {"ok": ok, "message": message, "upload": latest[0] if latest else None}
+
+
+# ---------------------------------------------------------------- connections
+
+
+@endpoint("GET", "/connections", summary="Oura, Garmin and Claude connections", tag="Connections", response=Connections)
+def connections_status(uid, session):
+    with session_scope() as s:
+        return connections.overview(s)
+
+
+@endpoint("POST", "/connections/oura/start", summary="Start connecting Oura", tag="Connections", response=UrlOut)
+def oura_start(uid, session):
+    """Open the returned URL in an in-app browser. Oura sends the browser back to this server, which saves the
+    connection and shows a page saying to return to the app. The link works once, for 15 minutes."""
+    return {"url": connections.oura_start_for_app()}
+
+
+@endpoint("PUT", "/connections/garmin/key", summary="Save the Garmin personal API key", tag="Connections", body=GarminKeyIn,
+          response=Message)
+def garmin_key(uid, session, body: GarminKeyIn):
+    try:
+        return {"message": connections.save_garmin_key(body.key)}
+    except ValueError as exc:
+        raise ApiError(400, "invalid", str(exc)) from None
+
+
+@endpoint("POST", "/connections/garmin-bp/start", summary="Sign in to Garmin Connect for blood pressure", tag="Connections",
+          body=GarminLogin, response=GarminLoginResult)
+def garmin_bp_start(uid, session, body: GarminLogin):
+    """When status is needs_code, Garmin has sent a one-time code. Send it to /connections/garmin-bp/code within 10 minutes."""
+    from healthsync.collectors import garmin_bp
+
+    try:
+        status_, message = connections.garmin_bp_start(body.email, body.password)
+    except garmin_bp.LoginError as exc:
+        raise ApiError(400, "garmin_login_failed", str(exc)) from None
+    return {"status": status_, "message": message}
+
+
+@endpoint("POST", "/connections/garmin-bp/code", summary="Finish the Garmin sign-in with its one-time code", tag="Connections",
+          body=CodeIn, response=Message)
+def garmin_bp_code(uid, session, body: CodeIn):
+    from healthsync.collectors import garmin_bp
+
+    try:
+        return {"message": connections.garmin_bp_finish(body.code)}
+    except garmin_bp.LoginError as exc:
+        raise ApiError(400, "garmin_login_failed", str(exc)) from None
+
+
+@endpoint("POST", "/connections/garmin-bp/cancel", summary="Cancel a Garmin sign-in waiting for its code", tag="Connections",
+          response=Message)
+def garmin_bp_cancel(uid, session):
+    connections.garmin_bp_cancel()
+    return {"message": "Garmin sign-in cancelled."}
+
+
+@endpoint("DELETE", "/connections/garmin-bp", summary="Sign out of Garmin Connect", tag="Connections", response=Message)
+def garmin_bp_disconnect(uid, session):
+    return {"message": connections.garmin_bp_disconnect()}
+
+
+# ---------------------------------------------------------------- admin
+
+
+@endpoint("GET", "/admin/users", summary="Every account", tag="Admin", auth="admin", response=list[AdminUser], errors=[403])
+def admin_users(uid, session):
+    """Owners change roles and manage anyone; admins invite people and manage members. Nobody sees another
+    person's health data."""
+    me = accounts.get(uid)
+    return [_admin_user(me, u) for u in accounts.all_users()]
+
+
+@endpoint("PUT", "/admin/users/{user_id}/role", summary="Change an account's role", tag="Admin", auth="admin", body=RoleIn,
+          response=AdminUser, errors=[403, 404])
+def admin_set_role(user_id: str, uid, session, body: RoleIn):
+    """Owners only. There is always at least one active owner."""
+    target = _user_id(user_id)
+    accounts.set_role(uid, target, body.role)
+    return _admin_user(accounts.get(uid), accounts.get(target))
+
+
+@endpoint("POST", "/admin/users/{user_id}/dormant", summary="Make an account dormant", tag="Admin", auth="admin",
+          response=AdminUser, errors=[403, 404])
+def admin_make_dormant(user_id: str, uid, session):
+    """The account cannot sign in, sync or use Claude, and every sign-in ends. Its data is kept."""
+    target = _user_id(user_id)
+    accounts.set_dormant(uid, target, True)
+    return _admin_user(accounts.get(uid), accounts.get(target))
+
+
+@endpoint("POST", "/admin/users/{user_id}/reactivate", summary="Reactivate a dormant account", tag="Admin", auth="admin",
+          response=AdminUser, errors=[403, 404])
+def admin_reactivate(user_id: str, uid, session):
+    target = _user_id(user_id)
+    accounts.set_dormant(uid, target, False)
+    return _admin_user(accounts.get(uid), accounts.get(target))
+
+
+@endpoint("POST", "/admin/users/{user_id}/delete", summary="Delete another account and all its data", tag="Admin",
+          auth="admin", body=ConfirmEmail, response=Message, errors=[403, 404])
+def admin_delete_user(user_id: str, uid, session, body: ConfirmEmail):
+    """Needs the account's email typed to confirm. Cannot be undone."""
+    accounts.admin_delete(uid, _user_id(user_id), body.email)
+    return {"message": "Account and its data deleted."}
+
+
+@endpoint("GET", "/admin/events", summary="The account log", tag="Admin", auth="admin", response=list[AccountEvent], errors=[403])
+def admin_events(uid, session):
+    """Role changes, dormant and reactivated accounts, deletions and reset links, newest first."""
+    return [{"at": e.at, "actor_email": e.actor_email, "action": e.action, "detail": e.detail, "target_email": e.target_email}
+            for e in accounts.recent_events()]
+
+
+@endpoint("GET", "/admin/invites", summary="Invites not yet used", tag="Admin", auth="admin", response=list[PendingInvite],
+          errors=[403])
+def admin_invites(uid, session):
+    return [{"id": i.token_hash, "email": i.email or "", "expires": datetime.fromtimestamp(i.expires_at).astimezone()}
+            for i in accounts.pending_invites()]
+
+
+@endpoint("POST", "/admin/invites", summary="Create an invite link", tag="Admin", auth="admin", body=InviteIn, response=LinkOut,
+          status=201, errors=[403])
+def admin_invite(uid, session, body: InviteIn):
+    """Emailed when an email is given and mail is set up; otherwise `link` is shown once to copy. Works once, for 7 days."""
+    sent = accounts.issue_invite(uid, body.email, lambda t: _link("signup", t))
+    return {"sent_to": sent["sent_to"], "link": sent["link"]}
+
+
+@endpoint("DELETE", "/admin/invites/{invite_id}", summary="Cancel an invite", tag="Admin", auth="admin", response=Message,
+          errors=[403])
+def admin_revoke_invite(invite_id: str, uid, session):
+    accounts.revoke_invite(invite_id)
+    return {"message": "Invite cancelled."}
+
+
+@endpoint("POST", "/admin/users/{user_id}/reset-link", summary="Create a password reset link", tag="Admin", auth="admin",
+          response=LinkOut, status=201, errors=[403])
+def admin_reset_link(user_id: str, uid, session):
+    """Emailed when mail is set up; otherwise `link` is shown once to copy. Works once, for 24 hours."""
+    sent = accounts.issue_reset_link(uid, _user_id(user_id), lambda t: _link("reset_password", t))
+    return {"sent_to": sent["sent_to"], "link": sent["link"]}
+
+
+# ---------------------------------------------------------------- OpenAPI
+
+
+def _is_model(tp) -> bool:
+    return isinstance(tp, type) and issubclass(tp, BaseModel)
+
+
+def openapi() -> dict:
+    """The OpenAPI 3.1 document for every endpoint above, built from the registry and the models."""
+    from pydantic.json_schema import models_json_schema
+
+    models: dict[str, type[BaseModel]] = {"ErrorBody": ErrorBody}
+
+    def remember(tp) -> None:
+        if _is_model(tp):
+            models[tp.__name__] = tp
+        elif typing.get_origin(tp) is list:
+            for a in typing.get_args(tp):
+                remember(a)
+
+    for r in ROUTES:
+        remember(r.body)
+        remember(r.response)
+    _, top = models_json_schema([(m, "validation") for m in models.values()], ref_template="#/components/schemas/{model}")
+    schemas = top.get("$defs", {})
+
+    def schema_of(tp) -> dict:
+        if tp is None or tp is dict:
+            return {"type": "object"}
+        if _is_model(tp):
+            return {"$ref": f"#/components/schemas/{tp.__name__}"}
+        if typing.get_origin(tp) is list:
+            (inner,) = typing.get_args(tp) or (dict,)
+            return {"type": "array", "items": schema_of(inner)}
+        return TypeAdapter(tp).json_schema(ref_template="#/components/schemas/{model}")
+
+    def err(desc: str) -> dict:
+        return {"description": desc, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorBody"}}}}
+
+    paths: dict[str, dict] = {}
+    for r in ROUTES:
+        op: dict[str, Any] = {"operationId": r.name, "summary": r.summary, "tags": [r.tag]}
+        if r.description:
+            op["description"] = " ".join(r.description.split())
+        params = [{"name": n, "in": "path", "required": True, "schema": {"type": "string"}} for n in re.findall(r"\{(\w+)\}", r.path)]
+        if r.query is not None:
+            qs = r.query.model_json_schema(ref_template="#/components/schemas/{model}")
+            required = set(qs.get("required", []))
+            for name, prop in qs.get("properties", {}).items():
+                prop = dict(prop)
+                desc = prop.pop("description", None)
+                prop.pop("title", None)
+                p = {"name": name, "in": "query", "required": name in required, "schema": prop}
+                if desc:
+                    p["description"] = desc
+                params.append(p)
+        if params:
+            op["parameters"] = params
+        if r.body is not None:
+            op["requestBody"] = {"required": True, "content": {"application/json": {"schema": schema_of(r.body)}}}
+        elif r.multipart:
+            op["requestBody"] = {"required": True, "content": {"multipart/form-data": {"schema": {
+                "type": "object", "required": ["file"],
+                "properties": {"file": {"type": "string", "format": "binary", "description": r.multipart["file"]},
+                               "kind": {"type": "string", "enum": ["auto", *uploads.KINDS], "default": "auto",
+                                        "description": r.multipart["kind"]}}}}}}
+        if r.produces:
+            ok = {"description": "OK", "content": {r.produces: {"schema": {"type": "string", "format": "binary"}
+                                                                if r.produces == "application/zip" else {"type": "string"}}}}
+        else:
+            ok = {"description": "OK", "content": {"application/json": {"schema": schema_of(r.response)}}}
+        responses = {str(r.status): ok}
+        if r.body is not None or r.query is not None or r.multipart:
+            responses["400"] = err("The request is not valid; message says why")
+        if r.auth != "none":
+            responses["401"] = err("Missing, expired or wrong access token")
+            op["security"] = [{"oauth2": ["health"]}]
+        else:
+            op["security"] = []
+        for code in r.errors:
+            responses[str(code)] = err({403: "Admins only", 404: "Not found", 410: "Expired or already used",
+                                        413: f"Larger than {uploads.MAX_UPLOAD_MB} MB"}.get(code, "Error"))
+        op["responses"] = responses
+        paths.setdefault(PREFIX + r.path, {})[r.method.lower()] = op
+
+    return {
+        "openapi": "3.1.0",
+        "info": {
+            "title": "healthsync API",
+            "version": "1",
+            "description": "JSON API for the healthsync app. Sign in with OAuth 2.1, authorization code with PKCE (S256), "
+                           "as the public client healthsync-app with resource {PUBLIC_URL}/api/v1, and send the access token "
+                           "as a Bearer token. Errors are {\"error\": {\"code\", \"message\"}}. See docs/api.md.",
+        },
+        "servers": [{"url": "/"}],
+        "tags": [{"name": t} for t in dict.fromkeys(r.tag for r in ROUTES)],
+        "paths": paths,
+        "components": {
+            "schemas": dict(sorted(schemas.items())),
+            "securitySchemes": {"oauth2": {"type": "oauth2", "flows": {"authorizationCode": {
+                "authorizationUrl": "/authorize", "tokenUrl": "/token", "refreshUrl": "/token",
+                "scopes": {"health": "Read and change your healthsync data"}}}}},
+        },
+    }
+
+
+def openapi_text() -> str:
+    """The OpenAPI document as committed in apps/api/openapi.json."""
+    import json
+
+    return json.dumps(openapi(), indent=2, ensure_ascii=False) + "\n"
+
+
+_LOOPBACK_ORIGIN = re.compile(r"^http://(localhost|127\.0\.0\.1)(:\d+)?$")
+
+
+@bp.after_request
+def dev_cors(resp):
+    """Let the app's web build in development (Expo on a localhost port) call the API. The
+    production web build is served from this origin and needs nothing. Safe because the API reads
+    only bearer tokens, never cookies."""
+    origin = request.headers.get("Origin", "")
+    if _LOOPBACK_ORIGIN.match(origin):
+        resp.headers["Access-Control-Allow-Origin"] = origin
+        resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
+        resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+        resp.headers["Access-Control-Max-Age"] = "600"
+        resp.headers.add("Vary", "Origin")
+    return resp
+
+
+@bp.get("/openapi.json")
+def openapi_json():
+    return current_app.response_class(openapi_text(), mimetype="application/json")
+
+
+@bp.route("/<path:anything>", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+def not_found(anything: str):
+    return error_response(404, "not_found", "No such API endpoint.")
+
+
+@bp.errorhandler(Exception)
+def unexpected(exc: Exception):
+    from werkzeug.exceptions import HTTPException
+
+    if isinstance(exc, HTTPException):
+        return error_response(exc.code or 500, (exc.name or "error").lower().replace(" ", "_"), exc.description or exc.name)
+    current_app.logger.exception("API error")
+    return error_response(500, "server_error", "Something went wrong on the server.")
