@@ -19,6 +19,11 @@ from healthsync.config import get_settings
 from healthsync.db.models import session_scope
 from healthsync.security import throttle, verify_passphrase
 from healthsync.store.tokens import get_token_store
+from healthsync.uploads import KINDS, detect_kind, file_facts
+
+
+class UploadRejected(Exception):
+    """The upload was refused before import (wrong or unknown type)."""
 
 PAGE = """<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1">
 <title>healthsync</title><style>
@@ -34,6 +39,9 @@ td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left;font-size:14px}.f
 {{ body|safe }}</body></html>"""
 
 
+MAX_UPLOAD_MB = 100
+
+
 def create_app() -> Flask:
     settings = get_settings()
     app = Flask(__name__)
@@ -43,7 +51,7 @@ def create_app() -> Flask:
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         PERMANENT_SESSION_LIFETIME=timedelta(days=14),
-        MAX_CONTENT_LENGTH=50 * 1024 * 1024,
+        MAX_CONTENT_LENGTH=MAX_UPLOAD_MB * 1024 * 1024,
     )
 
     def render(body: str, **ctx) -> str:
@@ -115,6 +123,7 @@ def create_app() -> Flask:
             status = queries.sync_status(s)
             week = queries.glucose_stats(s, end - timedelta(days=6), end)
             recent = queries.doses(s, end - timedelta(days=60), end)[-5:]
+            uploads = queries.upload_history(s, 15)
         return render(
             """<h1>healthsync</h1><h2>Last 7 days of glucose</h2>
             {% if week.readings %}<p>Mean {{ week.mean_mg_dl }} mg/dL, GMI {{ week.gmi_pct }}%,
@@ -122,10 +131,17 @@ def create_app() -> Flask:
             {% else %}<p>No glucose readings this week. Upload a Clarity export.</p>{% endif %}
             <h2>Sync status</h2><table><tr><th>Source</th><th>Last success</th><th>Last error</th></tr>
             {% for r in status %}<tr><td>{{ r.source }}</td><td>{{ r.last_success or '' }}</td><td>{{ r.last_error or '' }}</td></tr>{% endfor %}</table>
+            <h2>Uploads</h2>{% if uploads %}<table><tr><th>Date</th><th>Type</th><th>File</th><th>Result</th><th>Status</th></tr>
+            {% for u in uploads %}<tr><td>{{ (u.uploaded_at or '')[:16]|replace('T', ' ') }}</td><td>{{ kinds.get(u.kind, u.kind) }}</td>
+            <td>{{ u.filename }}</td><td>{{ u.summary if u.status == 'ok' else u.error }}</td>
+            <td{% if u.status != 'ok' %} class=err{% endif %}>{{ u.status }}</td></tr>{% endfor %}</table>
+            {% else %}<p>No uploads yet.</p>{% endif %}
             <h2>Recent doses</h2><table>{% for d in recent %}<tr><td>{{ d.ts }}</td><td>{{ d.drug }}</td><td>{{ d.dose_mg or '' }} mg</td></tr>{% endfor %}</table>""",
             week=week,
             status=status,
             recent=recent,
+            uploads=uploads,
+            kinds=KINDS,
         )
 
     @app.route("/upload", methods=["GET", "POST"])
@@ -133,58 +149,143 @@ def create_app() -> Flask:
     def upload():
         if request.method == "POST":
             f = request.files.get("file")
-            kind = request.form.get("kind")
             if not f or not f.filename:
                 flash("Choose a file first.", "err")
                 return redirect(url_for("upload"))
-            suffix = Path(f.filename).suffix.lower()
-            with tempfile.NamedTemporaryFile(suffix=suffix, delete=True) as tmp:
-                f.save(tmp.name)
-                _archive(tmp.name, kind or "upload", f.filename)
-                try:
-                    msg = _import(kind, tmp.name)
-                    flash(msg)
-                except Exception as exc:
-                    flash(f"Import failed: {exc}", "err")
+            ok, msg = _handle_upload(f, request.form.get("kind") or "auto")
+            flash(msg, "message" if ok else "err")
             return redirect(url_for("upload"))
         return render(
             """<h1>Upload</h1><form method=post enctype=multipart/form-data>
             <input type=hidden name=csrf value="{{ csrf }}">
-            <select name=kind><option value=clarity_csv>Clarity CSV export</option>
-            <option value=clarity_pdf>Clarity PDF report (meal descriptions)</option>
-            <option value=labs_csv>Lab results CSV</option></select><br>
-            <input type=file name=file accept=".csv,.pdf"><br><button>Import</button></form>
-            <p>Upload the Clarity CSV first, then the PDF, so meal notes attach to the right meals.</p>""",
+            <input type=file name=file id=file accept=".csv,.pdf"><br>
+            <select name=kind id=kind><option value=auto>Detect from the file</option>
+            {% for k, label in kinds.items() %}<option value={{ k }}>{{ label }}</option>{% endfor %}</select><br>
+            <button>Import</button></form>
+            <p>Upload the Clarity CSV first, then the PDF, so meal notes attach to the right meals.
+            Every attempt is listed on the home page. Files up to {{ max_mb }} MB.</p>
+            <script>document.getElementById('file').addEventListener('change', function () {
+              var n = (this.files[0] || {}).name || '', k = document.getElementById('kind');
+              if (/\\.pdf$/i.test(n)) k.value = 'clarity_pdf'; else if (k.value === 'clarity_pdf') k.value = 'auto';
+            });</script>""",
             csrf=_csrf(),
+            kinds=KINDS,
+            max_mb=MAX_UPLOAD_MB,
         )
 
-    def _import(kind: str | None, path: str) -> str:
+    def _handle_upload(f, chosen: str) -> tuple[bool, str]:
+        """Import one uploaded file and log the attempt, whatever the outcome."""
+        name = Path(f.filename).name[:255]
+        record = {"kind": chosen if chosen in KINDS else "unknown", "filename": name, "status": "failed", "summary": "", "error": ""}
+        try:
+            with tempfile.NamedTemporaryFile(suffix=Path(name).suffix.lower(), delete=True) as tmp:
+                f.save(tmp.name)
+                size, sha, head = file_facts(tmp.name)
+                record.update(size_bytes=size, sha256=sha)
+                detected = detect_kind(head)
+                if chosen == "auto":
+                    if not detected:
+                        raise UploadRejected(
+                            "Could not tell what kind of file this is. Choose the type from the list and try again."
+                        )
+                    kind = detected
+                elif chosen not in KINDS:
+                    raise UploadRejected("Unknown upload type.")
+                else:
+                    kind = chosen
+                    if detected and detected != chosen:
+                        raise UploadRejected(
+                            f"This file looks like a {KINDS[detected]}, but {KINDS[chosen]} was selected. Nothing was imported."
+                        )
+                record["kind"] = kind
+                with session_scope() as s:
+                    earlier = queries.previous_upload(s, kind, sha)
+                    earlier_day = f"{earlier.uploaded_at:%b %d}" if earlier and earlier.uploaded_at else None
+                try:
+                    record["s3_key"] = _archive(tmp.name, kind, name)
+                except Exception as exc:  # the import still runs; the log notes the missed archive
+                    record["error"] = f"Not archived to S3: {exc}"
+                summary, new = _import(kind, tmp.name)
+                if earlier_day:
+                    summary = f"Same file as the {earlier_day} upload. Re-imported, " + (
+                        "nothing new." if not new else summary[0].lower() + summary[1:]
+                    )
+                record.update(status="ok", summary=summary)
+                return True, summary
+        except UploadRejected as exc:
+            record["error"] = str(exc)
+            return False, str(exc)
+        except Exception as exc:
+            record["error"] = f"Import failed: {exc}"[:2000]
+            return False, record["error"]
+        finally:
+            with session_scope() as s:
+                queries.record_upload(s, **record)
+
+    def _import(kind: str, path: str) -> tuple[str, int]:
+        """Run the importer. Returns the message to show and how many things changed."""
         with session_scope() as s:
             if kind == "clarity_csv":
                 from healthsync.collectors import clarity_csv
 
-                parsed = clarity_csv.load(path, s)
-                return f"Read {len(parsed.readings)} readings and {len(parsed.events)} events. Duplicates skipped."
+                p = clarity_csv.load(path, s)
+                new = p.added_readings + p.added_events
+                return (
+                    f"Read {len(p.readings)} readings and {len(p.events)} events: "
+                    f"{p.added_readings} new readings, {p.added_events} new events.",
+                    new,
+                )
             if kind == "clarity_pdf":
                 from healthsync.collectors import clarity_pdf
 
                 r = clarity_pdf.load(path, s)
-                return f"{r['meals']} meals in the report: {r['matched']} matched, {r['added']} added, {r['unchanged']} already had notes."
+                if not r["meals"]:
+                    raise ValueError("No meals found in this PDF. Is it the Clarity daily report?")
+                return (
+                    f"{r['meals']} meals in the report: {r['matched']} matched, {r['added']} added, "
+                    f"{r['unchanged']} already had notes.",
+                    r["matched"] + r["added"],
+                )
             if kind == "labs_csv":
-                from healthsync.collectors import labs_csv
+                from sqlalchemy import func, select
 
-                return f"Read {labs_csv.load(path, s)} lab results. Duplicates skipped."
+                from healthsync.collectors import labs_csv
+                from healthsync.db.models import LabResult
+
+                before = s.scalar(select(func.count()).select_from(LabResult))
+                read = labs_csv.load(path, s)
+                s.flush()
+                new = s.scalar(select(func.count()).select_from(LabResult)) - before
+                return f"Read {read} lab results: {new} new.", new
         raise ValueError("Unknown upload type.")
 
-    def _archive(path: str, kind: str, name: str) -> None:
+    @app.errorhandler(413)
+    def too_large(_exc):
+        if session.get("owner"):
+            with session_scope() as s:
+                queries.record_upload(
+                    s,
+                    kind="unknown",
+                    filename="",
+                    size_bytes=request.content_length,
+                    status="failed",
+                    summary="",
+                    error=f"File is larger than the {MAX_UPLOAD_MB} MB limit. Nothing was imported.",
+                )
+            flash(f"That file is larger than the {MAX_UPLOAD_MB} MB limit. Nothing was imported.", "err")
+            return redirect(url_for("upload"))
+        return "File too large", 413
+
+    def _archive(path: str, kind: str, name: str) -> str | None:
         if not settings.s3_bucket:
-            return
+            return None
         import boto3
 
         key = f"uploads/{kind}/{datetime.now():%Y%m%dT%H%M%S}-{Path(name).name}"
         boto3.client("s3", region_name=settings.aws_region).upload_file(
             path, settings.s3_bucket, key, ExtraArgs={"ServerSideEncryption": "aws:kms"}
         )
+        return key
 
     @app.route("/dose", methods=["GET", "POST"])
     @login_required
@@ -194,8 +295,8 @@ def create_app() -> Flask:
                 ts = datetime.fromisoformat(request.form["when"])
                 mg = float(request.form["dose_mg"]) if request.form.get("dose_mg") else None
                 with session_scope() as s:
-                    queries.log_dose(s, request.form["drug"].strip(), ts, mg, request.form.get("note", ""), "web")
-                flash(f"Logged {request.form['drug']} at {ts:%b %d %H:%M}.")
+                    result = queries.log_dose(s, request.form["drug"], ts, mg, request.form.get("note", ""), "web")
+                flash(result["message"], "err" if result["duplicate"] else "message")
             except (KeyError, ValueError) as exc:
                 flash(f"Could not log that dose: {exc}", "err")
             return redirect(url_for("dose"))

@@ -89,6 +89,12 @@ claude mcp add --transport http healthsync <McpUrl>
   1. Put a new hash in SSM.
   2. Re-run the Deploy workflow.
   3. Reconnect Claude.
+- **Database migrations.** Each deploy runs `healthsync migrate`. Before deploying a migration that removes rows, see what it would remove:
+
+  ```bash
+  sudo -E docker compose --profile prod run --rm web healthsync dedupe-report
+  ```
+- **Drug names.** Set `DRUG_ALIASES` in SSM so brand and generic names are stored as one, for example `aws ssm put-parameter --type SecureString --name /healthsync/config/DRUG_ALIASES --value 'glucophage=metformin, lipitor=atorvastatin'`.
 - **Garmin key expiry.** Keys last at most a year. Paste a new one on the Connections page.
 
 ## Costs

@@ -22,6 +22,7 @@ from healthsync.db.models import (
     MedicationDose,
     RawRecord,
     SyncState,
+    Upload,
 )
 
 LOW, HIGH_STRICT, HIGH_CLARITY = 70, 140, 145
@@ -208,36 +209,74 @@ def activity(session: Session, start: date, end: date) -> list[dict]:
     return [{"day": k, **v} for k, v in sorted(days.items())]
 
 
+def _local_dt(text: str | None) -> datetime | None:
+    """Wall-clock time from an ISO string with or without an offset ("2026-11-27T07:30:00-05:00")."""
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(str(text).replace(" ", "T").replace("Z", "+00:00")).replace(tzinfo=None)
+    except ValueError:
+        return None
+
+
+WORKOUT_MERGE_WINDOW = timedelta(minutes=10)
+
+
 def workouts(session: Session, start: date, end: date) -> list[dict]:
-    out = []
+    """Workouts from Oura and Garmin. A session both recorded, starting within 10 minutes, is one
+    entry with `sources` naming both. Garmin's distance, heart rate and duration win."""
+    oura, garmin = [], []
     for r in _raw(session, "oura", ["workout"], start, end):
         p = r.payload
-        out.append(
+        s_dt, e_dt = _local_dt(p.get("start_datetime")), _local_dt(p.get("end_datetime"))
+        oura.append(
             {
                 "day": r.day.isoformat(),
-                "source": "oura",
+                "start": s_dt.isoformat(timespec="minutes") if s_dt else None,
                 "activity": p.get("activity"),
-                "start": p.get("start_datetime"),
-                "kcal": p.get("calories"),
+                "duration_min": round((e_dt - s_dt).total_seconds() / 60, 1) if s_dt and e_dt else None,
                 "distance_m": p.get("distance"),
+                "avg_hr_bpm": None,
+                "kcal": p.get("calories"),
                 "intensity": p.get("intensity"),
+                "sources": ["oura"],
+                "_t": s_dt,
             }
         )
     for r in _raw(session, "garmin", ["activities", "activity_summary"], start, end):
         p = r.payload
-        out.append(
+        s_dt = _local_dt(p.get("startTimeLocal"))
+        garmin.append(
             {
                 "day": r.day.isoformat(),
-                "source": "garmin",
+                "start": s_dt.isoformat(timespec="minutes") if s_dt else None,
                 "activity": _dig(p, "activityType.typeKey", "activityType", "activityName"),
-                "start": p.get("startTimeLocal"),
-                "kcal": _dig(p, "calories"),
                 "duration_min": round((_dig(p, "duration", "durationInSeconds") or 0) / 60, 1) or None,
                 "distance_m": _dig(p, "distance", "distanceInMeters"),
                 "avg_hr_bpm": _dig(p, "averageHR", "averageHeartRateInBeatsPerMinute"),
+                "kcal": _dig(p, "calories"),
+                "intensity": None,
+                "sources": ["garmin"],
+                "_t": s_dt,
             }
         )
-    return sorted(out, key=lambda w: w["day"])
+    out = []
+    unmatched_oura = list(oura)
+    for g in garmin:
+        match = None
+        if g["_t"]:
+            near = [o for o in unmatched_oura if o["_t"] and abs(o["_t"] - g["_t"]) <= WORKOUT_MERGE_WINDOW]
+            match = min(near, key=lambda o: abs(o["_t"] - g["_t"]), default=None)
+        if match:
+            unmatched_oura.remove(match)
+            merged = {k: (g[k] if g[k] is not None else match[k]) for k in g if k not in ("sources", "_t")}
+            merged["intensity"] = match["intensity"]
+            merged["sources"] = ["garmin", "oura"]
+            out.append(merged)
+        else:
+            out.append({k: v for k, v in g.items() if k != "_t"})
+    out.extend({k: v for k, v in o.items() if k != "_t"} for o in unmatched_oura)
+    return sorted(out, key=lambda w: (w["day"], w["start"] or ""))
 
 
 def weight(session: Session, start: date, end: date) -> list[dict]:
@@ -286,18 +325,52 @@ def doses(session: Session, start: date | None = None, end: date | None = None, 
     if end:
         stmt = stmt.where(MedicationDose.ts < datetime.combine(end + timedelta(days=1), time()))
     if drug:
-        stmt = stmt.where(MedicationDose.drug.ilike(f"%{drug}%"))
+        stmt = stmt.where(MedicationDose.drug.ilike(f"%{normalize_drug(drug)}%"))
     return [
         {"ts": d.ts.isoformat(timespec="minutes"), "drug": d.drug, "dose_mg": d.dose_mg, "note": d.note, "source": d.source}
         for d in session.scalars(stmt)
     ]
 
 
-def log_dose(session: Session, drug: str, ts: datetime, dose_mg: float | None, note: str = "", source: str = "manual") -> dict:
-    from healthsync.db.upsert import insert_ignore
+def normalize_drug(name: str) -> str:
+    """Trim, case-fold and map aliases (settings.drug_aliases) to one canonical name."""
+    from healthsync.config import get_settings
+    from healthsync.db.dedupe import normalize_drug as _normalize
 
-    insert_ignore(session, MedicationDose, [{"drug": drug, "ts": ts, "dose_mg": dose_mg, "note": note, "source": source}])
-    return {"logged": True, "drug": drug, "ts": ts.isoformat(timespec="minutes"), "dose_mg": dose_mg}
+    return _normalize(name, get_settings().drug_alias_map)
+
+
+def log_dose(session: Session, drug: str, ts: datetime, dose_mg: float | None, note: str = "", source: str = "manual") -> dict:
+    """Record a dose. A dose of the same drug within six hours is treated as already logged."""
+    from healthsync.db.dedupe import DOSE_WINDOW
+
+    name = normalize_drug(drug)
+    if not name:
+        raise ValueError("Drug name is empty.")
+    existing = session.scalars(
+        select(MedicationDose)
+        .where(MedicationDose.drug == name, MedicationDose.ts.between(ts - DOSE_WINDOW, ts + DOSE_WINDOW))
+        .order_by(MedicationDose.ts)
+    ).first()
+    if existing:
+        return {
+            "logged": False,
+            "duplicate": True,
+            "drug": existing.drug,
+            "ts": existing.ts.isoformat(timespec="minutes"),
+            "dose_mg": existing.dose_mg,
+            "message": f"{existing.drug} was already logged at {existing.ts:%b %d %H:%M}, within 6 hours. Not added again.",
+        }
+    session.add(MedicationDose(drug=name, ts=ts, dose_mg=dose_mg, note=note, source=source))
+    session.flush()
+    return {
+        "logged": True,
+        "duplicate": False,
+        "drug": name,
+        "ts": ts.isoformat(timespec="minutes"),
+        "dose_mg": dose_mg,
+        "message": f"Logged {name} at {ts:%b %d %H:%M}.",
+    }
 
 
 def labs(session: Session, analyte: str | None = None) -> list[dict]:
@@ -328,6 +401,34 @@ def sync_status(session: Session) -> list[dict]:
         }
         for s in session.scalars(select(SyncState).order_by(SyncState.source))
     ]
+
+
+def upload_history(session: Session, limit: int = 20) -> list[dict]:
+    """Upload attempts from the web page, newest first, including failures."""
+    rows = session.scalars(select(Upload).order_by(Upload.uploaded_at.desc(), Upload.id.desc()).limit(limit))
+    return [
+        {
+            "uploaded_at": u.uploaded_at.isoformat(timespec="minutes") if u.uploaded_at else None,
+            "kind": u.kind,
+            "filename": u.filename,
+            "size_bytes": u.size_bytes,
+            "status": u.status,
+            "summary": u.summary,
+            "error": u.error,
+        }
+        for u in rows
+    ]
+
+
+def previous_upload(session: Session, kind: str, sha256: str) -> Upload | None:
+    """The earliest successful upload of the same file and kind, if any."""
+    return session.scalars(
+        select(Upload).where(Upload.kind == kind, Upload.sha256 == sha256, Upload.status == "ok").order_by(Upload.id)
+    ).first()
+
+
+def record_upload(session: Session, **fields: Any) -> None:
+    session.add(Upload(**fields))
 
 
 def daily_summary(session: Session, day: date) -> dict:

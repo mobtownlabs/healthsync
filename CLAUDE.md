@@ -18,7 +18,10 @@ Single user per deployment. The data is personal health information, so treat it
   - `labs_csv.py`: lab results from a CSV.
 - `src/healthsync/db/models.py`: SQLAlchemy models.
   - Raw provider JSON lives in `raw_records`.
-  - Typed tables: `glucose_readings`, `health_events`, `medication_doses`, `lab_results`, `sync_state`, and the OAuth tables.
+  - Typed tables: `glucose_readings`, `health_events`, `medication_doses`, `lab_results`, `uploads`, `sync_state`, and the OAuth tables.
+- `src/healthsync/db/dedupe.py`: the duplicate rules (events, doses, glucose, Garmin weigh-ins). Imports, migration 0002 and `healthsync dedupe-report` all use it.
+- `src/healthsync/db/migrations/`: Alembic. `healthsync migrate` applies them; a pre-Alembic database is stamped at 0001 first.
+- `src/healthsync/uploads.py`: detects an upload's type from its content.
 - `src/healthsync/queries.py`: every read query. The MCP tools and the web UI both call it, so add new metrics here first.
 - `src/healthsync/mcp_server/`:
   - `app.py` holds the tools and the `/mcp-login` passphrase page.
@@ -44,7 +47,8 @@ pip install -e ".[dev]"
 pytest -q
 ruff check src tests
 docker compose -f deploy/docker-compose.yml up -d db   # local Postgres
-healthsync init-db
+healthsync migrate     # schema; also run on every deploy
+healthsync dedupe-report   # what the dedupe rules would remove, changes nothing
 healthsync import-clarity export.csv && healthsync import-clarity-pdf report.pdf
 healthsync web        # http://127.0.0.1:8080
 healthsync mcp        # http://127.0.0.1:8081/mcp
@@ -62,8 +66,11 @@ Tests use SQLite through the `db` fixture in `tests/conftest.py`, so they need n
 - New MCP tools:
   - Read-only tools get `READ` annotations.
   - Tools return plain dicts and lists, built by `queries.py`.
-- Schema changes:
-  - Tables are created with `create_all`, so adding a table or a nullable column is safe.
-  - Renames and type changes need a migration. Adopt Alembic before the first one.
+- Schema changes go through Alembic, every one of them:
+  - Change `models.py`, then add a revision under `db/migrations/versions/` (`alembic revision --autogenerate` with the config from `db/migrate.alembic_config()`, then read and fix what it wrote).
+  - `tests/test_migrations.py` fails if the migrated schema and the models disagree.
+  - A migration that deletes data must have a dry-run count first. Run it against production and show the owner before deploying.
+- Duplicates: follow the rules in `db/dedupe.py`. Events of one kind within 2 minutes are one event. Doses of one drug within 6 hours are one dose, and drug names go through `queries.normalize_drug` (aliases come from the `DRUG_ALIASES` setting, never from code). Glucose from different devices within 2 minutes is one reading.
+- Every web upload attempt is recorded in `uploads`, failures included.
 - Garmin endpoints that take query parameters are listed in `garmin.QUERY_ENDPOINTS`. Their parameter names are unverified, so check them against the first live sync.
 - Writing style for docs and UI text: no colons or double hyphens used as dashes. Use a comma or a new sentence.

@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     owner_name: str = ""
     # Comma-separated, e.g. "metformin, atorvastatin". Shown to Claude and offered on the dose form.
     medications: str = ""
+    # Other names that mean the same drug, "alias=canonical" pairs, comma-separated,
+    # e.g. "glucophage=metformin, lipitor=atorvastatin". Doses are stored under the canonical name.
+    drug_aliases: str = ""
 
     # Where OAuth tokens live: "file" for local development, "ssm" on AWS.
     token_store: str = "file"
@@ -46,6 +49,11 @@ class Settings(BaseSettings):
     @property
     def medication_list(self) -> list[str]:
         return [m.strip() for m in self.medications.split(",") if m.strip()]
+
+    @property
+    def drug_alias_map(self) -> dict[str, str]:
+        pairs = (p.split("=", 1) for p in self.drug_aliases.split(",") if "=" in p)
+        return {" ".join(a.split()).casefold(): " ".join(c.split()).casefold() for a, c in pairs if a.strip() and c.strip()}
 
     @property
     def allowed_redirects(self) -> list[str]:

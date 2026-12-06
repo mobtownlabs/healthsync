@@ -127,6 +127,24 @@ def test_full_flow_and_tool_call(client):
     assert not result.get("isError"), result
     assert "mean_mg_dl" in json.dumps(result)
 
+    ids = iter(range(10, 100))
+
+    def tool(name, arguments):
+        r = client.post("/mcp", headers=h, json={"jsonrpc": "2.0", "id": next(ids), "method": "tools/call", "params": {"name": name, "arguments": arguments}})
+        assert r.status_code == 200, r.text
+        text = r.text
+        if text.startswith("event:") or "data:" in text:
+            text = [line[5:] for line in text.splitlines() if line.startswith("data:")][-1]
+        res = json.loads(text)["result"]
+        assert not res.get("isError"), res
+        return " ".join(c.get("text", "") for c in res["content"])
+
+    assert '"logged": true' in tool("log_dose", {"drug": " ExampleMed ", "when": "2026-12-01T08:00", "dose_mg": 5})
+    second = tool("log_dose", {"drug": "examplemed", "when": "2026-12-01T10:00"})
+    assert '"duplicate": true' in second and "already logged" in second
+    assert "recent_uploads" in tool("sync_status", {})
+    tool("upload_history", {})
+
 
 def test_readonly_sql_guard(db):
     from healthsync.mcp_server.app import run_readonly_sql
