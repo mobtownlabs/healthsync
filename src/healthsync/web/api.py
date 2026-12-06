@@ -408,9 +408,50 @@ class DashboardGlucose(BaseModel):
     last_7_days: dict | None = Field(description="glucose_stats for the 7 days ending at the newest reading")
 
 
+class HighlightZone(BaseModel):
+    label: str
+    level: str = Field(description="good, warning, serious or critical")
+
+
+class HighlightMetric(BaseModel):
+    key: str = Field(description="tir, sleep, hrv, resting_hr, steps, weight or systolic")
+    label: str
+    unit: str
+    link: str = Field(description="Where the tile leads, for example charts/glucose or charts/body")
+    value: float | None = Field(description="Average over the recent window, or null with no recent data")
+    baseline: float | None = Field(description="Average over the baseline window just before it")
+    change: float | None
+    direction: Literal["better", "worse", "steady"] | None = Field(description="Null when there is no baseline or no healthy range to judge by")
+    display: str = Field(description="The value ready to show, or 'No recent data'")
+    change_text: str = Field(description="For example 'up 4 ms from your previous 4 weeks'")
+    zone: HighlightZone | None
+    as_of: str | None = Field(description="The latest day with data; the windows end here")
+    spark: list[tuple[str, float]] = Field(description="Daily values over both windows, for a sparkline")
+
+
+class HighlightSummary(BaseModel):
+    improving: int
+    worse: int
+    steady: int
+    total: int
+    text: str
+
+
+class HighlightWindow(BaseModel):
+    recent_days: int
+    baseline_days: int
+
+
+class Highlights(BaseModel):
+    window: HighlightWindow
+    summary: HighlightSummary
+    metrics: list[HighlightMetric]
+
+
 class Dashboard(BaseModel):
     sync: list[SyncSource]
     glucose: DashboardGlucose
+    highlights: Highlights = Field(description="Key measures against the person's own recent baseline, for the home screen")
     recent_uploads: list[UploadRecord]
     recent_doses: list[Dose] = Field(description="Up to 5 doses from the last 60 days, newest first")
     schedule: str

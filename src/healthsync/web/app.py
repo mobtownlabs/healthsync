@@ -22,6 +22,7 @@ from flask import (
     session,
     url_for,
 )
+from markupsafe import Markup
 
 from healthsync import accounts, legal, queries, tenancy, uploads
 from healthsync import connections as conn
@@ -57,6 +58,15 @@ td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left;font-size:14px}.f
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row input{flex:1;min-width:180px}
 details{font-size:14px;margin-top:6px}summary{cursor:pointer;color:#666}
 button.link{background:none;border:none;color:#2463b4;padding:0;cursor:pointer;text-decoration:underline}
+.summary .big{font-size:18px;margin:0 0 6px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin:16px 0}
+.tile{display:flex;flex-direction:column;gap:4px;border:1px solid #ddd;border-radius:10px;padding:12px 14px;color:inherit;text-decoration:none}
+.tile:hover{border-color:#257de0}.tile-label{font-size:14px;color:#666}.tile-value{font-size:24px;font-weight:600}
+.tile-asof{font-size:12px;color:#888}.trend{font-size:13px}.trend.better{color:#08801b}.trend.worse{color:#b62f30}.trend.steady{color:#666}
+.spark polyline{fill:none;stroke:#257de0;stroke-width:2;stroke-linejoin:round}.spark circle{fill:#257de0}
+ul.plain{list-style:none;padding:0;margin:8px 0}ul.plain li{margin:6px 0}.card-head a{font-size:14px}
+@media (prefers-color-scheme:dark){.tile{border-color:#383838}.tile-label,.trend.steady{color:#a8a8a8}.tile-asof{color:#8a8a8a}
+.trend.better{color:#3cc552}.trend.worse{color:#f06a6b}.spark polyline{stroke:#338ced}.spark circle{fill:#338ced}}
 @media (prefers-color-scheme:dark){.card{border-color:#383838}.muted,summary{color:#a8a8a8}.problem{background:#3a2020}button.link{background:none;border:none;color:#7fb4f5}}
 </style></head><body>
 {% if signed_in %}<nav><a href="{{ url_for('home') }}">Home</a><a href="{{ url_for('upload') }}">Upload</a>
@@ -142,6 +152,70 @@ sign-in, this card turns red and the home page says so.</p></details>
 </div>"""
 
 
+def sparkline(points, width: int = 132, height: int = 34) -> Markup:
+    """A tiny inline SVG line for a home tile: the daily values, the last one marked."""
+    vals = [v for _, v in points or [] if v is not None]
+    if len(vals) < 2:
+        return Markup("")
+    lo, hi = min(vals), max(vals)
+    span = (hi - lo) or 1
+    step = (width - 6) / (len(vals) - 1)
+    xy = [(3 + i * step, height - 4 - (v - lo) / span * (height - 8)) for i, v in enumerate(vals)]
+    path = " ".join(f"{x:.1f},{y:.1f}" for x, y in xy)
+    x, y = xy[-1]
+    return Markup(f'<svg class=spark viewBox="0 0 {width} {height}" width="{width}" height="{height}" aria-hidden=true>'
+                  f'<polyline points="{path}"/><circle cx="{x:.1f}" cy="{y:.1f}" r="3"/></svg>')
+
+
+HOME = """<h1>Home</h1>
+<section class="card summary"><p class=big>{{ h.summary.text }}</p>
+<p class=muted>Each measure compares your latest {{ h.window.recent_days }} days with the {{ h.window.baseline_days // 7 }} weeks before
+(blood pressure uses 30 days against the 90 before). Select a measure to see its chart.</p></section>
+
+<div class=tiles>{% for m in h.metrics %}
+<a class=tile href="{{ links.get(m.link, '#') }}">
+<span class=tile-label>{{ m.label }}</span>
+<span class=tile-value>{{ m.display }}</span>
+{% if m.zone %}<span class="light {{ {'good': 'ok', 'warning': 'stale', 'serious': 'error', 'critical': 'error'}.get(m.zone.level, '') }}">{{ m.zone.label }}</span>{% endif %}
+{% if m.direction %}<span class="trend {{ m.direction }}">{{ '■' if m.direction == 'steady' else ('▲' if (m.change or 0) > 0 else '▼') }}
+{{ {'better': 'Better', 'worse': 'Worse', 'steady': 'Steady'}[m.direction] }}, {{ m.change_text }}</span>
+{% elif m.change_text %}<span class=trend>{{ m.change_text }}</span>{% elif m.value is not none %}<span class=trend>Not enough earlier data to compare</span>{% endif %}
+{{ m.spark|sparkline }}
+{% if m.as_of %}<span class=tile-asof>through {{ m.as_of|shortday }}</span>{% endif %}
+</a>{% endfor %}</div>
+
+<div class=cards>
+<section class=card><div class=card-head><h2>Connections</h2><a href="{{ url_for('connections') }}">Manage</a></div>
+{% if status %}<ul class=plain>{% for r in status %}<li><span class="light {{ r.health.level }}">{{ r.label }}</span>
+<span class=muted>{{ r.health.label }}, last synced {{ r.last_success|local }}</span>
+{% if r.last_error %}<br><small>{{ r.fix }}</small>{% endif %}</li>{% endfor %}</ul>
+<p class=muted>Oura and Garmin sync at {{ schedule }}. Next sync {{ next_sync|local }}.</p>
+{% else %}<p>Nothing is connected yet. <a href="{{ url_for('connections') }}">Connect Oura and Garmin</a>.</p>{% endif %}</section>
+
+<section class=card><div class=card-head><h2>Glucose data</h2><a href="{{ url_for('upload') }}">Upload</a></div>
+{% if latest %}<p{% if stale %} class=problem{% endif %}>Newest reading {{ latest|wall }}.
+{% if stale %}Glucose comes from Clarity exports, so <a href="{{ url_for('upload') }}">upload a new Clarity CSV and PDF</a> to bring it up to date.{% endif %}</p>
+{% if week and week.readings %}<p class=muted>Latest 7 days: mean {{ week.mean_mg_dl }} mg/dL, GMI {{ week.gmi_pct }}%,
+{{ week.time_70_140_pct }}% in 70 to 140. <a href="{{ url_for('charts_page', tab='glucose') }}">Glucose charts</a></p>{% endif %}
+{% else %}<p>No glucose readings yet. <a href="{{ url_for('upload') }}">Upload a Clarity export</a>.</p>{% endif %}</section>
+
+<section class=card><div class=card-head><h2>Recent doses</h2><a href="{{ url_for('dose') }}">Log a dose</a></div>
+{% if recent %}<ul class=plain>{% for d in recent %}<li>{{ d.drug }}{{ ', ' ~ d.dose_mg ~ ' mg' if d.dose_mg else '' }}
+<span class=muted>{{ d.ts|wall(false) }}</span></li>{% endfor %}</ul>
+<p><a href="{{ url_for('dose') }}">See all doses</a></p>
+{% else %}<p>No doses in the last 60 days. <a href="{{ url_for('dose') }}">Log a dose</a>.</p>{% endif %}</section>
+
+<section class=card><div class=card-head><h2>Recent uploads</h2><a href="{{ url_for('upload') }}">See all</a></div>
+{% if uploads %}<ul class=plain>{% for u in uploads %}<li><span class="light {{ 'ok' if u.status == 'ok' else 'error' }}">{{ kinds.get(u.kind, u.kind) }}</span>
+<span class=muted>{{ u.uploaded_at|local(false) }}{% if u.status != 'ok' %}, <strong>failed</strong>{% endif %}</span><br><small>{{ u.filename ~ ': ' if u.filename else '' }}{{ u.summary if u.status == 'ok' else u.error }}</small></li>{% endfor %}</ul>
+{% else %}<p>No uploads yet. <a href="{{ url_for('upload') }}">Upload a Clarity export or lab results</a>.</p>{% endif %}</section>
+
+<section class=card><div class=card-head><h2>Seeing a clinician?</h2><a href="{{ url_for('readout') }}">Readout</a></div>
+<p>The Readout puts your last 30, 90 or 180 days on one printable page: glucose, meals, weight, blood pressure, sleep,
+activity, doses and labs, each compared with the period before.</p></section>
+</div>"""
+
+
 def create_app() -> Flask:
     settings = get_settings()
     app = Flask(__name__)
@@ -166,6 +240,8 @@ def create_app() -> Flask:
 
     app.jinja_env.filters["local"] = lambda v, ago=True: timefmt.fmt(_as_dt(v), with_ago=ago) if v else "never"
     app.jinja_env.filters["wall"] = lambda v, ago=True: timefmt.fmt_wall(_as_dt(v), with_ago=ago) if v else "never"
+    app.jinja_env.filters["sparkline"] = sparkline
+    app.jinja_env.filters["shortday"] = lambda v: (lambda d: f"{d:%b} {d.day}")(date.fromisoformat(v[:10])) if v else ""
     app.jinja_env.filters["day"] = lambda v: timefmt.day_text(date.fromisoformat(v[:10]) if isinstance(v, str) and v else v)
     log_kinds = uploads.log_kinds()
 
@@ -339,41 +415,17 @@ def create_app() -> Flask:
     def home():
         with session_scope() as s:
             d = queries.dashboard(s)
+        links = {"charts/glucose": url_for("charts_page", tab="glucose"), "charts/body": url_for("charts_page", tab="body")}
         return render(
-            """<h1>healthsync</h1>
-            <h2>Glucose</h2>
-            {% if week and week.readings %}<p>Latest 7 days of readings ({{ week.start|day }} to {{ week.end|day }}): mean {{ week.mean_mg_dl }} mg/dL,
-            GMI {{ week.gmi_pct }}%, {{ week.time_70_140_pct }}% in 70 to 140. <a href="{{ url_for('charts_page', tab='glucose') }}">Glucose charts</a></p>
-            <p{% if stale %} class="flash err"{% endif %}>Newest reading {{ latest|wall }}.
-            {% if stale %}Glucose comes from Clarity exports, so <a href="{{ url_for('upload') }}">upload a new Clarity CSV and PDF</a> to bring it up to date.{% endif %}</p>
-            {% else %}<p>No glucose readings yet. <a href="{{ url_for('upload') }}">Upload a Clarity export</a>.</p>{% endif %}
-
-            <h2>Automatic sync</h2>
-            <p>Oura and Garmin sync at {{ schedule }}. Next sync {{ next_sync|local(false) }}.</p>
-            {% if status %}<table><tr><th>Source</th><th>Last synced</th><th>Data through</th><th>Status</th></tr>
-            {% for r in status %}<tr><td><b>{{ r.label }}</b><br><small>{{ r.brings }}</small></td><td>{{ r.last_success|local }}</td>
-            <td>{{ r.data_through|day if r.data_through else 'none yet' }}</td>
-            <td><span class="light {{ r.health.level }}">{{ r.health.label }}</span>{% if r.last_error %}<br><b>{{ r.fix }}</b><br><small>{{ r.last_error[:160] }}</small>{% endif %}</td></tr>{% endfor %}</table>
-            {% else %}<p>Nothing has synced yet. Connect Oura and Garmin on the <a href="{{ url_for('connections') }}">Connections</a> page.</p>{% endif %}
-
-            <h2>Recent uploads and imports</h2>
-            {% if uploads %}<table><tr><th>When</th><th>Type</th><th>File</th><th>Result</th><th>Status</th></tr>
-            {% for u in uploads %}<tr><td>{{ u.uploaded_at|local(false) }}</td><td>{{ kinds.get(u.kind, u.kind) }}</td>
-            <td>{{ u.filename or ('via the Claude connector' if u.kind.endswith('_mcp') else ('from the app' if u.kind.endswith('_app') else '')) }}</td>
-            <td>{{ u.summary if u.status == 'ok' else u.error }}</td>
-            <td{% if u.status != 'ok' %} class=err{% endif %}>{{ u.status }}</td></tr>{% endfor %}</table>
-            {% else %}<p>No uploads yet.</p>{% endif %}
-
-            <h2>Recent doses</h2>
-            {% if recent %}<table><tr><th>When</th><th>Drug</th><th>Dose</th></tr>
-            {% for d in recent %}<tr><td>{{ d.ts|wall(false) }}</td><td>{{ d.drug }}</td><td>{{ d.dose_mg ~ ' mg' if d.dose_mg else '' }}</td></tr>{% endfor %}</table>
-            {% else %}<p>No doses in the last 60 days. <a href="{{ url_for('dose') }}">Log a dose</a>.</p>{% endif %}""",
+            HOME,
+            h=d["highlights"],
+            links=links,
             week=d["glucose"]["last_7_days"],
             latest=d["glucose"]["latest_reading"],
             stale=d["glucose"]["stale"],
             status=d["sync"],
             recent=d["recent_doses"],
-            uploads=d["recent_uploads"],
+            uploads=d["recent_uploads"][:5],
             kinds=log_kinds,
             schedule=d["schedule"],
             next_sync=d["next_sync"],
