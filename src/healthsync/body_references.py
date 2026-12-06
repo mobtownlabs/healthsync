@@ -221,6 +221,45 @@ def zones_for(metric: str, settings) -> dict | None:
             "times the minimum with no harm at 10 times (Arem 2015). The 30 and 75 lines are this app's choice",
         }
 
+    if metric == "spo2":
+        return {
+            "zones": _bands([(88, "Very low", "critical"), (90, "Low (hypoxemia)", "serious"),
+                             (94, "Borderline", "warning"), (None, "Normal", "good")]),
+            "source": "Gries & Brooks, Chest 1996 (normal oxygen during sleep); Oura; Cleveland Clinic; CMS sleep oxygen rule",
+            "url": "https://pubmed.ncbi.nlm.nih.gov/8989066/",
+            "note": "Healthy adults' overnight median is about 96.5%, and 94% is roughly the bottom 5%. Below 90% is "
+            "hypoxemia and 88% is the Medicare threshold for oxygen during sleep. Follow the trend; single nights vary",
+        }
+
+    if metric == "bdi":
+        return {
+            "zones": _bands([(5, "Normal", "good"), (15, "Mild", "warning"), (30, "Moderate", "serious"), (None, "Severe", "critical")]),
+            "source": "Oura breathing disturbance bands, 2026 (same numbers as the AASM apnea-hypopnea index)",
+            "url": "https://ouraring.com/blog/how-essence-healthcare-uses-oura/",
+            "note": "Estimated events per hour of sleep. Oura calls it a wellness signal, not a diagnosis; a sustained "
+            "value of 15 or more is worth a sleep study",
+        }
+
+    if metric == "deep_pct":
+        return {
+            "zones": _bands([(5, "Very low", "critical"), (8, "Low", "serious"), (13, "Below typical", "warning"),
+                             (None, "Typical", "good")]),
+            "source": "Oura sleep stage guidance, 2026; Ohayon et al., Sleep 2004 (sleep norms meta-analysis); Altini & Kinnunen 2021",
+            "url": "https://support.ouraring.com/hc/en-us/articles/4403155260307",
+            "note": "Adults average 13 to 23% deep sleep, falling about 2 points a decade and lower in men. The ring's stage "
+            "estimates are about 79% accurate against a sleep lab, so the lower bands are gentle and this app's choice",
+        }
+
+    if metric == "rem_pct":
+        return {
+            "zones": _bands([(5, "Very low", "critical"), (10, "Low", "serious"), (15, "Below typical", "warning"),
+                             (None, "Typical", "good")]),
+            "source": "Oura sleep stage guidance, 2026; Mitterling et al., Sleep 2015; Ohayon et al., Sleep 2004",
+            "url": "https://support.ouraring.com/hc/en-us/articles/360057792293",
+            "note": "Adults average 20 to 25% REM. Alcohol and short nights reduce it. Ring stage estimates carry error, "
+            "so read the weekly trend; the lower bands are this app's choice",
+        }
+
     if metric == "systolic":
         return {
             "zones": _bands([(90, "Low", "warning"), (120, "Normal", "good"), (130, "Elevated", "warning"),
