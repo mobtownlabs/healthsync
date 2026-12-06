@@ -12,6 +12,8 @@ from healthsync.db.models import User, session_scope
 from healthsync.security import hash_passphrase, verify_passphrase
 
 MIN_PASSWORD = 12
+ROLES = ("owner", "admin", "member")
+ROLE_LABELS = {"owner": "Owner", "admin": "Admin", "member": "Member"}
 
 
 class AccountError(ValueError):
@@ -44,7 +46,8 @@ def authenticate(email: str, password: str) -> User | None:
     user = find(email)
     stored = user.password_hash if user else "scrypt$AAAAAAAAAAAAAAAAAAAAAA==$" + "A" * 86 + "=="
     ok = bool(password) and verify_passphrase(password, stored)
-    return user if (user and ok and user.password_hash != "!") else None
+    # A dormant account never signs in, on the web or for Claude.
+    return user if (user and ok and user.password_hash != "!" and user.disabled_at is None) else None
 
 
 def password_version(user: User | None) -> str:
@@ -66,7 +69,9 @@ def revoke_claude(user_id: int) -> int:
         return len(grants)
 
 
-def create(email: str, password: str, name: str = "", is_admin: bool = False, **profile) -> User:
+def create(email: str, password: str, name: str = "", is_admin: bool = False, role: str | None = None, **profile) -> User:
+    """Create an account. The very first account is the owner; otherwise `role` or, for older
+    callers, is_admin (admin) decides, and the default is member."""
     email = normalize_email(email)
     if "@" not in email or "." not in email.split("@")[-1]:
         raise AccountError("Enter a valid email address.")
@@ -75,7 +80,11 @@ def create(email: str, password: str, name: str = "", is_admin: bool = False, **
     with session_scope() as s:
         if s.scalar(select(User).where(User.email == email)):
             raise AccountError("An account with that email already exists.")
-        user = User(email=email, password_hash=hash_passphrase(password), name=name.strip(), is_admin=is_admin, **profile)
+        first = s.scalar(select(func.count()).select_from(User)) == 0
+        role = "owner" if first else (role or ("admin" if is_admin else "member"))
+        if role not in ROLES:
+            raise AccountError("Choose owner, admin or member.")
+        user = User(email=email, password_hash=hash_passphrase(password), name=name.strip(), role=role, **profile)
         s.add(user)
         s.flush()
         s.expunge(user)
@@ -321,8 +330,8 @@ def delete_account(user_id: int) -> dict:
     user = get(user_id)
     if user is None:
         raise AccountError("No such account.")
-    if user.is_admin and sum(1 for u in all_users() if u.is_admin) <= 1:
-        raise AccountError("This is the only admin account, so it cannot be deleted.")
+    if user.is_owner and _owner_count() <= 1:
+        raise AccountError("This is the only owner account, so it cannot be deleted.")
     with as_user(user_id), session_scope() as s:
         s3_keys = [k for k in s.scalars(select(Upload.s3_key)) if k]
     _delete_s3(s3_keys)
@@ -366,3 +375,111 @@ def _delete_s3(keys: list[str]) -> None:
         doomed = [{"Key": v["Key"], "VersionId": v["VersionId"]} for v in resp.get("Versions", []) + resp.get("DeleteMarkers", []) if v["Key"] == key]
         if doomed:
             s3.delete_objects(Bucket=settings.s3_bucket, Delete={"Objects": doomed})
+
+
+# ---------------------------------------------------------------- roles, dormant accounts and the event log
+
+
+def _owner_count(exclude_dormant: bool = True) -> int:
+    return sum(1 for u in all_users() if u.is_owner and not (exclude_dormant and u.dormant))
+
+
+def log_event(actor, target, action: str, detail: str = "") -> None:
+    from healthsync.db.models import AccountEvent
+
+    with session_scope() as s:
+        s.add(AccountEvent(actor_id=actor.id if actor else None, actor_email=actor.email if actor else "",
+                           target_id=target.id if target else None, target_email=target.email if target else "",
+                           action=action, detail=detail[:255]))
+
+
+def recent_events(limit: int = 30) -> list:
+    from healthsync.db.models import AccountEvent
+
+    with session_scope() as s:
+        rows = list(s.scalars(select(AccountEvent).order_by(AccountEvent.at.desc(), AccountEvent.id.desc()).limit(limit)))
+        for r in rows:
+            s.expunge(r)
+        return rows
+
+
+def can_manage(actor, target) -> bool:
+    """Whether actor may make target dormant, reactivate it, delete it or send it a reset link.
+    Owners manage anyone but themselves; admins manage members only."""
+    if actor is None or target is None or actor.id == target.id or actor.dormant:
+        return False
+    if actor.is_owner:
+        return True
+    return actor.role == "admin" and target.role == "member"
+
+
+def _actor_and_target(actor_id: int, target_id: int):
+    actor, target = get(actor_id), get(target_id)
+    if actor is None or not actor.is_admin or actor.dormant:
+        raise AccountError("Only owners and admins can do that.")
+    if target is None:
+        raise AccountError("No such account.")
+    return actor, target
+
+
+def set_role(actor_id: int, target_id: int, role: str) -> None:
+    """Owners change roles. The last active owner keeps the owner role."""
+    actor, target = _actor_and_target(actor_id, target_id)
+    if not actor.is_owner:
+        raise AccountError("Only an owner can change roles.")
+    if role not in ROLES:
+        raise AccountError("Choose owner, admin or member.")
+    if target.role == role:
+        return
+    if target.is_owner and role != "owner" and _owner_count() <= 1 and not target.dormant:
+        raise AccountError("There must always be at least one owner. Make someone else an owner first.")
+    with session_scope() as s:
+        s.get(User, target.id).role = role
+    log_event(actor, target, "role", f"{ROLE_LABELS[target.role]} to {ROLE_LABELS[role]}")
+    _forget(target.id)
+
+
+def set_dormant(actor_id: int, target_id: int, dormant: bool) -> None:
+    """Make an account dormant (no sign-in, no sync, Claude access ended; data kept) or reactivate it."""
+    from datetime import datetime, timezone
+
+    actor, target = _actor_and_target(actor_id, target_id)
+    if not can_manage(actor, target):
+        raise AccountError("You cannot change that account.")
+    if dormant == target.dormant:
+        return
+    if dormant and target.is_owner and _owner_count() <= 1:
+        raise AccountError("The only active owner cannot be made dormant.")
+    with session_scope() as s:
+        s.get(User, target.id).disabled_at = datetime.now(timezone.utc) if dormant else None
+    if dormant:
+        revoke_claude(target.id)
+    log_event(actor, target, "dormant" if dormant else "reactivated")
+    _forget(target.id)
+
+
+def admin_delete(actor_id: int, target_id: int, confirm_email: str) -> dict:
+    """Delete another account and everything stored for it, after the email is typed to confirm."""
+    actor, target = _actor_and_target(actor_id, target_id)
+    if not can_manage(actor, target):
+        raise AccountError("You cannot delete that account.")
+    if normalize_email(confirm_email) != target.email:
+        raise AccountError(f"Type {target.email} to confirm.")
+    result = delete_account(target.id)
+    log_event(actor, None, "deleted", target.email)
+    return result
+
+
+def admin_reset_link(actor_id: int, target_id: int) -> str:
+    actor, target = _actor_and_target(actor_id, target_id)
+    if not can_manage(actor, target):
+        raise AccountError("You cannot send that account a reset link.")
+    token = create_reset(target.id)
+    log_event(actor, target, "reset link")
+    return token
+
+
+def _forget(user_id: int) -> None:
+    from healthsync.tenancy import forget_profile
+
+    forget_profile(user_id)

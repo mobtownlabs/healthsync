@@ -41,7 +41,10 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True)  # stored lowercase
     password_hash: Mapped[str] = mapped_column(String(255))
     name: Mapped[str] = mapped_column(String(128), default="")
-    is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    # owner, admin or member (accounts.ROLES). Owners manage roles; admins manage invites and members.
+    role: Mapped[str] = mapped_column(String(16), default="member")
+    # Set when an owner or admin makes the account dormant: no sign-in, no sync, no Claude access.
+    disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # Profile, used for personal healthy ranges and display.
     sex: Mapped[str] = mapped_column(String(16), default="")
@@ -52,7 +55,43 @@ class User(Base):
     drug_aliases: Mapped[str] = mapped_column(Text, default="")
     # When the person accepted the disclaimer at sign-up (healthsync.legal). Null for accounts made before it.
     terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    @property
+    def is_admin(self) -> bool:
+        """Owners and admins can open the Admin page."""
+        return self.role in ("owner", "admin")
+
+    @is_admin.setter
+    def is_admin(self, value: bool) -> None:
+        if value and self.role not in ("owner", "admin"):
+            self.role = "admin"
+        elif not value:
+            self.role = "member"
+
+    @property
+    def is_owner(self) -> bool:
+        return self.role == "owner"
+
+    @property
+    def dormant(self) -> bool:
+        return self.disabled_at is not None
     terms_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class AccountEvent(Base):
+    """Who did what to which account, from the Admin page: role changes, dormant and
+    reactivated, deleted, reset links. The email is copied so the record survives deletion."""
+
+    __tablename__ = "account_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    actor_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
+    actor_email: Mapped[str] = mapped_column(String(255), default="")
+    target_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
+    target_email: Mapped[str] = mapped_column(String(255), default="")
+    action: Mapped[str] = mapped_column(String(32))
+    detail: Mapped[str] = mapped_column(String(255), default="")
 
 
 class Invite(Base):

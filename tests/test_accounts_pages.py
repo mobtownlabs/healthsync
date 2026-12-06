@@ -164,7 +164,7 @@ def test_delete_account(web, keys_ok):
     assert tenancy.user_token_store(uid).load(meal_tags.API_KEY_NAME) is None
     with tenancy.unscoped(), models.session_scope() as s:
         assert [g.mg_dl for g in s.query(GlucoseReading)] == [111]  # the other account's data is untouched
-    with pytest.raises(accounts.AccountError, match="only admin"):
+    with pytest.raises(accounts.AccountError, match="only owner"):
         accounts.delete_account(1)
 
 
@@ -207,3 +207,87 @@ def test_disclaimer_everywhere(web):
     assert "HIPAA" in web.get("/login").text
     login(web)
     assert 'href="/disclaimer"' in web.get("/profile").text  # footer link on every page
+
+
+def _member(email="member@example.com", role="member"):
+    user = accounts.create(email, NEW_PASSWORD, name=email.split("@")[0], role=role)
+    return user
+
+
+def test_roles(web):
+    admin, member = _member("admin@example.com", "admin"), _member()
+    login(web)
+    _, csrf = _form(web, "/admin")
+    page = web.get("/admin").text
+    assert "Role for member@example.com" in page and "Account log" in page
+    web.post("/admin", data={"csrf": csrf, "action": "role", "user": member.id, "role": "admin"})
+    assert accounts.get(member.id).role == "admin"
+    with pytest.raises(accounts.AccountError, match="Only an owner"):
+        accounts.set_role(admin.id, member.id, "member")
+    with pytest.raises(accounts.AccountError, match="Only an owner"):
+        accounts.set_role(admin.id, 1, "member")
+    with pytest.raises(accounts.AccountError, match="at least one owner"):
+        accounts.set_role(1, 1, "member")  # the last owner cannot step down
+    accounts.set_role(1, admin.id, "owner")
+    accounts.set_role(admin.id, 1, "member")  # with another owner, the first owner can be changed
+    assert accounts.get(1).role == "member"
+    assert [e.action for e in accounts.recent_events()][:2] == ["role", "role"]
+
+
+def test_admins_manage_members_only(web):
+    admin, other_admin, member = _member("admin@example.com", "admin"), _member("a2@example.com", "admin"), _member()
+    assert accounts.can_manage(admin, member) and not accounts.can_manage(admin, other_admin)
+    assert not accounts.can_manage(admin, accounts.get(1)) and not accounts.can_manage(admin, admin)
+    with pytest.raises(accounts.AccountError):
+        accounts.set_dormant(admin.id, other_admin.id, True)
+    member_client = web.application.test_client()
+    login(member_client, password=NEW_PASSWORD, email=member.email)
+    assert member_client.get("/admin").status_code == 403
+    assert 'href="/admin"' not in member_client.get("/profile").text  # no Admin tab for members
+
+
+def test_dormant_account(web):
+    import time
+
+    member = _member()
+    member_client = web.application.test_client()
+    assert login(member_client, password=NEW_PASSWORD, email=member.email).status_code == 302
+    with models.session_scope() as s:
+        s.add(OAuthGrant(token_hash="y" * 64, kind="refresh", client_id="c", data={"user_id": member.id}, expires_at=time.time() + 999))
+    login(web)
+    _, csrf = _form(web, "/admin")
+    web.post("/admin", data={"csrf": csrf, "action": "dormant", "user": member.id})
+    assert accounts.get(member.id).dormant
+    assert member_client.get("/profile").status_code == 302  # signed out at once
+    r = login(member_client, password=NEW_PASSWORD, email=member.email)
+    assert r.status_code == 200 and b"not active" in r.data
+    assert accounts.authenticate(member.email, NEW_PASSWORD) is None  # Claude sign-in refused too
+    with models.session_scope() as s:
+        assert s.query(OAuthGrant).count() == 0
+    from healthsync import jobs
+
+    synced = []
+    import unittest.mock as mock
+
+    with mock.patch.object(jobs, "sync_user", side_effect=lambda *a, **k: synced.append(tenancy.current_user_id()) or {}):
+        jobs.sync_all()
+    assert member.id not in synced and 1 in synced
+    web.post("/admin", data={"csrf": csrf, "action": "reactivate", "user": member.id})
+    assert login(member_client, password=NEW_PASSWORD, email=member.email).status_code == 302
+    with pytest.raises(accounts.AccountError, match="cannot change"):
+        accounts.set_dormant(1, 1, True)  # nobody makes their own account dormant
+
+
+def test_admin_deletes_account(web):
+    member = _member()
+    with tenancy.as_user(member.id), models.session_scope() as s:
+        s.add(GlucoseReading(ts=datetime(2026, 11, 1, 8), mg_dl=150, device="d", source="t"))
+    login(web)
+    _, csrf = _form(web, "/admin")
+    r = web.post("/admin", data={"csrf": csrf, "action": "delete", "user": member.id, "confirm_email": "wrong@example.com"}, follow_redirects=True)
+    assert b"to confirm" in r.data and accounts.get(member.id) is not None
+    web.post("/admin", data={"csrf": csrf, "action": "delete", "user": member.id, "confirm_email": member.email})
+    assert accounts.get(member.id) is None
+    with tenancy.unscoped(), models.session_scope() as s:
+        assert s.query(GlucoseReading).count() == 0
+    assert accounts.recent_events()[0].action == "deleted"

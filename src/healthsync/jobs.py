@@ -79,6 +79,8 @@ def sync_all(days: int = 3) -> dict:
 
     results = {}
     for user in accounts.all_users():
+        if user.dormant:
+            continue  # dormant accounts do not sync
         with as_user(user.id):
             try:
                 results[user.email] = sync_user(days)

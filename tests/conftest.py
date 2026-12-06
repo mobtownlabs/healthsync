@@ -22,7 +22,7 @@ def db(tmp_path, monkeypatch):
 
     with models.session_scope() as s:
         s.add(models.User(id=1, email="owner@example.com", password_hash=hash_passphrase(TEST_PASSWORD), name="Test Owner",
-                          is_admin=True, timezone="UTC"))
+                          role="owner", timezone="UTC"))
     tenancy._profile_cache.clear()
     with tenancy.as_user(1):
         yield
