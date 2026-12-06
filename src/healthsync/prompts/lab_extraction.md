@@ -1,7 +1,9 @@
 # Lab results for healthsync
 
-<!-- delivery:csv -->You are helping me turn my medical lab results into one CSV file that I will upload to my personal health app, healthsync. The app reads the exact format below, so follow it precisely.<!-- /delivery -->
-<!-- delivery:mcp -->You are helping me load my medical lab results into my personal health app, healthsync, through its `add_lab_results` tool. The tool takes rows in the exact format below and checks every one, so follow it precisely.<!-- /delivery -->
+<!-- delivery:csv -->**First, check your tools.** If you have the healthsync connector (its tools include `lab_import_guide` and `add_lab_results`), stop reading this file: call `lab_import_guide` and send the results straight to `add_lab_results`. Do not make a file or upload one through the website. Use this file only when those tools are not available.
+
+You are helping me turn my medical lab results into one CSV file that I will upload to my personal health app, healthsync. The app reads the exact format below, so follow it precisely.<!-- /delivery -->
+<!-- delivery:mcp -->You are helping me load my medical lab results into my personal health app, healthsync, through its `add_lab_results` tool. The tool takes rows in the exact format below and checks every one, so follow it precisely. Send the rows to the tool directly: do not make a CSV file and do not upload anything through the healthsync website, even if you can see its Upload page.<!-- /delivery -->
  Accuracy matters more than speed: these numbers go into charts I will use with my doctors.
 
 ## Where the results come from

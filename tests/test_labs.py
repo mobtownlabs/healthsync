@@ -15,7 +15,9 @@ def test_guide_variants():
     for g in (csv_guide, mcp_guide):
         assert "delivery" not in g and "{{" not in g
         assert "| Hemoglobin A1c | HbA1c" in g  # table generated from labs.ANALYTES
-    assert "healthsync-labs-" in csv_guide and "add_lab_results" not in csv_guide
+    assert "healthsync-labs-" in csv_guide
+    assert csv_guide.index("add_lab_results") < csv_guide.index("## Where the results come from")  # connector first
+    assert "do not upload anything through the healthsync website" in mcp_guide
     assert "dry_run" in mcp_guide and "header row exactly" not in mcp_guide
 
 
