@@ -107,8 +107,11 @@ claude mcp add --transport http healthsync <McpUrl>
 - **Blood pressure.** Garmin's Personal API does not share blood pressure, so it comes from Garmin Connect through the unofficial `garminconnect` library. Sign in once from your own terminal (password and MFA are typed there and not stored; tokens go to SSM):
 
   ```bash
-  .venv/bin/healthsync garmin-login
+  docker build -t healthsync .
+  docker run -it --rm -v ~/.aws:/home/app/.aws:ro -e AWS_REGION=us-east-1 healthsync healthsync garmin-login
   ```
+
+  (`.venv/bin/healthsync garmin-login` works too if your terminal can read the project folder.)
 
   The 3-hour sync then pulls new readings. If Garmin changes its sign-in, the home page shows a `garmin_bp` error: update the library and run `garmin-login` again. Readings from clinic visits can also be sent by Claude with `add_blood_pressure`.
 - **Drug names.** Set `DRUG_ALIASES` in SSM so brand and generic names are stored as one, for example `aws ssm put-parameter --type SecureString --name /healthsync/config/DRUG_ALIASES --value 'glucophage=metformin, lipitor=atorvastatin'`.

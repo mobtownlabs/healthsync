@@ -21,8 +21,29 @@ docker compose --profile prod up -d --build --remove-orphans
 docker compose --profile prod run --rm web healthsync migrate
 
 install -m 644 "$ROOT/current/deploy/systemd/"*.service "$ROOT/current/deploy/systemd/"*.timer /etc/systemd/system/
+
+# Sync schedule in the owner's time zone, from the SYNC_TIMES (e.g. 08:00,20:00) and TIMEZONE settings.
+SCHEDULE_DIR=/etc/systemd/system/healthsync-sync.timer.d
+mkdir -p "$SCHEDULE_DIR"
+LINES=""
+TIMES="${HEALTHSYNC_SYNC_TIMES:-08:00,20:00}"
+for t in ${TIMES//,/ }; do
+  spec="*-*-* ${t}:00 ${HEALTHSYNC_TIMEZONE:-UTC}"
+  if systemd-analyze calendar "$spec" >/dev/null 2>&1; then
+    LINES="${LINES}OnCalendar=${spec}"$'\n'
+  else
+    echo "Skipping invalid sync time: $spec"
+  fi
+done
+if [ -n "$LINES" ]; then
+  printf '[Timer]\nOnCalendar=\n%s' "$LINES" > "$SCHEDULE_DIR/schedule.conf"
+else
+  rm -f "$SCHEDULE_DIR/schedule.conf"
+fi
 systemctl daemon-reload
 systemctl enable --now healthsync-sync.timer healthsync-backup.timer
+systemctl restart healthsync-sync.timer
+systemctl list-timers healthsync-sync.timer --no-pager | head -3
 
 # Keep the five newest releases.
 ls -1dt "$ROOT"/releases/* | tail -n +6 | xargs -r rm -rf

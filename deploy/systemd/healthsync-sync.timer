@@ -1,9 +1,12 @@
 [Unit]
-Description=healthsync sync every 3 hours
+Description=healthsync scheduled sync of Oura and Garmin
 
 [Timer]
-OnCalendar=*-*-* 00/3:17:00
-RandomizedDelaySec=300
+# Defaults (UTC). remote-deploy.sh writes healthsync-sync.timer.d/schedule.conf from the
+# SYNC_TIMES and TIMEZONE settings, which replaces these with the owner's local times.
+OnCalendar=*-*-* 08:00:00
+OnCalendar=*-*-* 20:00:00
+RandomizedDelaySec=120
 Persistent=true
 
 [Install]

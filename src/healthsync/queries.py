@@ -475,15 +475,56 @@ def labs(session: Session, analyte: str | None = None) -> list[dict]:
     ]
 
 
+SOURCES = {
+    "oura": ("Oura ring", "Sleep, readiness, HRV, overnight heart rate, blood oxygen, workouts"),
+    "garmin": ("Garmin", "Steps, intensity minutes, VO2 max, weight and body composition, sleep, workouts"),
+    "garmin_bp": ("Garmin blood pressure", "Index BPM cuff readings, through Garmin Connect"),
+}
+FIX_HINTS = {
+    "oura": "Reconnect Oura on the Connections page.",
+    "garmin": "Check the Garmin key on the Connections page; keys expire after at most a year.",
+    "garmin_bp": "Garmin's sign-in may have expired or changed. Sign in again (see Connections).",
+}
+
+
 def sync_status(session: Session) -> list[dict]:
-    return [
-        {
-            "source": s.source,
-            "last_success": s.last_success.isoformat() if s.last_success else None,
-            "last_error": s.last_error,
-        }
-        for s in session.scalars(select(SyncState).order_by(SyncState.source))
-    ]
+    """Each automatic source: last success, last error, a fix hint, and the newest data stored."""
+    from sqlalchemy import func
+
+    from healthsync.db.models import BloodPressure
+
+    newest = {
+        "oura": session.scalar(select(func.max(RawRecord.day)).where(RawRecord.source == "oura")),
+        "garmin": session.scalar(select(func.max(RawRecord.day)).where(RawRecord.source == "garmin")),
+        "garmin_bp": session.scalar(select(func.max(BloodPressure.ts))),
+    }
+    out = []
+    for s in session.scalars(select(SyncState).order_by(SyncState.source)):
+        label, brings = SOURCES.get(s.source, (s.source, ""))
+        through = newest.get(s.source)
+        out.append(
+            {
+                "source": s.source,
+                "label": label,
+                "brings": brings,
+                "last_success": s.last_success.isoformat() if s.last_success else None,
+                "last_error": s.last_error,
+                "fix": FIX_HINTS.get(s.source, "") if s.last_error else "",
+                "data_through": (through.date() if isinstance(through, datetime) else through).isoformat() if through else None,
+            }
+        )
+    return out
+
+
+def glucose_freshness(session: Session) -> dict:
+    """Newest CGM reading and the last Clarity upload, for the upload reminder."""
+    from sqlalchemy import func
+
+    last = session.scalar(select(func.max(GlucoseReading.ts)))
+    upload = session.scalars(
+        select(Upload).where(Upload.kind.in_(["clarity_csv", "clarity_pdf"]), Upload.status == "ok").order_by(Upload.id.desc())
+    ).first()
+    return {"latest_reading": last, "last_upload": upload.uploaded_at if upload else None}
 
 
 def upload_history(session: Session, limit: int = 20) -> list[dict]:
