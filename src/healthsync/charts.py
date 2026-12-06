@@ -30,6 +30,31 @@ def _week(d: date) -> date:
     return d - timedelta(days=(d.weekday() + 1) % 7)  # weeks start Sunday, like Clarity
 
 
+def _zoned(spec: dict, metric: str) -> dict:
+    """Attach researched healthy-range zones (body_references) to a chart spec."""
+    from healthsync.body_references import zones_for
+    from healthsync.config import get_settings
+
+    ref = zones_for(metric, get_settings())
+    if ref:
+        spec.update(zones=ref["zones"], zone_source=ref["source"], zone_url=ref["url"], zone_note=ref.get("note", ""))
+        spec["refs"] = []
+    return spec
+
+
+def _zone_of(metric: str, value) -> str:
+    from healthsync.body_references import zones_for
+    from healthsync.config import get_settings
+
+    ref = zones_for(metric, get_settings())
+    if not ref or value is None:
+        return ""
+    for z in ref["zones"]:
+        if (z.get("min") is None or value >= z["min"]) and (z.get("max") is None or value < z["max"]):
+            return z["label"]
+    return ""
+
+
 def glucose_span(session: Session) -> tuple[date, date] | None:
     lo, hi = session.execute(select(func.min(GlucoseReading.ts), func.max(GlucoseReading.ts))).one()
     return (lo.date(), hi.date()) if lo else None
@@ -39,23 +64,25 @@ def _stat_tiles(session: Session, end: date) -> dict:
     now = queries.glucose_stats(session, end - timedelta(days=89), end)
     before = queries.glucose_stats(session, end - timedelta(days=179), end - timedelta(days=90))
 
-    def tile(label, key, unit, fmt="{:.0f}"):
+    def tile(label, key, unit, metric, fmt="{:.0f}"):
         v, p = now.get(key), before.get(key)
         return {
             "label": label,
             "value": fmt.format(v) + unit if v is not None else "none",
             "context": f"previous 90 days {fmt.format(p)}{unit}" if p is not None else "no earlier data",
+            "status": _zone_of(metric, v),
         }
 
     return {
         "type": "tiles",
         "id": "glucose-tiles",
         "title": f"Last 90 days, to {end:%b %-d}",
+        "subtitle": "Zone labels compare with CGM studies of people without diabetes and with prediabetes; see each chart below for sources",
         "tiles": [
-            tile("Mean glucose", "mean_mg_dl", " mg/dL"),
-            tile("GMI", "gmi_pct", "%", "{:.1f}"),
-            tile("Time in 70 to 145", "time_70_145_pct", "%"),
-            tile("Variability (CV)", "cv_pct", "%"),
+            tile("Mean glucose", "mean_mg_dl", " mg/dL", "mean_glucose"),
+            tile("GMI", "gmi_pct", "%", "gmi", "{:.1f}"),
+            tile("Time in 70 to 140", "time_70_140_pct", "%", "tir_pct"),
+            tile("Variability (CV)", "cv_pct", "%", "cv_pct"),
         ],
     }
 
@@ -96,52 +123,70 @@ def glucose_tab(session: Session) -> list[dict]:
         "y": {"unit": "mg/dL"},
         "series": [{"name": "Mean", "role": "primary", "points": [[h["hour"], _r(h["mean"])] for h in hours]}],
         "band": {"name": "Middle 50%", "points": [[h["hour"], _r(h["p25"]), _r(h["p75"])] for h in hours]},
-        "refs": [{"y": CLARITY_TOP, "label": f"Clarity target top, {CLARITY_TOP}"}],
         "table": {
             "columns": ["Hour", "Mean", "25th pct", "Median", "75th pct", "Readings"],
             "rows": [[hour_label(h["hour"]), _r(h["mean"]), _r(h["p25"]), _r(h["median"]), _r(h["p75"]), h["n"]] for h in hours],
         },
     }
+    _zoned(by_hour, "glucose_level")
     weeks = queries.glucose_by_period(session, first, end, "week")
-    weekly = {
-        "type": "line",
-        "id": "glucose-weekly",
-        "title": "Weekly glucose",
-        "subtitle": "Weekly mean and overnight (2 to 6 am) median, mg/dL; weeks start Sunday",
-        "x": {"kind": "date"},
-        "y": {"unit": "mg/dL"},
-        "series": [
-            {"name": "Weekly mean", "role": "primary", "points": [[w["period_start"], w.get("mean_mg_dl")] for w in weeks]},
-            {
-                "name": "Overnight median",
-                "role": "context",
-                "points": [[w["period_start"], w.get("overnight_median_mg_dl")] for w in weeks if w.get("overnight_median_mg_dl")],
+    gaps = _dose_gaps(session)
+    weekly = _zoned(
+        {
+            "type": "line",
+            "id": "glucose-weekly",
+            "title": "Weekly mean glucose",
+            "subtitle": "Mean of all readings each week, mg/dL; weeks start Sunday",
+            "x": {"kind": "date"},
+            "y": {"unit": "mg/dL"},
+            "series": [{"name": "Weekly mean", "role": "primary", "points": [[w["period_start"], w.get("mean_mg_dl")] for w in weeks]}],
+            "spans": gaps,
+            "table": {
+                "columns": ["Week of", "Mean", "Time in 70 to 140", "Readings"],
+                "rows": [[w["period_start"], w.get("mean_mg_dl"), w.get("time_70_140_pct"), w["readings"]] for w in weeks],
             },
-        ],
-        "spans": _dose_gaps(session),
-        "table": {
-            "columns": ["Week of", "Mean", "Overnight median", "Time in 70 to 145", "Readings"],
-            "rows": [
-                [w["period_start"], w.get("mean_mg_dl"), w.get("overnight_median_mg_dl"), w.get("time_70_145_pct"), w["readings"]]
-                for w in weeks
-            ],
         },
-    }
+        "mean_glucose",
+    )
+    overnight = _zoned(
+        {
+            "type": "line",
+            "id": "glucose-overnight",
+            "title": "Weekly overnight glucose",
+            "subtitle": "Median of readings from 2 to 6 am each week, mg/dL",
+            "x": {"kind": "date"},
+            "y": {"unit": "mg/dL"},
+            "series": [
+                {
+                    "name": "Overnight median",
+                    "role": "primary",
+                    "points": [[w["period_start"], w.get("overnight_median_mg_dl")] for w in weeks if w.get("overnight_median_mg_dl")],
+                }
+            ],
+            "spans": gaps,
+            "table": {
+                "columns": ["Week of", "Overnight median", "Readings"],
+                "rows": [[w["period_start"], w.get("overnight_median_mg_dl"), w["readings"]] for w in weeks],
+            },
+        },
+        "overnight_median",
+    )
     days = queries.glucose_by_period(session, start90, end, "day")
     daily = {
         "type": "line",
         "id": "glucose-tir-daily",
         "title": "Daily time in range",
-        "subtitle": "Share of readings in 70 to 145 mg/dL each day, %",
+        "subtitle": "Share of readings in 70 to 140 mg/dL each day, %, the range Stelo recommends with prediabetes",
         "x": {"kind": "date"},
         "y": {"unit": "%", "min": 0, "max": 100},
-        "series": [{"name": "Time in range", "role": "primary", "points": [[d["period_start"], d.get("time_70_145_pct")] for d in days]}],
+        "series": [{"name": "Time in range", "role": "primary", "points": [[d["period_start"], d.get("time_70_140_pct")] for d in days]}],
         "table": {
-            "columns": ["Day", "Time in 70 to 145", "Mean", "Readings"],
-            "rows": [[d["period_start"], d.get("time_70_145_pct"), d.get("mean_mg_dl"), d["readings"]] for d in days],
+            "columns": ["Day", "Time in 70 to 140", "Mean", "Readings"],
+            "rows": [[d["period_start"], d.get("time_70_140_pct"), d.get("mean_mg_dl"), d["readings"]] for d in days],
         },
     }
-    return [_stat_tiles(session, end), by_hour, weekly, daily]
+    _zoned(daily, "tir_pct")
+    return [_stat_tiles(session, end), by_hour, weekly, overnight, daily]
 
 
 def _meal_slot(ts: str) -> str:
@@ -314,41 +359,72 @@ def _simple_line(cid, title, subtitle, name, unit, points, col_names) -> dict:
 def body_tab(session: Session, today: date | None = None) -> list[dict]:
     end = today or date.today()
     start = date(2000, 1, 1)
-    charts = []
+    charts: list[dict] = []
+
+    def section(title: str) -> None:
+        charts.append({"type": "heading", "id": f"body-{len(charts)}", "title": title})
+
     weights = queries.weight(session, start, end)
     if weights:
-        pts = [[w["day"], w["weight_lb"]] for w in weights]
-        charts.append(_simple_line("weight", "Weight", "Garmin scale weigh-ins, lb", "Weight", "lb", pts, ["Day", "Weight (lb)"]))
+        section("Weight and body composition")
+        series = [
+            ("weight", "Weight", "Garmin Index scale weigh-ins, lb", "Weight", "lb", "weight_lb", "weight_lb"),
+            ("bmi", "BMI", "From the scale, using your height, kg/m²", "BMI", "kg/m²", "bmi", "bmi"),
+            ("body-fat", "Body fat", "Scale estimate (bioimpedance), %; best read as a trend", "Body fat", "%", "body_fat_pct", "body_fat_pct"),
+            ("muscle", "Muscle mass", "Scale estimate (bioimpedance), lb; best read as a trend", "Muscle mass", "lb", "muscle_mass_lb", "muscle_mass_lb"),
+            ("body-water", "Body water", "Scale estimate (bioimpedance), %", "Body water", "%", "body_water_pct", "body_water_pct"),
+            ("bone", "Bone mass", "Scale estimate (bioimpedance), lb; not a bone density test", "Bone mass", "lb", "bone_mass_lb", "bone_mass_lb"),
+        ]
+        for cid, title, sub_, name, unit, key, metric in series:
+            pts = [[w["day"], w[key]] for w in weights if w.get(key) is not None]
+            if len({p[0] for p in pts}) >= 2:
+                charts.append(_zoned(_simple_line(cid, title, sub_, name, unit, pts, ["Day", f"{name} ({unit})"]), metric))
+
+    bp = queries.blood_pressure(session, start, end)
+    if bp:
+        section("Blood pressure")
+        for key, title in (("systolic", "Systolic blood pressure"), ("diastolic", "Diastolic blood pressure")):
+            pts = [[r["ts"][:10], r[key]] for r in bp]
+            spec = _simple_line(f"bp-{key}", title, f"{len(bp)} readings, mmHg", title.split()[0], "mmHg", pts, ["Day", "mmHg"])
+            spec["series"][0]["markers"] = True
+            spec["table"] = {"columns": ["When", "Systolic", "Diastolic", "Pulse", "Source"],
+                             "rows": [[r["ts"].replace("T", " "), r["systolic"], r["diastolic"], r["pulse"], r["source"]] for r in bp]}
+            charts.append(_zoned(spec, key))
+
     fit = queries.fitness(session, start, end)
-    vo2 = [[f["day"], f["vo2max"]] for f in fit if f.get("vo2max")]
-    if vo2:
-        charts.append(_simple_line("vo2max", "VO2 max", "Garmin estimate, ml/kg/min", "VO2 max", "ml/kg/min", vo2, ["Day", "VO2 max"]))
     nights = queries.sleep_recovery(session, start, end)
     as_day = lambda n: date.fromisoformat(n["day"])  # noqa: E731
+    vo2 = [[f["day"], f["vo2max"]] for f in fit if f.get("vo2max")]
     rhr = _weekly_mean([(as_day(n), n.get("lowest_hr_bpm")) for n in nights])
-    if rhr:
-        charts.append(
-            _simple_line("resting-hr", "Resting heart rate", "Oura lowest overnight heart rate, weekly mean, bpm", "Resting HR", "bpm", rhr, ["Week of", "bpm"])
-        )
     hrv = _weekly_mean([(as_day(n), n.get("avg_hrv_ms")) for n in nights])
+    if vo2 or rhr or hrv:
+        section("Heart and fitness")
+    if vo2:
+        charts.append(_zoned(_simple_line("vo2max", "VO2 max", "Garmin estimate, ml/kg/min", "VO2 max", "ml/kg/min", vo2, ["Day", "VO2 max"]), "vo2max"))
+    if rhr:
+        charts.append(_zoned(_simple_line("resting-hr", "Resting heart rate", "Oura lowest overnight heart rate, weekly mean, bpm",
+                                          "Resting HR", "bpm", rhr, ["Week of", "bpm"]), "lowest_hr"))
     if hrv:
-        charts.append(_simple_line("hrv", "Heart rate variability", "Oura overnight average HRV, weekly mean, ms", "HRV", "ms", hrv, ["Week of", "ms"]))
+        charts.append(_zoned(_simple_line("hrv", "Heart rate variability", "Oura overnight average HRV (RMSSD), weekly mean, ms",
+                                          "HRV", "ms", hrv, ["Week of", "ms"]), "hrv"))
+
     sleep = _weekly_mean([(as_day(n), n.get("sleep_hours")) for n in nights])
-    if sleep:
-        charts.append(_simple_line("sleep", "Sleep", "Oura total sleep per night, weekly mean, hours", "Sleep", "h", sleep, ["Week of", "Hours"]))
     training: dict[date, float] = defaultdict(float)
     for w in queries.workouts(session, start, end):
         if w.get("duration_min"):
             training[_week(date.fromisoformat(w["day"]))] += w["duration_min"] / 60
+    if sleep or training:
+        section("Sleep and activity")
+    if sleep:
+        charts.append(_zoned(_simple_line("sleep", "Sleep", "Oura total sleep per night, weekly mean, hours", "Sleep", "h", sleep,
+                                          ["Week of", "Hours"]), "sleep_hours"))
     if training:
-        first = min(training)
-        weeks, d = [], first
+        weeks, d = [], min(training)
         while d <= _week(end):
             weeks.append([d.isoformat(), _r(training.get(d, 0.0))])
             d += timedelta(days=7)
-        charts.append(
-            _simple_line("training", "Training time", "Workouts from Garmin and Oura, merged, hours per week", "Training", "h", weeks, ["Week of", "Hours"])
-        )
+        charts.append(_zoned(_simple_line("training", "Training time", "Workouts from Garmin and Oura, merged, hours per week",
+                                          "Training", "h", weeks, ["Week of", "Hours"]), "training_hours"))
     return charts
 
 

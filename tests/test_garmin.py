@@ -85,7 +85,31 @@ def test_weight_query_reads_latest_weight(db):
         upsert_raw(s, [garmin._record("weight_range", doc, date(2026, 1, 1))])
     with session_scope() as s:
         rows = queries.weight(s, date(2026, 1, 1), date(2026, 1, 3))
-    assert rows == [{"day": "2026-01-02", "weight_lb": 176.4, "body_fat_pct": 20.0, "muscle_mass_lb": None}]
+    assert rows == [{"day": "2026-01-02", "weight_lb": 176.4, "bmi": None, "body_fat_pct": 20.0, "body_water_pct": None,
+                     "muscle_mass_lb": None, "bone_mass_lb": None}]
+
+
+def test_weigh_ins_from_weight_all_keep_body_composition(db):
+    from healthsync import queries
+    from healthsync.db.models import session_scope
+    from healthsync.db.upsert import upsert_raw
+
+    docs = [  # shape of /weight-service/weight/all: one entry per weigh-in, no samplePk
+        {"date": 1, "calendarDate": "2026-12-05", "timestampGMT": 1796500000000, "weight": 71769.0, "bmi": 25.4,
+         "bodyFat": 24.8, "bodyWater": 54.9, "boneMass": 3680, "muscleMass": 29309},
+        {"date": 2, "calendarDate": "2026-12-05", "timestampGMT": 1796510000000, "weight": 71500.0, "bmi": 25.3,
+         "bodyFat": None, "bodyWater": None, "boneMass": None, "muscleMass": None},
+    ]
+    recs = garmin._weigh_in_records(docs, date(2026, 12, 1))
+    assert [r["record_id"] for r in recs] == ["weight_range:t1796500000000", "weight_range:t1796510000000"]
+    assert {r["day"] for r in recs} == {date(2026, 12, 5)}
+    with session_scope() as s:
+        upsert_raw(s, recs)
+    with session_scope() as s:
+        rows = queries.weight(s, date(2026, 12, 1), date(2026, 12, 6))
+    assert rows[0] == {"day": "2026-12-05", "weight_lb": 158.2, "bmi": 25.4, "body_fat_pct": 24.8, "body_water_pct": 54.9,
+                       "muscle_mass_lb": 64.6, "bone_mass_lb": 8.1}
+    assert rows[1]["weight_lb"] == 157.6 and rows[1]["body_fat_pct"] is None
 
 
 def test_upsert_raw_tolerates_duplicate_keys(db):

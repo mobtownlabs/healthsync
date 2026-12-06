@@ -89,6 +89,7 @@
 .viz-tile-label { font-size: 12px; color: var(--text-secondary); }
 .viz-tile-value { font-size: 24px; font-weight: 600; margin: 2px 0; }
 .viz-tile-context { font-size: 12px; color: var(--text-secondary); }
+.viz-tile-status { font-size: 12px; margin-top: 4px; font-weight: 600; }
 
 .viz-table { margin-top: 8px; font-size: 13px; }
 .viz-table summary { cursor: pointer; color: var(--text-secondary); }

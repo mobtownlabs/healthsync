@@ -58,7 +58,9 @@ RANGE_ENDPOINTS = [
     RangeEndpoint("steps_daily", "/usersummary-service/stats/steps/daily/{start}/{end}"),
     RangeEndpoint("stress_daily", "/usersummary-service/stats/stress/daily/{start}/{end}"),
     RangeEndpoint("hydration_daily", "/usersummary-service/stats/hydration/daily/{start}/{end}"),
-    RangeEndpoint("weight_range", "/weight-service/weight/range/{start}/{end}"),
+    # Every weigh-in with body composition (BMI, fat, water, bone, muscle). The range endpoint
+    # returns one summary per day with those fields empty.
+    RangeEndpoint("weight_range", "/weight-service/weight/all/{start}/{end}"),
 ]
 
 # Workouts. The wellness activity summary endpoint returned nothing on a live account over two
@@ -179,13 +181,15 @@ def _record(kind: str, doc: dict, fallback_day: date) -> dict:
     return {"source": "garmin", "kind": kind, "record_id": f"{kind}:{ident}", "day": day, "payload": doc}
 
 
-def _weigh_in_records(summaries: list[dict], fallback_day: date) -> list[dict]:
-    """One raw record per weigh-in, keyed by samplePk, so same-day weigh-ins are all kept."""
+def _weigh_in_records(docs: list[dict], fallback_day: date) -> list[dict]:
+    """One raw record per weigh-in, keyed by samplePk or timestamp, so same-day weigh-ins are all
+    kept. Accepts weigh-ins (weight/all) or daily summaries (weight/range)."""
     from healthsync.db.dedupe import split_weight_summary
 
     out = []
-    for summary in summaries:
-        for record_id, day, payload in split_weight_summary(summary):
+    for doc in docs:
+        pairs = split_weight_summary(doc) if "summaryDate" in doc else split_weight_summary({"allWeightMetrics": [doc]})
+        for record_id, day, payload in pairs:
             parsed = None
             if isinstance(day, str):
                 try:

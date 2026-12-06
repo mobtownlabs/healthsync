@@ -154,6 +154,9 @@ def test_full_flow_and_tool_call(client):
     assert real["added"] == 1 and real["renamed_to_standard"] == ["LDL cholesterol"]
     log = tool("upload_history", {})
     assert "labs_mcp" in log and "1 lab results added" in log
+    bp = json.loads(tool("add_blood_pressure", {"readings": [{"when": "2026-11-20T07:30", "systolic": 124, "diastolic": 79, "pulse": 56}]}))
+    assert bp["added"] == 1
+    assert "124" in tool("blood_pressure", {"start": "2026-11-01", "end": "2026-11-30"})
 
 
 def test_readonly_sql_guard(db):
