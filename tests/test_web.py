@@ -30,9 +30,13 @@ def _csrf(client):
 
 
 def login(client, password=TEST_PASSWORD, email=TEST_EMAIL):
-    """Sign in the way a browser does: load the form for its CSRF token, then post it."""
-    client.get("/login")
-    return client.post("/login", data={"email": email, "password": password, "csrf": _csrf(client)})
+    """Sign in the way a browser does: read the CSRF token from the form itself, then post it."""
+    import re
+
+    page = client.get("/login").text
+    token = re.search(r'name=csrf value="([^"]*)"', page).group(1)
+    assert token, "the login form has no CSRF token"
+    return client.post("/login", data={"email": email, "password": password, "csrf": token})
 
 
 def test_requires_login(web):

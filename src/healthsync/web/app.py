@@ -97,6 +97,7 @@ def create_app() -> Flask:
     log_kinds = {**KINDS, "labs_mcp": "Lab results from Claude", "bp_mcp": "Blood pressure from Claude", "unknown": "Unknown"}
 
     def render(body: str, **ctx) -> str:
+        ctx.setdefault("csrf", _csrf())  # every form on the page needs it, the login form included
         return render_template_string(
             PAGE, body=render_template_string(body, **ctx), signed_in=session.get("user_id"), csrf=_csrf(),
             me=session.get("email", ""), is_admin=session.get("is_admin", False)
