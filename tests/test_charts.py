@@ -68,7 +68,8 @@ def test_tabs_build_from_data(db):
     assert rise["ref"]["value"] is not None and rise["table"]["columns"] == ["Group", "Food", "Median rise", "Meals"]
     assert next(c for c in m if c["id"] == "meal-slots")["rows"][0]["label"] == "Breakfast"
     assert {c["id"] for c in b} >= {"weight", "resting-hr", "hrv", "sleep"}
-    assert lab[0]["id"] == "lab-a1c" and lab[0]["refs"] == [{"y": 5.7, "label": "under 5.7"}]
+    assert [c["type"] for c in lab] == ["heading", "line"] and lab[0]["title"] == "Glucose and insulin"
+    assert lab[1]["id"] == "lab-hemoglobin-a1c" and lab[1]["refs"] == [{"y": 5.7, "label": "under 5.7"}]
     json.dumps(g + m + b + lab)  # everything is JSON-serializable
 
 

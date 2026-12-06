@@ -379,6 +379,11 @@
 
   function render(card, spec) {
     card.innerHTML = "";
+    if (spec.type === "heading") {
+      card.className = "viz-section";
+      card.appendChild(html("h2", "viz-section-title", spec.title));
+      return;
+    }
     card.appendChild(html("h2", "viz-title", spec.title));
     if (spec.subtitle) card.appendChild(html("p", "viz-subtitle", spec.subtitle));
     const plot = html("div", "viz-plot");

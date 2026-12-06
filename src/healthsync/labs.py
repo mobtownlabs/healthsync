@@ -35,7 +35,33 @@ ANALYTES: dict[str, list[str]] = {
     "Vitamin B12": ["B12", "Cobalamin"],
     "Testosterone, total": ["Testosterone", "Testosterone total"],
     "hs-CRP": ["High-sensitivity CRP", "CRP high sensitivity"],
+    "Fructosamine": ["Fructosamine, serum"],
+    "PSA, total": ["PSA", "Prostate specific antigen"],
+    "Ferritin": ["Ferritin, serum"],
+    "Folate": ["Folic acid", "Folate, serum"],
+    "DHEA-S": ["DHEA sulfate", "Dehydroepiandrosterone sulfate"],
+    "ACTH": ["Adrenocorticotropic hormone"],
+    "CK": ["Creatine kinase", "CPK"],
 }
+
+# Sections of the Labs tab, in order. Analytes not listed go under "Other".
+CATEGORIES: list[tuple[str, list[str]]] = [
+    ("Glucose and insulin", ["Hemoglobin A1c", "Glucose", "Fructosamine", "Insulin", "C-peptide"]),
+    ("Lipids", ["LDL cholesterol", "HDL cholesterol", "Total cholesterol", "Non-HDL cholesterol", "Triglycerides",
+                "Apolipoprotein B", "Lipoprotein(a)"]),
+    ("Liver and kidney", ["ALT", "AST", "CK", "Creatinine", "eGFR"]),
+    ("Hormones", ["Testosterone, total", "TSH", "DHEA-S", "ACTH", "PSA, total"]),
+    ("Vitamins and minerals", ["Vitamin D, 25-OH", "Vitamin B12", "Folate", "Ferritin"]),
+    ("Inflammation", ["hs-CRP"]),
+]
+
+
+def category_of(analyte: str) -> tuple[int, int, str]:
+    """(section index, position in section, section name) for sorting; unknown analytes go last."""
+    for i, (name, members) in enumerate(CATEGORIES):
+        if analyte in members:
+            return i, members.index(analyte), name
+    return len(CATEGORIES), 0, "Other"
 
 _KEY = re.compile(r"[^a-z0-9()]+")
 
