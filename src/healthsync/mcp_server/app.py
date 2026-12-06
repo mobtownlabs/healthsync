@@ -22,7 +22,7 @@ from healthsync import accounts, queries
 from healthsync.config import get_settings
 from healthsync.db.models import session_scope
 from healthsync.mcp_server.oauth import SCOPE, OwnerOAuthProvider
-from healthsync.security import throttle
+from healthsync.security import client_ip, throttle
 
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 
@@ -101,8 +101,11 @@ def build_server() -> MCPServer:
         error = ""
         if request.method == "POST":
             form = await request.form()
-            user = None if throttle.blocked() else accounts.authenticate(str(form.get("email", "")), str(form.get("password", "")))
-            if throttle.blocked():
+            email = str(form.get("email", ""))
+            ip = client_ip(request.headers.get("x-forwarded-for"), request.client.host if request.client else "")
+            blocked = throttle.blocked(email, ip)
+            user = None if blocked else accounts.authenticate(email, str(form.get("password", "")))
+            if blocked:
                 error = "Too many attempts. Try again in 15 minutes."
             elif user:
                 try:
@@ -110,7 +113,7 @@ def build_server() -> MCPServer:
                 except AuthorizeError as exc:
                     error = exc.error_description or "Login request expired."
             else:
-                throttle.fail()
+                throttle.fail(email, ip)
                 error = "That email and password do not match."
         page = f"""<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1">
 <title>healthsync sign in</title><style>body{{font:16px system-ui;max-width:360px;margin:15vh auto;padding:0 16px}}

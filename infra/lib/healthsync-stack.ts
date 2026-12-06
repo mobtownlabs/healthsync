@@ -2,6 +2,7 @@ import * as cdk from "aws-cdk-lib";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as s3 from "aws-cdk-lib/aws-s3";
+import * as ses from "aws-cdk-lib/aws-ses";
 import * as ssm from "aws-cdk-lib/aws-ssm";
 import { Construct } from "constructs";
 
@@ -18,6 +19,11 @@ export interface HealthsyncStackProps extends cdk.StackProps {
   createGithubOidcProvider: boolean;
   /** Optional custom hostname. Without one the service uses <elastic-ip>.sslip.io. */
   domain?: string;
+  /**
+   * Optional domain to send invite and password reset email from, through Amazon SES.
+   * The stack creates the SES identity; add the DKIM records it outputs to the domain's DNS.
+   */
+  emailDomain?: string;
 }
 
 /**
@@ -63,6 +69,25 @@ export class HealthsyncStack extends cdk.Stack {
         resources: [paramArn],
       }),
     );
+    // Deleting an account removes that user's tokens (parameters under healthsync/tokens/u<id>/).
+    role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ["ssm:DeleteParameter", "ssm:DeleteParameters"],
+        resources: [this.formatArn({ service: "ssm", resource: "parameter", resourceName: "healthsync/tokens/u*" })],
+      }),
+    );
+    if (props.emailDomain) {
+      const identity = new ses.EmailIdentity(this, "EmailDomain", { identity: ses.Identity.domain(props.emailDomain) });
+      identity.grantSendEmail(role);
+      const dkim: [string, string][] = [
+        [identity.dkimDnsTokenName1, identity.dkimDnsTokenValue1],
+        [identity.dkimDnsTokenName2, identity.dkimDnsTokenValue2],
+        [identity.dkimDnsTokenName3, identity.dkimDnsTokenValue3],
+      ];
+      dkim.forEach(([name, value], i) => {
+        new cdk.CfnOutput(this, `EmailDkim${i + 1}`, { value: cdk.Fn.join("", [name, " CNAME ", value]) });
+      });
+    }
     role.addToPolicy(new iam.PolicyStatement({ actions: ["kms:Decrypt", "kms:Encrypt"], resources: ["*"],
       conditions: { StringEquals: { "kms:ViaService": `ssm.${this.region}.amazonaws.com` } } }));
     bucket.grantReadWrite(role);

@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from healthsync import labs
 from healthsync.collectors import labs_csv
 from healthsync.db.models import LabResult, Upload, session_scope
-from tests.test_web import LOGIN, PASS, _csrf, login, web  # noqa: F401  (fixture)
+from tests.test_web import _csrf, login
 
 
 def test_guide_variants():

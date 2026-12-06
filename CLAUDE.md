@@ -19,7 +19,9 @@ are keyed to their account. The data is personal health information, so treat it
   - `clarity_pdf.py`: meal descriptions, which the CSV lacks.
   - `labs_csv.py`: lab results from a CSV.
 - `src/healthsync/tenancy.py`: who the current user is. Every personal table uses the `UserOwned` mixin; once `install()` runs, ORM queries are filtered to the current user, new rows get their `user_id`, and a query with no user raises `NoUser` (fail closed). Core inserts stamp rows with `owned()`. `current_profile()` gives the user's sex, birth date, height, time zone, medications and drug aliases. `user_token_store()` keeps each user's tokens under `u<id>/`.
-- `src/healthsync/accounts.py`: users, password checks (12 characters minimum) and sign-in.
+- `src/healthsync/accounts.py`: users, password checks (12 characters minimum) and sign-in, profile updates, invite and password reset tokens (only hashes stored, one use), data export and account deletion. A session stores `password_version`, so changing a password signs out other browsers; a reset also ends Claude sign-ins.
+- `src/healthsync/web/accounts_pages.py`: sign-up from an invite (requires the person's own Anthropic API key), Profile, Forgot password, password reset, and the Admin page.
+- `src/healthsync/mailer.py`: invite and reset email through Amazon SES, only when `EMAIL_SENDER` is set; otherwise pages show the link to copy. The CDK stack creates the SES domain identity when the `emailDomain` context is set.
 - `src/healthsync/sql_sandbox.py`: `run_sql`. On Postgres each user gets a schema `hs_u<id>` of views over their rows and a NOLOGIN role `hs_read_u<id>`; queries run read only, as that role, with a 10 second timeout.
 - `src/healthsync/db/models.py`: SQLAlchemy models.
   - Raw provider JSON lives in `raw_records`.
@@ -74,7 +76,7 @@ Tests use SQLite through the `db` fixture in `tests/conftest.py`, so they need n
 
 - Never commit health data or personal details (see the note at the top). `*.csv`, `*.pdf` and `*.sqlite` are gitignored. Keep it that way.
 - Secrets come only from SSM under `/healthsync/config/` and `/healthsync/tokens/`, or from a local `.env`. Never put them in code, tests or logs.
-- Keep both auth paths fail-closed. With an empty `HEALTHSYNC_OWNER_PASSPHRASE_HASH`, no one can sign in.
+- Keep both auth paths fail-closed. Sign-in throttling is per email and per IP (`security.throttle`), never global, so one person's guesses cannot lock out others. With an empty `HEALTHSYNC_OWNER_PASSPHRASE_HASH`, no one can sign in.
 - `run_sql` must stay read-only, and it must not be able to read the `oauth_*`, `users`, `invites` or `password_resets` tables, or another user's rows.
 - Every new table of personal data uses `UserOwned`, and every unique constraint on it starts with `user_id`. Code that must see every user (migrations, account deletion) wraps itself in `tenancy.unscoped()` and sets `user_id` itself. CLI commands act as the first admin unless `--as email` says otherwise.
 - New MCP tools:

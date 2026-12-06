@@ -13,4 +13,5 @@ new HealthsyncStack(app, "Healthsync", {
   githubImmutableRepo: app.node.tryGetContext("githubImmutableRepo"),
   createGithubOidcProvider: app.node.tryGetContext("createGithubOidcProvider") !== false,
   domain: app.node.tryGetContext("domain"),
+  emailDomain: app.node.tryGetContext("emailDomain"),
 });

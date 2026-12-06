@@ -1,0 +1,191 @@
+"""Invites, sign-up, profile, password resets, admin, export and account deletion."""
+
+import io
+import re
+import zipfile
+from datetime import datetime
+
+import pytest
+
+from healthsync import accounts, meal_tags, tenancy
+from healthsync.db import models
+from healthsync.db.models import GlucoseReading, OAuthGrant
+from tests.conftest import TEST_EMAIL, TEST_PASSWORD
+from tests.test_web import login
+
+NEW_PASSWORD = "another long passphrase"
+
+
+@pytest.fixture
+def keys_ok(monkeypatch):
+    """Any key that starts with sk-ant- is accepted, without calling Anthropic."""
+    monkeypatch.setattr(meal_tags, "check_api_key", lambda k: None if k.startswith("sk-ant-") else "Not a key.")
+
+
+def _form(client, path):
+    page = client.get(path)
+    token = re.search(r'name=csrf value="([^"]*)"', page.text)
+    return page, token.group(1) if token else ""
+
+
+def _signup(client, token, **fields):
+    _, csrf = _form(client, f"/invite/{token}")
+    data = {"csrf": csrf, "email": "pat@example.com", "name": "Pat", "password": NEW_PASSWORD,
+            "password2": NEW_PASSWORD, "api_key": "sk-ant-test", **fields}
+    return client.post(f"/invite/{token}", data=data)
+
+
+def test_invite_sign_up(web, keys_ok):
+    token = accounts.create_invite(1)
+    assert b"Anthropic API key" in web.get(f"/invite/{token}").data
+    r = _signup(web, token, password2="something else entirely")
+    assert r.status_code == 200 and b"do not match" in r.data
+    r = _signup(web, token, api_key="nope")
+    assert b"Not a key" in r.data and accounts.find("pat@example.com") is None
+    r = _signup(web, token)
+    assert r.status_code == 302 and "/profile" in r.headers["Location"]
+    user = accounts.find("pat@example.com")
+    assert user and not user.is_admin
+    assert tenancy.user_token_store(user.id).load(meal_tags.API_KEY_NAME)["key"] == "sk-ant-test"
+    assert b"Welcome to healthsync" in web.get("/profile?welcome=1").data
+    # The link works once.
+    assert web.get(f"/invite/{token}").status_code == 410
+
+
+def test_invite_locked_to_email(web, keys_ok):
+    token = accounts.create_invite(1, "Invited@Example.com")
+    _signup(web, token, email="someone.else@example.com")
+    assert accounts.find("someone.else@example.com") is None
+    _signup(web, token, email="invited@example.com")
+    assert accounts.find("invited@example.com") is not None
+
+
+def test_new_user_sees_only_their_data(web, keys_ok):
+    with models.session_scope() as s:
+        s.add(GlucoseReading(ts=datetime(2026, 11, 1, 8), mg_dl=111, device="d", source="t"))
+    _signup(web, accounts.create_invite(1))
+    assert b"No glucose readings yet" in web.get("/").data
+
+
+def test_admin_page(web):
+    login(web)
+    _, csrf = _form(web, "/admin")
+    r = web.post("/admin", data={"csrf": csrf, "action": "invite", "email": ""})
+    link = re.search(r'value="(https://health\.test/invite/[^"]+)"', r.text)
+    assert link and "only time the link is shown" in r.text
+    assert len(accounts.pending_invites()) == 1
+    web.post("/admin", data={"csrf": csrf, "action": "revoke", "invite": accounts.pending_invites()[0].token_hash})
+    assert accounts.pending_invites() == []
+    with pytest.raises(accounts.AccountError):
+        accounts.create_invite(1, TEST_EMAIL)  # already has an account
+
+
+def test_non_admin_cannot_open_admin(web, keys_ok):
+    _signup(web, accounts.create_invite(1))
+    assert web.get("/admin").status_code == 403
+
+
+def test_password_reset_ends_other_sessions_and_claude(web):
+    import time
+
+    login(web)
+    with models.session_scope() as s:
+        s.add(OAuthGrant(token_hash="x" * 64, kind="refresh", client_id="c", data={"user_id": 1}, expires_at=time.time() + 999))
+    token = accounts.create_reset(1)
+    other = web.application.test_client()
+    _, csrf = _form(other, f"/reset/{token}")
+    r = other.post(f"/reset/{token}", data={"csrf": csrf, "password": NEW_PASSWORD, "password2": NEW_PASSWORD})
+    assert r.status_code == 302
+    assert web.get("/").status_code == 302  # the first browser is signed out
+    with models.session_scope() as s:
+        assert s.query(OAuthGrant).count() == 0  # Claude must sign in again
+    assert accounts.authenticate(TEST_EMAIL, NEW_PASSWORD)
+    assert other.get(f"/reset/{token}").status_code == 410  # used once
+
+
+def test_profile_updates(web):
+    login(web)
+    _, csrf = _form(web, "/profile")
+    web.post("/profile", data={"csrf": csrf, "action": "about", "name": "Pat", "sex": "female", "birth_date": "1980-05-01",
+                               "height_ft": "5", "height_in": "6", "timezone": "America/Chicago"})
+    prof = tenancy.current_profile()
+    assert (prof.sex, prof.birth_date, prof.timezone) == ("female", "1980-05-01", "America/Chicago")
+    assert abs(prof.height_cm - 167.6) < 0.1
+    page = web.get("/profile").text
+    assert 'value="5"' in page and 'value="6"' in page
+    r = web.post("/profile", data={"csrf": csrf, "action": "about", "timezone": "Mars/Olympus"}, follow_redirects=True)
+    assert b"time zone from the list" in r.data
+    web.post("/profile", data={"csrf": csrf, "action": "medications", "medications": "ExampleMed", "drug_aliases": "brand=examplemed"})
+    assert tenancy.current_profile().drug_alias_map == {"brand": "examplemed"}
+
+
+def test_change_password(web):
+    login(web)
+    other = web.application.test_client()
+    login(other)
+    _, csrf = _form(web, "/profile")
+    r = web.post("/profile", data={"csrf": csrf, "action": "password", "current": "wrong", "password": NEW_PASSWORD,
+                                   "password2": NEW_PASSWORD}, follow_redirects=True)
+    assert b"current password is not right" in r.data
+    web.post("/profile", data={"csrf": csrf, "action": "password", "current": TEST_PASSWORD, "password": NEW_PASSWORD,
+                               "password2": NEW_PASSWORD})
+    assert web.get("/profile").status_code == 200  # this browser stays signed in
+    assert other.get("/profile").status_code == 302  # the other one is signed out
+
+
+def test_export_contains_only_my_data(web, keys_ok):
+    with models.session_scope() as s:
+        s.add(GlucoseReading(ts=datetime(2026, 11, 1, 8), mg_dl=111, device="d", source="t"))
+    _signup(web, accounts.create_invite(1))
+    uid = accounts.find("pat@example.com").id
+    with tenancy.as_user(uid), models.session_scope() as s:
+        s.add(GlucoseReading(ts=datetime(2026, 11, 1, 8), mg_dl=222, device="d", source="t"))
+    r = web.get("/profile/export")
+    zf = zipfile.ZipFile(io.BytesIO(r.data))
+    glucose = zf.read("glucose_readings.csv").decode()
+    assert "222" in glucose and "111" not in glucose and "user_id" not in glucose
+    assert "pat@example.com" in zf.read("profile.json").decode()
+    assert "sk-ant" not in "".join(zf.read(n).decode() for n in zf.namelist())  # no keys or tokens
+
+
+def test_delete_account(web, keys_ok):
+    with models.session_scope() as s:
+        s.add(GlucoseReading(ts=datetime(2026, 11, 1, 8), mg_dl=111, device="d", source="t"))
+    _signup(web, accounts.create_invite(1))
+    uid = accounts.find("pat@example.com").id
+    with tenancy.as_user(uid), models.session_scope() as s:
+        s.add(GlucoseReading(ts=datetime(2026, 11, 1, 8), mg_dl=222, device="d", source="t"))
+    _, csrf = _form(web, "/profile")
+    web.post("/profile", data={"csrf": csrf, "action": "delete", "confirm_email": "wrong@example.com", "current": NEW_PASSWORD})
+    assert accounts.find("pat@example.com") is not None
+    r = web.post("/profile", data={"csrf": csrf, "action": "delete", "confirm_email": "pat@example.com", "current": NEW_PASSWORD})
+    assert r.status_code == 302
+    assert accounts.find("pat@example.com") is None
+    assert tenancy.user_token_store(uid).load(meal_tags.API_KEY_NAME) is None
+    with tenancy.unscoped(), models.session_scope() as s:
+        assert [g.mg_dl for g in s.query(GlucoseReading)] == [111]  # the other account's data is untouched
+    with pytest.raises(accounts.AccountError, match="only admin"):
+        accounts.delete_account(1)
+
+
+def test_throttle_is_per_email(web):
+    for _ in range(5):
+        login(web, password="wrong password here", email="victim@example.com")
+    assert b"Too many attempts" in login(web, password="wrong password here", email="victim@example.com").data
+    assert login(web).status_code == 302  # another account still signs in
+
+
+def test_forgot_password(web, monkeypatch):
+    from healthsync import mailer
+
+    assert b"Ask the person who invited you" in web.get("/forgot").data
+    sent = []
+    monkeypatch.setattr(mailer, "enabled", lambda: True)
+    monkeypatch.setattr(mailer, "send", lambda to, subject, text: sent.append((to, text)) or True)
+    for email in (TEST_EMAIL, "nobody@example.com"):
+        _, csrf = _form(web, "/forgot")
+        r = web.post("/forgot", data={"csrf": csrf, "email": email}, follow_redirects=True)
+        assert b"If that email has an account" in r.data
+    assert len(sent) == 1 and sent[0][0] == TEST_EMAIL
+    token = re.search(r"/reset/(\S+)", sent[0][1]).group(1)
+    assert accounts.reset_user(token).id == 1

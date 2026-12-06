@@ -1,0 +1,52 @@
+"""Email for invites and password resets, through Amazon SES.
+
+Sends only when EMAIL_SENDER is set (an address on a domain verified in SES). Without it,
+`send` returns False and the pages show the link for the admin to pass on by hand.
+"""
+
+from __future__ import annotations
+
+import logging
+
+from healthsync.config import get_settings
+
+log = logging.getLogger(__name__)
+
+
+def enabled() -> bool:
+    return bool(get_settings().email_sender)
+
+
+def send(to: str, subject: str, text: str) -> bool:
+    """Send a plain-text email. True if SES accepted it. Never raises."""
+    settings = get_settings()
+    if not settings.email_sender:
+        return False
+    try:
+        import boto3
+
+        boto3.client("sesv2", region_name=settings.aws_region).send_email(
+            FromEmailAddress=settings.email_sender,
+            Destination={"ToAddresses": [to]},
+            Content={"Simple": {"Subject": {"Data": subject}, "Body": {"Text": {"Data": text}}}},
+        )
+        return True
+    except Exception as exc:  # the caller falls back to showing the link
+        log.warning("Email to a user failed: %s", type(exc).__name__)
+        return False
+
+
+def invite_text(link: str, inviter: str, days: int) -> str:
+    return (
+        f"{inviter} invited you to healthsync, a private place to keep your health data and talk about it with Claude.\n\n"
+        f"Create your account here (the link works once, for {days} days):\n{link}\n\n"
+        "You will need an Anthropic API key, from console.anthropic.com, so meal analysis is billed to you.\n"
+    )
+
+
+def reset_text(link: str, hours: int) -> str:
+    return (
+        "Someone asked to reset the password for your healthsync account.\n\n"
+        f"Choose a new password here (the link works once, for {hours} hours):\n{link}\n\n"
+        "If this was not you, ignore this email. Your password has not changed.\n"
+    )
