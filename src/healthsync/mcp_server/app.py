@@ -123,7 +123,8 @@ client read your data.</p>{f'<p class=e>{html.escape(error)}</p>' if error else 
 <form method=post action="/mcp-login?request={html.escape(request_id)}">
 <input type=email name=email placeholder=Email autofocus autocomplete=username required>
 <input type=password name=password placeholder=Password autocomplete=current-password required>
-<button>Allow</button></form></body></html>"""
+<button>Allow</button></form>
+<p style="margin-top:32px;font-size:13px;color:#666">© 2026 Green Mountain Systems AI Inc.</p></body></html>"""
         return HTMLResponse(page, headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"})
 
     @server.custom_route("/healthz", methods=["GET"])

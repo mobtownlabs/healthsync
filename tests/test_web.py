@@ -169,3 +169,13 @@ def test_ago_handles_future_times():
 
     assert timefmt.ago(timefmt.now_local() + timedelta(hours=7)) == "in 7 hours"
     assert timefmt.ago(timefmt.now_local() - timedelta(minutes=10)) == "10 minutes ago"
+
+
+def test_copyright_on_every_page(web):
+    assert "Green Mountain Systems AI Inc." in web.get("/login").text
+    login(web)
+    for path in ("/", "/connections", "/profile", "/charts/glucose"):
+        assert "Green Mountain Systems AI Inc." in web.get(path).text, path
+    missing = web.get("/no-such-page")
+    assert missing.status_code == 404 and "Green Mountain Systems AI Inc." in missing.text
+    assert web.post("/dose", data={}).status_code == 400  # expired form, still the site's page

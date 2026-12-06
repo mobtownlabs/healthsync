@@ -71,7 +71,10 @@ button.link{background:none;border:none;color:#2463b4;padding:0;cursor:pointer;t
 <a href="{{ url_for('profile') }}">Profile</a>{% if is_admin %}<a href="{{ url_for('admin') }}">Admin</a>{% endif %}
 <form method=post action="{{ url_for('logout') }}" style="display:inline"><input type=hidden name=csrf value="{{ csrf }}"><button>Sign out</button></form></nav>{% endif %}
 {% for cat, msg in get_flashed_messages(with_categories=true) %}<p class="flash {{ cat }}">{{ msg }}</p>{% endfor %}
-{{ body|safe }}</body></html>"""
+{{ body|safe }}
+<footer class=muted style="margin:40px 0 16px;font-size:13px">{{ copyright }}</footer></body></html>"""
+
+COPYRIGHT = "© 2026 Green Mountain Systems AI Inc."
 
 
 MAX_UPLOAD_MB = 100
@@ -175,7 +178,7 @@ def create_app() -> Flask:
     def render(body: str, **ctx) -> str:
         ctx.setdefault("csrf", _csrf())  # every form on the page needs it, the login form included
         return render_template_string(
-            PAGE, body=render_template_string(body, **ctx), signed_in=session.get("user_id"), csrf=_csrf(),
+            PAGE, body=render_template_string(body, **ctx), signed_in=session.get("user_id"), csrf=_csrf(), copyright=COPYRIGHT,
             me=session.get("email", ""), is_admin=session.get("is_admin", False)
         )
 
@@ -221,6 +224,15 @@ def create_app() -> Flask:
         resp.headers.setdefault("Referrer-Policy", "no-referrer")
         resp.headers.setdefault("Cache-Control", "no-store")
         return resp
+
+    from werkzeug.exceptions import HTTPException
+
+    @app.errorhandler(HTTPException)
+    def http_error(exc: HTTPException):
+        # Errors use the site's own page (with its footer) rather than the bare default.
+        from markupsafe import escape
+
+        return render(f"<h1>{escape(exc.name)}</h1><p>{escape(exc.description or '')}</p>"), exc.code
 
     @app.get("/healthz")
     def healthz():

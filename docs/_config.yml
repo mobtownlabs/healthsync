@@ -1,0 +1,10 @@
+title: healthsync
+description: Your Oura, Garmin, glucose, lab and blood pressure data in one private place, with Claude as the way you talk about it.
+remote_theme: just-the-docs/just-the-docs@v0.10.1
+plugins:
+  - jekyll-remote-theme
+color_scheme: light
+search_enabled: true
+aux_links:
+  "healthsync on GitHub": "https://github.com/mobtownlabs/healthsync"
+footer_content: "© 2026 Green Mountain Systems AI Inc. healthsync is not a medical device and does not give medical advice."
