@@ -104,7 +104,13 @@ claude mcp add --transport http healthsync <McpUrl>
 - **Lab results.** With the connector added in Claude, ask it to "import my lab results into healthsync". It calls `lab_import_guide`, reads your portal, reports or spreadsheet, previews a batch with `add_lab_results` and then loads the rest. Without the connector, download the lab prompt from the Upload page, give it to Claude with your results, and upload the CSV it makes. Both routes skip results already stored, and imports show in the upload log on the home page.
 - **Lab zones.** The Labs charts shade guideline zones from `lab_references.py`. Set `/healthsync/config/SEX` to `male` or `female` so sex-specific zones (HDL, ALT, creatinine, ferritin, testosterone, CK) apply; without it those charts show no zones.
 - **Personal ranges.** Set `/healthsync/config/BIRTH_DATE` (YYYY-MM-DD) and `/healthsync/config/HEIGHT_CM` so the Body and fitness charts use age- and height-specific healthy ranges.
-- **Blood pressure.** Garmin's Personal API does not share blood pressure. Ask Claude with the connector to read your Garmin Connect blood pressure page or visit notes and send them with `add_blood_pressure`.
+- **Blood pressure.** Garmin's Personal API does not share blood pressure, so it comes from Garmin Connect through the unofficial `garminconnect` library. Sign in once from your own terminal (password and MFA are typed there and not stored; tokens go to SSM):
+
+  ```bash
+  .venv/bin/healthsync garmin-login
+  ```
+
+  The 3-hour sync then pulls new readings. If Garmin changes its sign-in, the home page shows a `garmin_bp` error: update the library and run `garmin-login` again. Readings from clinic visits can also be sent by Claude with `add_blood_pressure`.
 - **Drug names.** Set `DRUG_ALIASES` in SSM so brand and generic names are stored as one, for example `aws ssm put-parameter --type SecureString --name /healthsync/config/DRUG_ALIASES --value 'glucophage=metformin, lipitor=atorvastatin'`.
 - **Garmin key expiry.** Keys last at most a year. Paste a new one on the Connections page.
 

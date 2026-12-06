@@ -46,6 +46,40 @@ def group_meals(
     typer.echo(json.dumps(result))
 
 
+@app.command("garmin-login")
+def garmin_login(
+    aws: bool = typer.Option(True, help="Save the tokens to AWS SSM (the server's store) rather than a local file"),
+) -> None:
+    """Sign in to Garmin Connect once for blood pressure. Your password and MFA code are typed here,
+    used to sign in, and never stored; only the session tokens are saved."""
+    from garminconnect import Garmin
+
+    from healthsync.collectors.garmin_bp import TOKEN_NAME
+    from healthsync.config import get_settings
+    from healthsync.store.tokens import SsmTokenStore, get_token_store
+
+    email = typer.prompt("Garmin Connect email")
+    password = typer.prompt("Garmin Connect password", hide_input=True)
+    g = Garmin(email, password, prompt_mfa=lambda: typer.prompt("MFA code from Garmin"))
+    g.login()
+    del password
+    settings = get_settings()
+    store = SsmTokenStore(settings.ssm_prefix, settings.aws_region) if aws else get_token_store()
+    store.save(TOKEN_NAME, {"tokens": g.client.dumps()})
+    typer.echo("Signed in. Garmin Connect tokens saved" + (" to AWS SSM." if aws else " locally.") + " Your password was not stored.")
+
+
+@app.command("garmin-bp-sync")
+def garmin_bp_sync(start: str = typer.Option("", help="YYYY-MM-DD; default 3 days back")) -> None:
+    """Pull blood pressure readings from Garmin Connect (needs garmin-login first)."""
+    from healthsync.collectors import garmin_bp
+    from healthsync.store.tokens import get_token_store
+
+    begin = date.fromisoformat(start) if start else date.today() - timedelta(days=2)
+    with session_scope() as session:
+        typer.echo(json.dumps(garmin_bp.sync(session, get_token_store(), begin, date.today())))
+
+
 @app.command("dedupe-report")
 def dedupe_report() -> None:
     """Count what the dedupe rules would remove or change. Changes nothing."""
