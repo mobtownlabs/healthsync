@@ -659,4 +659,11 @@ def labs_tab(session: Session) -> list[dict]:
 
 
 def build(session: Session, tab: str) -> list[dict]:
-    return {"glucose": glucose_tab, "meals": meals_tab, "body": body_tab, "labs": labs_tab}[tab](session)
+    specs = {"glucose": glucose_tab, "meals": meals_tab, "body": body_tab, "labs": labs_tab}[tab](session)
+    for spec in specs:
+        # A weekly point sits at the week's first day (a Sunday). Mark it so the chart says
+        # "Week of Nov 29 to Dec 5" rather than leaving "Nov 29" to read as the last day of data.
+        cols = (spec.get("table") or {}).get("columns") or []
+        if spec.get("type") == "line" and cols[:1] == ["Week of"]:
+            spec.setdefault("x", {})["period"] = "week"
+    return specs
