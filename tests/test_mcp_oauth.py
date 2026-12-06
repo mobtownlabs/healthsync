@@ -81,7 +81,7 @@ def test_unregistered_redirect_refused(client):
 def test_wrong_passphrase_gets_no_code(client):
     r, _ = _authorize(client, _register(client), "wrong")
     assert r.status_code == 200 and "do not match" in r.text
-    assert "HIPAA" in r.text and "/disclaimer" in r.text
+    assert "HIPAA" in r.text and "/disclaimer" in r.text and "/terms" in r.text and "/privacy" in r.text
 
 
 def test_full_flow_and_tool_call(client):

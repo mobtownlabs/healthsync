@@ -73,7 +73,8 @@ button.link{background:none;border:none;color:#2463b4;padding:0;cursor:pointer;t
 {% for cat, msg in get_flashed_messages(with_categories=true) %}<p class="flash {{ cat }}">{{ msg }}</p>{% endfor %}
 {{ body|safe }}
 <footer class=muted style="margin:40px 0 16px;font-size:13px">{{ copyright }}
-No guarantee of data security or HIPAA compliance; use at your own risk. <a href="/disclaimer">Disclaimer</a></footer></body></html>"""
+No guarantee of data security or HIPAA compliance; use at your own risk.
+<a href="/disclaimer">Disclaimer</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></footer></body></html>"""
 
 COPYRIGHT = legal.COPYRIGHT
 

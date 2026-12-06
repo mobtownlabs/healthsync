@@ -20,7 +20,7 @@ You need four things:
 - your name
 - an **Anthropic API key**
 
-You also tick a box accepting the [disclaimer](disclaimer.html).
+You also tick a box agreeing to the [Terms of Use](terms.html) and the [Privacy Policy](privacy-policy.html) and accepting the [disclaimer](disclaimer.html).
 
 healthsync uses Claude to group your meals into foods and estimate their nutrition, and that runs on your own key, so the cost is billed to you rather than to whoever runs the server. It is usually a few cents a month. To make a key, sign in at [console.anthropic.com](https://console.anthropic.com/settings/keys), open Settings, then API keys, and create one. healthsync checks the key works before creating your account, stores it encrypted, and never shows it again.
 

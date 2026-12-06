@@ -52,6 +52,7 @@ class User(Base):
     drug_aliases: Mapped[str] = mapped_column(Text, default="")
     # When the person accepted the disclaimer at sign-up (healthsync.legal). Null for accounts made before it.
     terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    terms_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 
 class Invite(Base):
