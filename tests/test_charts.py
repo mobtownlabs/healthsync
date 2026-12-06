@@ -218,3 +218,48 @@ def test_heart_zones_by_age_and_sex(monkeypatch):
         zones = zones_for(metric, st)["zones"]
         assert zones[0].get("min") is None and zones[-1].get("max") is None, metric
         assert all(a["max"] == b["min"] for a, b in zip(zones, zones[1:], strict=False)), metric
+
+
+def test_garmin_bp_collector_with_fake_client(db):
+    from healthsync.collectors import garmin_bp
+    from healthsync.db.models import BloodPressure
+
+    class Store:
+        def __init__(self):
+            self.d = {"garmin_connect": {"tokens": '{"di_token": "old"}'}}
+
+        def load(self, n):
+            return self.d.get(n)
+
+        def save(self, n, t):
+            self.d[n] = t
+
+    calls = []
+
+    class FakeGarmin:
+        def __init__(self):
+            self.client = SimpleNamespace(dumps=lambda: '{"di_token": "new"}')
+
+        def login(self, tokens):
+            calls.append(("login", tokens))
+
+        def get_blood_pressure(self, s, e):
+            calls.append((s, e))
+            return {"measurementSummaries": [{"measurements": [
+                {"systolic": 124, "diastolic": 79, "pulse": 56, "measurementTimestampLocal": f"{s}T07:30:00.0", "sourceType": "INDEX_BPM"},
+                {"systolic": 131, "diastolic": 84, "pulse": None, "measurementTimestampLocal": f"{s}T21:10:00.0", "sourceType": "MANUAL"},
+            ]}]}
+
+    store = Store()
+    with session_scope() as s:
+        r = garmin_bp.sync(s, store, date(2026, 10, 1), date(2026, 11, 15), factory=FakeGarmin)
+    assert calls[0] == ("login", '{"di_token": "old"}') and len(calls) == 3  # two 28-day windows
+    assert r == {"blood_pressure": 4, "already_stored": 0}
+    assert store.d["garmin_connect"] == {"tokens": '{"di_token": "new"}'}  # refreshed tokens saved back
+    with session_scope() as s:
+        rows = s.query(BloodPressure).order_by(BloodPressure.ts).all()
+        assert [(r.systolic, r.source) for r in rows[:2]] == [(124, "garmin_bpm"), (131, "garmin_manual")]
+    with session_scope() as s:
+        assert garmin_bp.sync(s, store, date(2026, 10, 1), date(2026, 11, 15), factory=FakeGarmin)["already_stored"] == 4
+    with session_scope() as s, pytest.raises(RuntimeError, match="garmin-login"):
+        garmin_bp.sync(s, Store.__new__(Store) if False else type("E", (), {"load": lambda self, n: None})(), date(2026, 10, 1), date(2026, 10, 2))

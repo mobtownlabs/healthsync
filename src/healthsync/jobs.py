@@ -41,6 +41,10 @@ def sync_source(source: str, days: int = 3) -> dict:
                 from healthsync.collectors import garmin
 
                 result = garmin.sync(s, store, start, end)
+            elif source == "garmin_bp":
+                from healthsync.collectors import garmin_bp
+
+                result = garmin_bp.sync(s, store, start, end)
             else:
                 raise ValueError(f"Unknown source {source}")
         errors = {k: v for k, v in result.items() if isinstance(v, str)}
@@ -59,6 +63,8 @@ def sync_all(days: int = 3) -> dict:
         results["oura"] = sync_source("oura", days)
     if store.load("garmin_api_key"):
         results["garmin"] = sync_source("garmin", days)
+    if store.load("garmin_connect"):
+        results["garmin_bp"] = sync_source("garmin_bp", days)
     from healthsync.mcp_server.oauth import purge_expired
 
     purge_expired()

@@ -13,6 +13,7 @@ Single user per deployment. The data is personal health information, so treat it
 - `src/healthsync/collectors/`: one module per source.
   - `oura.py`: OAuth2. Refresh tokens rotate, so save before use.
   - `garmin.py`: Personal API key, exchanged for a 24 h bearer token.
+  - `garmin_bp.py`: blood pressure (Index BPM) through the unofficial `garminconnect` library, the only Garmin source not on the official API. Tokens from `healthsync garmin-login` live in the token store as `garmin_connect` and are saved back after each refresh. Never store the Garmin password.
   - `clarity_csv.py`: CGM readings and events.
   - `clarity_pdf.py`: meal descriptions, which the CSV lacks.
   - `labs_csv.py`: lab results from a CSV.
