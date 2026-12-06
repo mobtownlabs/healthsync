@@ -388,3 +388,15 @@ def test_meal_trend_charts(db):
     assert rises == sorted(rises) and len(rises) == 3  # the fake rises grow each week
     assert "Estimated by Claude" in specs["meal-kcal-weekly"]["note"]
     assert specs["meal-over-140-weekly"]["y"]["max"] == 100
+
+
+def test_weekly_charts_are_marked(db):
+    with session_scope() as s:
+        for d in range(21):
+            day = datetime(2026, 11, 1) + timedelta(days=d)
+            for h in range(0, 24, 2):
+                s.add(GlucoseReading(ts=day + timedelta(hours=h), mg_dl=100, device="d", source="t"))
+    with session_scope() as s:
+        specs = {c["id"]: c for c in charts.build(s, "glucose")}
+    assert specs["glucose-weekly"]["x"]["period"] == "week"
+    assert "period" not in specs["glucose-tir-daily"]["x"]

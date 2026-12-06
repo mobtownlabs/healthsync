@@ -34,6 +34,14 @@
     return MONTHS[d.getUTCMonth()] + " " + d.getUTCDate() + (withYear ? ", " + d.getUTCFullYear() : "");
   }
 
+  // A weekly point is placed at the week's first day; name the whole week, and say when it is still under way.
+  function weekLabel(t) {
+    const end = t + 6 * 864e5;
+    const now = new Date();
+    const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    return "Week of " + dayLabel(t, false) + " to " + dayLabel(end, true) + (end >= today ? " (so far)" : "");
+  }
+
   // "Nice" ticks for a numeric range.
   function niceTicks(lo, hi, count) {
     if (lo === hi) { lo -= 1; hi += 1; }
@@ -201,7 +209,7 @@
       let best = xsAll[0];
       xsAll.forEach((x) => { if (Math.abs(x - xval) < Math.abs(best - xval)) best = x; });
       cross.setAttribute("x1", sx(best)); cross.setAttribute("x2", sx(best)); cross.setAttribute("visibility", "visible");
-      const head = isDate ? dayLabel(best, true) : (spec.x.labels || {})[best] || String(best);
+      const head = isDate ? (spec.x.period === "week" ? weekLabel(best) : dayLabel(best, true)) : (spec.x.labels || {})[best] || String(best);
       const lines = [head];
       series.forEach((s) => {
         const p = s.pts.find((q) => q[0] === best);
