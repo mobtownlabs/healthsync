@@ -66,7 +66,7 @@ button.link{background:none;border:none;color:#2463b4;padding:0;cursor:pointer;t
 @media (prefers-color-scheme:dark){.card{border-color:#383838}.muted,summary{color:#a8a8a8}.problem{background:#3a2020}button.link{background:none;border:none;color:#7fb4f5}}
 </style></head><body>
 {% if signed_in %}<nav><a href="{{ url_for('home') }}">Home</a><a href="{{ url_for('upload') }}">Upload</a>
-<a href="{{ url_for('charts_page', tab='glucose') }}">Charts</a>
+<a href="{{ url_for('charts_page', tab='glucose') }}">Charts</a><a href="{{ url_for('readout') }}">Readout</a>
 <a href="{{ url_for('dose') }}">Doses</a><a href="{{ url_for('connections') }}">Connections</a>
 <a href="{{ url_for('profile') }}">Profile</a>{% if is_admin %}<a href="{{ url_for('admin') }}">Admin</a>{% endif %}
 <form method=post action="{{ url_for('logout') }}" style="display:inline"><input type=hidden name=csrf value="{{ csrf }}"><button>Sign out</button></form></nav>{% endif %}
@@ -705,9 +705,10 @@ def create_app() -> Flask:
             flash(str(exc), "err")
         return redirect(url_for("connections") + "#garmin-bp")
 
-    from healthsync.web import accounts_pages
+    from healthsync.web import accounts_pages, readout_page
 
     accounts_pages.register(app, render, login_required, _csrf)
+    readout_page.register(app, render, login_required)
 
     @app.get("/oauth/oura/start")
     @login_required

@@ -94,15 +94,9 @@ def _dose_gaps(session: Session) -> list[dict]:
     for d in session.scalars(select(MedicationDose).order_by(MedicationDose.ts)):
         by_drug[d.drug].append(d.ts)
     for drug, times in by_drug.items():
-        if len(times) < 4:
-            continue
-        gaps = [(b - a).days for a, b in zip(times, times[1:], strict=False)]
-        usual = statistics.median(gaps)
-        if usual < 2:
-            continue  # daily drugs: gaps are logging lapses, not pauses
-        for a, b in zip(times, times[1:], strict=False):
-            if (b - a).days > max(2 * usual, 10):
-                spans.append({"x0": (a + timedelta(days=usual)).date().isoformat(), "x1": b.date().isoformat(), "label": f"No {drug} doses"})
+        usual, gaps = queries.dose_gaps(times)  # daily drugs get none: their gaps are logging lapses, not pauses
+        for a, b in gaps:
+            spans.append({"x0": (a + timedelta(days=usual)).date().isoformat(), "x1": b.date().isoformat(), "label": f"No {drug} doses"})
     return spans
 
 

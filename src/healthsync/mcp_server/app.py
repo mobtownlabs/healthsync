@@ -59,8 +59,9 @@ Call `my_profile` for the user's time zone, age, sex and medications before inte
 Dates are ISO (YYYY-MM-DD) in the user's time zone. Glucose is mg/dL. Prefer the specific tools;
 use run_sql only when none fits. To load lab results from a patient portal, reports or a
 spreadsheet, call lab_import_guide first and follow it. Blood pressure readings (clinic visits,
-or a cuff not synced automatically) go to add_blood_pressure. This is personal health information,
-not for sharing."""
+or a cuff not synced automatically) go to add_blood_pressure. To prepare for a doctor's visit
+("get me ready for my endocrinology appointment"), call visit_readout and summarize it for a
+clinician without diagnosing. This is personal health information, not for sharing."""
 
 
 def _d(value: str | None, default: date) -> date:
@@ -316,6 +317,24 @@ client read your data.</p>{f'<p class=e>{html.escape(error)}</p>' if error else 
         p = current_profile()
         return {"name": p.owner_name, "timezone": p.timezone, "age": p.age, "sex": p.sex or None,
                 "height_cm": p.height_cm or None, "medications": p.medication_list}
+
+    @server.tool(annotations=READ)
+    def visit_readout(days: int = 90, end: str | None = None) -> dict:
+        """Everything from the last `days` days (default 90, ending `end` or today) in one readout to
+        take to a doctor's appointment, such as an endocrinology visit. Each section is compared with
+        the same-length period before it: glucose (stats, weekly trend, highest and lowest hours,
+        coverage), meals (largest and gentlest glucose rises, weekly trends), weight and body
+        composition, blood pressure with AHA/ACC categories, sleep and recovery, activity, medication
+        doses with gaps and dose changes, the latest labs with the previous result and guideline zone,
+        data gaps and caveats. Sections with no data have has_data false.
+        Present it as a concise, factual summary a clinician can scan: lead with what changed, list
+        what is missing from `data_gaps`, and include the `notes` caveats. Do not diagnose or suggest
+        treatment changes; offer questions the user could ask the clinician instead.
+        The printable version is the Readout page on the healthsync website."""
+        days = max(7, min(int(days), 730))
+        end_d = _d(end, date.today())
+        with session_scope() as s:
+            return queries.visit_readout(s, end_d - timedelta(days=days - 1), end_d)
 
     @server.tool(annotations=READ)
     def sync_status() -> dict:
