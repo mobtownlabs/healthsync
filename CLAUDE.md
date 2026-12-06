@@ -55,6 +55,15 @@ are keyed to their account. The data is personal health information, so treat it
   - `ci.yml` runs ruff, pytest, tsc and cdk synth.
   - `deploy.yml` runs on green CI on main: it uploads a tarball to S3, then SSM Run Command runs `remote-deploy.sh`.
 
+## Task tracking (beads)
+
+The plan lives in beads (`bd`, issue prefix `hs-`). It is public, like the rest of the repo.
+
+- The task data is on the `beads-sync` branch; `main` holds only `.beads/` configuration. Task updates never go through a pull request or trigger a deploy.
+- On a new machine: clone, run `bd init` (it finds the tasks), and do not commit the `AGENTS.md` that `bd init` writes. This file is the guide.
+- Work: `bd ready` shows what can start, `bd update <id> --status in_progress` claims it, `bd close <id>` finishes it, and `bd sync --full` publishes changes to `beads-sync`.
+- Never put personal health details, names, hostnames, account IDs or anything secret in a task. Those belong in `private/HANDOFF.md`.
+
 ## Commands
 
 ```bash

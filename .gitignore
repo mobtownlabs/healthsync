@@ -13,3 +13,6 @@ infra/build/
 *.pdf
 private/
 infra/cdk.context.json
+
+# Written by `bd init`; CLAUDE.md is this project's guide.
+/AGENTS.md
