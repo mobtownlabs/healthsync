@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from healthsync import charts, config, meal_tags
 from healthsync.db.models import FoodGroup, GlucoseReading, HealthEvent, LabResult, MedicationDose, session_scope
 from healthsync.db.upsert import upsert_raw
-from tests.test_web import LOGIN, PASS, login, web  # noqa: F401  (fixture)
+from tests.test_web import login
 
 START = datetime(2026, 9, 7)
 

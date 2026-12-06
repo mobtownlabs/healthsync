@@ -1,27 +1,10 @@
 import io
 
-import pytest
-
 from healthsync import config
-from healthsync.security import hash_passphrase
 from tests.conftest import TEST_EMAIL, TEST_PASSWORD
 
 PASS = TEST_PASSWORD
 LOGIN = {"email": TEST_EMAIL, "password": TEST_PASSWORD}
-
-
-@pytest.fixture
-def web(db, monkeypatch):
-    monkeypatch.setenv("HEALTHSYNC_OWNER_PASSPHRASE_HASH", hash_passphrase(PASS))
-    monkeypatch.setenv("HEALTHSYNC_SECRET_KEY", "test")
-    config.get_settings.cache_clear()
-    from healthsync.security import throttle
-    from healthsync.web.app import create_app
-
-    throttle.failures.clear()
-    app = create_app()
-    app.config["TESTING"] = True
-    return app.test_client()
 
 
 def _csrf(client):

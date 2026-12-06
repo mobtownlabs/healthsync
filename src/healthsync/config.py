@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     meal_tag_model: str = "claude-opus-5-5"
     # S3 bucket for raw uploads and database backups (set on AWS).
     s3_bucket: str = ""
+    # Sender for invite and password reset emails through Amazon SES, e.g. "healthsync <no-reply@example.com>".
+    # Empty means no email: the admin copies links by hand.
+    email_sender: str = ""
 
     @property
     def age(self) -> int | None:

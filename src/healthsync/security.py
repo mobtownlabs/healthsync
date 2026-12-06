@@ -40,20 +40,41 @@ def token_hash(token: str) -> str:
 
 
 class LoginThrottle:
-    """At most `limit` failed logins per `window` seconds, process-wide. One user, so one bucket."""
+    """Failed sign-ins per key (an email or an IP address) within a window, per process.
 
-    def __init__(self, limit: int = 5, window: float = 900):
-        self.limit, self.window = limit, window
-        self.failures: deque[float] = deque()
+    Keyed, so one person's wrong guesses never lock out other accounts: an email allows 5
+    failures in 15 minutes, an IP address 20 (several people can share one network)."""
 
-    def blocked(self) -> bool:
+    def __init__(self, per_email: int = 5, per_ip: int = 20, window: float = 900):
+        self.limits = {"email": per_email, "ip": per_ip}
+        self.window = window
+        self.failures: dict[str, deque[float]] = {}
+
+    def _count(self, key: str) -> int:
         now = time.time()
-        while self.failures and now - self.failures[0] > self.window:
-            self.failures.popleft()
-        return len(self.failures) >= self.limit
+        q = self.failures.get(key)
+        while q and now - q[0] > self.window:
+            q.popleft()
+        return len(q) if q else 0
 
-    def fail(self) -> None:
-        self.failures.append(time.time())
+    def blocked(self, email: str = "", ip: str = "") -> bool:
+        return (bool(email) and self._count("email:" + email.strip().lower()) >= self.limits["email"]) or (
+            bool(ip) and self._count("ip:" + ip) >= self.limits["ip"])
+
+    def fail(self, email: str = "", ip: str = "") -> None:
+        for key in ("email:" + email.strip().lower() if email else "", "ip:" + ip if ip else ""):
+            if key:
+                self.failures.setdefault(key, deque()).append(time.time())
+
+    def reset(self) -> None:
+        self.failures.clear()
 
 
 throttle = LoginThrottle()
+
+
+def client_ip(forwarded_for: str | None, peer: str | None) -> str:
+    """The visitor's address. Caddy is the only proxy and appends the real address last."""
+    if forwarded_for:
+        return forwarded_for.split(",")[-1].strip()
+    return peer or ""

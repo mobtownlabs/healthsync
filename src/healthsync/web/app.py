@@ -28,7 +28,7 @@ from flask import (
 from healthsync import accounts, queries, tenancy
 from healthsync.config import get_settings
 from healthsync.db.models import session_scope
-from healthsync.security import throttle
+from healthsync.security import client_ip, throttle
 from healthsync.tenancy import user_token_store
 from healthsync.uploads import KINDS, detect_kind, file_facts
 
@@ -68,6 +68,7 @@ button.link{background:none;border:none;color:#2463b4;padding:0;cursor:pointer;t
 {% if signed_in %}<nav><a href="{{ url_for('home') }}">Home</a><a href="{{ url_for('upload') }}">Upload</a>
 <a href="{{ url_for('charts_page', tab='glucose') }}">Charts</a>
 <a href="{{ url_for('dose') }}">Doses</a><a href="{{ url_for('connections') }}">Connections</a>
+<a href="{{ url_for('profile') }}">Profile</a>{% if is_admin %}<a href="{{ url_for('admin') }}">Admin</a>{% endif %}
 <form method=post action="{{ url_for('logout') }}" style="display:inline"><input type=hidden name=csrf value="{{ csrf }}"><button>Sign out</button></form></nav>{% endif %}
 {% for cat, msg in get_flashed_messages(with_categories=true) %}<p class="flash {{ cat }}">{{ msg }}</p>{% endfor %}
 {{ body|safe }}</body></html>"""
@@ -186,7 +187,8 @@ def create_app() -> Flask:
     def login_required(view):
         @functools.wraps(view)
         def wrapped(*args, **kwargs):
-            if not session.get("user_id") or accounts.get(session["user_id"]) is None:
+            user = accounts.get(session["user_id"]) if session.get("user_id") else None
+            if user is None or session.get("pwv") != accounts.password_version(user):
                 session.clear()
                 return redirect(url_for("login", next=request.path))
             expected = session.get("csrf")
@@ -294,23 +296,26 @@ def create_app() -> Flask:
             expected = session.get("csrf")
             if not expected or not secrets.compare_digest(request.form.get("csrf", ""), expected):
                 abort(400, "Form expired. Reload the page and try again.")
-            user = None if throttle.blocked() else accounts.authenticate(request.form.get("email", ""), request.form.get("password", ""))
-            if throttle.blocked():
+            email, ip = request.form.get("email", ""), client_ip(request.headers.get("X-Forwarded-For"), request.remote_addr)
+            blocked = throttle.blocked(email, ip)
+            user = None if blocked else accounts.authenticate(email, request.form.get("password", ""))
+            if blocked:
                 flash("Too many attempts. Try again in 15 minutes.", "err")
             elif user:
                 session.clear()
                 session.permanent = True
-                session.update(user_id=user.id, email=user.email, is_admin=bool(user.is_admin))
+                session.update(user_id=user.id, email=user.email, is_admin=bool(user.is_admin), pwv=accounts.password_version(user))
                 nxt = request.args.get("next", "/")
                 return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else "/")
             else:
-                throttle.fail()
+                throttle.fail(email, ip)
                 flash("That email and password do not match.", "err")
         return render(
             """<h1>healthsync</h1><form method=post><input type=hidden name=csrf value="{{ csrf }}">
             <p><input type=email name=email placeholder=Email autofocus autocomplete=username required size=32></p>
             <p><input type=password name=password placeholder=Password autocomplete=current-password required size=32></p>
-            <button>Sign in</button></form>"""
+            <button>Sign in</button></form>
+            <p class=muted><a href="{{ url_for('forgot') }}">Forgot your password?</a></p>"""
         )
 
     @app.post("/logout")
@@ -558,7 +563,7 @@ def create_app() -> Flask:
             return None
         import boto3
 
-        key = f"uploads/{kind}/{datetime.now():%Y%m%dT%H%M%S}-{Path(name).name}"
+        key = f"uploads/u{tenancy.require_user_id()}/{kind}/{datetime.now():%Y%m%dT%H%M%S}-{Path(name).name}"
         boto3.client("s3", region_name=settings.aws_region).upload_file(
             path, settings.s3_bucket, key, ExtraArgs={"ServerSideEncryption": "aws:kms"}
         )
@@ -683,6 +688,10 @@ def create_app() -> Flask:
             session.pop("garmin_code_until", None)
             flash(str(exc), "err")
         return redirect(url_for("connections") + "#garmin-bp")
+
+    from healthsync.web import accounts_pages
+
+    accounts_pages.register(app, render, login_required, _csrf)
 
     @app.get("/oauth/oura/start")
     @login_required

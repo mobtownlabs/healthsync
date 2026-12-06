@@ -2,6 +2,7 @@ import pytest
 
 from healthsync import config
 from healthsync.db import models
+from healthsync.security import hash_passphrase
 
 TEST_EMAIL = "owner@example.com"
 TEST_PASSWORD = "a long test passphrase"
@@ -27,6 +28,20 @@ def db(tmp_path, monkeypatch):
         yield
     models._engine = None
     config.get_settings.cache_clear()
+
+
+@pytest.fixture
+def web(db, monkeypatch):
+    monkeypatch.setenv("HEALTHSYNC_OWNER_PASSPHRASE_HASH", hash_passphrase(TEST_PASSWORD))
+    monkeypatch.setenv("HEALTHSYNC_SECRET_KEY", "test")
+    config.get_settings.cache_clear()
+    from healthsync.security import throttle
+    from healthsync.web.app import create_app
+
+    throttle.failures.clear()
+    app = create_app()
+    app.config["TESTING"] = True
+    return app.test_client()
 
 
 def set_profile(**fields):
