@@ -57,7 +57,9 @@ const styles = StyleSheet.create({
   tile: {
     flexGrow: 1,
     flexBasis: 150,
-    minWidth: 150,
+    minWidth: 130,
+    // Tiles on a short last row keep their size instead of stretching across the screen.
+    maxWidth: 280,
     borderWidth: StyleSheet.hairlineWidth * 2,
     borderRadius: radius.md,
     padding: space.md,

@@ -15,6 +15,7 @@ import {
   FeedbackBanner,
   type Feedback,
 } from '@/components/ui';
+import { TimezonePicker } from '@/components/TimezonePicker';
 import { confirmAction } from '@/lib/confirm';
 import { exportMyData } from '@/lib/exportData';
 import { radius, space, useTheme } from '@/theme';
@@ -134,14 +135,7 @@ function ProfileForm({ me, onSaved }: { me: Me; onSaved: () => Promise<void> }) 
         onChangeText={setHeight}
         keyboardType="decimal-pad"
       />
-      <TextField
-        label="Time zone"
-        value={timezone}
-        onChangeText={setTimezone}
-        hint="An IANA name, such as America/New_York."
-        autoCapitalize="none"
-        autoCorrect={false}
-      />
+      <TimezonePicker value={timezone} onChange={setTimezone} />
       <TextField
         label="Medications"
         value={medications}

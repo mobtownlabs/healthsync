@@ -36,23 +36,27 @@ export default function WelcomeScreen() {
 
   return (
     <Screen>
-      <View style={styles.hero}>
-        <Logo />
-        <AppText variant="title">healthsync</AppText>
-        <AppText tone="secondary" style={styles.center}>
-          Your Oura, Garmin and glucose data in one place, and in Claude.
+      <View style={styles.narrow}>
+        <View style={styles.hero}>
+          <Logo />
+          <AppText variant="title">healthsync</AppText>
+          <AppText tone="secondary" style={styles.center}>
+            Your Oura, Garmin and glucose data in one place, and in Claude.
+          </AppText>
+        </View>
+        {error ? <ErrorBanner message={error} /> : null}
+        <Button title="Sign in" onPress={start} loading={busy} testID="sign-in" />
+        <AppText variant="small" tone="secondary" style={styles.center}>
+          Sign in with your healthsync email and password. New accounts start from an invite link.
         </AppText>
       </View>
-      {error ? <ErrorBanner message={error} /> : null}
-      <Button title="Sign in" onPress={start} loading={busy} testID="sign-in" />
-      <AppText variant="small" tone="secondary" style={styles.center}>
-        Sign in with your healthsync email and password. New accounts start from an invite link.
-      </AppText>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  // A sign-in column, not a full-width banner, on large screens.
+  narrow: { width: '100%', maxWidth: 480, alignSelf: 'center', gap: space.md },
   hero: { alignItems: 'center', gap: space.md, marginTop: space.xxl, marginBottom: space.lg },
   center: { textAlign: 'center' },
 });

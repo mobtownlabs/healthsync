@@ -48,16 +48,27 @@ export function ValueTree({ value, depth = 0 }: { value: unknown; depth?: number
     const nested = entries.filter(([, v]) => isPlainObject(v) || Array.isArray(v));
     return (
       <View style={styles.block}>
-        {simple.map(([k, v]) => (
-          <View key={k} style={[styles.pair, { borderBottomColor: theme.border }]}>
-            <AppText variant="small" tone="secondary" style={styles.key}>
-              {humanize(k)}
-            </AppText>
-            <AppText variant="small" style={styles.val}>
-              {formatCell(v) || 'None'}
-            </AppText>
-          </View>
-        ))}
+        {simple.map(([k, v]) =>
+          // Long text, such as a note or a source, reads better under its label than squeezed
+          // into a right-aligned column.
+          typeof v === 'string' && v.length > 40 ? (
+            <View key={k} style={[styles.long, { borderBottomColor: theme.border }]}>
+              <AppText variant="small" tone="secondary">
+                {humanize(k)}
+              </AppText>
+              <AppText variant="small">{v}</AppText>
+            </View>
+          ) : (
+            <View key={k} style={[styles.pair, { borderBottomColor: theme.border }]}>
+              <AppText variant="small" tone="secondary" style={styles.key}>
+                {humanize(k)}
+              </AppText>
+              <AppText variant="small" style={styles.val}>
+                {formatCell(v) || 'None'}
+              </AppText>
+            </View>
+          ),
+        )}
         {nested.map(([k, v]) =>
           depth === 0 ? (
             <Card key={k}>
@@ -88,6 +99,7 @@ const styles = StyleSheet.create({
     paddingVertical: space.xs,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  long: { gap: 2, paddingVertical: space.xs, borderBottomWidth: StyleSheet.hairlineWidth },
   key: { flex: 1 },
   val: { flex: 1, textAlign: 'right' },
 });

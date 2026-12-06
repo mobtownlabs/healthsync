@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Tabs } from 'expo-router/js-tabs';
-import { useWindowDimensions } from 'react-native';
+import { Platform, useWindowDimensions } from 'react-native';
 
 import { useAuth } from '@/auth/AuthProvider';
 import {
@@ -40,8 +40,13 @@ export default function TabLayout() {
         tabBarVariant: wide ? 'material' : 'uikit',
         tabBarActiveTintColor: theme.series,
         tabBarInactiveTintColor: theme.textSecondary,
-        tabBarStyle: { backgroundColor: theme.surface, borderColor: theme.border },
-        tabBarLabelStyle: { fontSize: wide ? type.small : 12 },
+        tabBarStyle: [
+          { backgroundColor: theme.surface, borderColor: theme.border },
+          // On the web the bar has no safe-area inset to grow into, and its default height
+          // clips the labels under the icons.
+          !wide && Platform.OS === 'web' ? { height: 62, paddingBottom: 6 } : null,
+        ],
+        tabBarLabelStyle: { fontSize: wide ? type.small : 12, lineHeight: wide ? 20 : 16 },
         tabBarLabelPosition: wide ? 'beside-icon' : 'below-icon',
         sceneStyle: { backgroundColor: theme.background },
       }}
@@ -52,8 +57,10 @@ export default function TabLayout() {
           name={name}
           options={{
             title: TAB_TITLES[name],
-            // A null href keeps the screen reachable by link while leaving it out of the bar.
-            href: shown.has(name) ? undefined : null,
+            // Hidden screens stay in the navigator, so links, bookmarks and reloads still open
+            // them. (href: null would remove the route and send those URLs back to Home.)
+            tabBarButton: shown.has(name) ? undefined : () => null,
+            tabBarItemStyle: shown.has(name) ? undefined : { display: 'none' },
             tabBarIcon: ({ color, size }) => (
               <Ionicons name={ICONS[name]} color={String(color)} size={size} />
             ),

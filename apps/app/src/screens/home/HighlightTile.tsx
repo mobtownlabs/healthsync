@@ -21,7 +21,8 @@ function changeWords(m: Change): string {
  */
 export function changeText(m: Change): string {
   if (m.change === null || m.change === undefined) return m.change_text || 'No baseline yet';
-  const arrow = m.change > 0 ? '↑' : m.change < 0 ? '↓' : '→';
+  // A change the server calls steady gets a level arrow, whichever way the number moved.
+  const arrow = m.direction === 'steady' || m.change === 0 ? '→' : m.change > 0 ? '↑' : '↓';
   return `${arrow} ${changeWords(m)}${m.direction ? `, ${m.direction}` : ''}`;
 }
 

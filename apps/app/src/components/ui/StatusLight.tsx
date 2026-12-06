@@ -30,7 +30,7 @@ export function StatusLight({
       <View style={[styles.halo, { backgroundColor: `${color}33` }]}>
         <View style={[styles.dot, { backgroundColor: color }]} />
       </View>
-      <AppText variant="small" bold>
+      <AppText variant="small" bold style={styles.label}>
         {label}
       </AppText>
     </View>
@@ -38,7 +38,9 @@ export function StatusLight({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexShrink: 1 },
+  // Long labels wrap beside the dot instead of pushing past the edge.
+  label: { flexShrink: 1 },
   halo: {
     width: 17,
     height: 17,

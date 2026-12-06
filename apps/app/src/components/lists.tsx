@@ -35,6 +35,21 @@ export function DoseList({ doses }: { doses: Dose[] }) {
   );
 }
 
+/** Names for upload kinds when the caller has none from GET /uploads. */
+const KIND_LABELS: Record<string, string> = {
+  clarity_csv: 'Clarity CSV export',
+  clarity_pdf: 'Clarity PDF report',
+  labs_csv: 'Lab results CSV',
+  unknown: 'Unrecognised file',
+};
+
+export function uploadKindLabel(kind: string, kinds?: Record<string, string>): string {
+  const known = kinds?.[kind] ?? KIND_LABELS[kind];
+  if (known) return known;
+  const words = kind.replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 export function UploadList({
   uploads,
   kinds,
@@ -47,7 +62,7 @@ export function UploadList({
       {uploads.map((u, i) => (
         <Row key={`${u.uploaded_at}-${i}`}>
           <View style={styles.grow}>
-            <AppText bold>{kinds?.[u.kind] ?? u.kind.replace(/_/g, ' ')}</AppText>
+            <AppText bold>{uploadKindLabel(u.kind, kinds)}</AppText>
             <AppText variant="small" tone="secondary" numberOfLines={2}>
               {u.status === 'ok' ? u.summary : u.error}
             </AppText>

@@ -76,7 +76,7 @@ EXPO_PUBLIC_API_URL=http://192.168.1.20:8080 npm start
 
 ### Pointing at another server
 
-`EXPO_PUBLIC_API_URL` sets the server for any platform. It is read when the bundle is built, so restart the dev server after changing it. Never commit a real hostname; set it in your shell or in an untracked `.env` file. A production web build with no URL set uses its own origin, because the server will serve it.
+`EXPO_PUBLIC_API_URL` sets the server for any platform. It is read when the bundle is built, so restart the dev server after changing it. Never commit a real hostname; set it in your shell or in an untracked `.env` file. A production web build with no URL set uses its own origin, because the server will serve it. To try an exported build against a local server, export with the URL set: `EXPO_PUBLIC_API_URL=http://localhost:8080 npx expo export --platform web`.
 
 ## Checks
 

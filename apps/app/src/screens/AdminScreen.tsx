@@ -37,6 +37,8 @@ async function loadAdmin(api: ApiClient) {
 
 export default function AdminScreen() {
   const { me } = useAuth();
+  // The account loads after sign-in. Wait for it rather than turning an admin away.
+  if (!me) return <Screen title="Admin" loading />;
   if (!canSeeAdmin(me)) {
     return (
       <Screen title="Admin">

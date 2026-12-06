@@ -75,7 +75,7 @@ The plan lives in beads (`bd`, issue prefix `hs-`). It is public, like the rest 
 - Routes are in `src/app/`, screens in `src/screens/`, the design system in `src/components/ui/` and `src/theme/` (the web palette, light and dark, status colours always with a text label).
 - Sign-in is OAuth 2.1 with PKCE as `healthsync-app` (`src/auth/`). Tokens live in expo-secure-store on phones and in memory plus sessionStorage on the web. A 401 refreshes once and retries, then signs out.
 - The server URL comes from `EXPO_PUBLIC_API_URL`, defaulting to `http://localhost:8080`. No real hostnames in the app's code.
-- Admin shows only for owners and admins (`src/navigation/tabs.ts`).
+- Admin shows only for owners and admins (`src/navigation/tabs.ts`). Hide a tab with `tabBarButton: () => null`, never `href: null`, which removes the route so its URL falls back to Home.
 - Charts (hs-kuc.5), uploads from the app (hs-kuc.10), Apple Health and Health Connect, notifications and store release are separate tasks. The Charts, Meals, Readout and Upload screens are plain placeholders until then.
 - Checks, run in CI's `app` job: `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, `npm run api:check`, `npx expo export --platform web`. The Deploy workflow does not build or ship the app.
 
