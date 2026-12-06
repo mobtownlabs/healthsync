@@ -39,7 +39,7 @@ def test_login_and_log_dose(web):
     web.get("/dose")
     r = web.post("/dose", data={"csrf": _csrf(web), "drug": "ExampleMed", "dose_mg": "10", "when": "2026-12-01T08:00"})
     assert r.status_code == 302
-    assert b"ExampleMed" in web.get("/dose").data
+    assert b"examplemed" in web.get("/dose").data
 
 
 def test_post_without_csrf_rejected(web):

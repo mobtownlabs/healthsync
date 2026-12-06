@@ -13,4 +13,4 @@ USER app
 
 ENV PYTHONUNBUFFERED=1
 EXPOSE 8000 8001
-CMD ["gunicorn", "-w", "2", "-b", "0.0.0.0:8000", "healthsync.web.app:create_app()"]
+CMD ["gunicorn", "-w", "2", "--timeout", "120", "-b", "0.0.0.0:8000", "healthsync.web.app:create_app()"]

@@ -83,7 +83,8 @@ def load(path: str | Path, session, toleranceMin: int = 2) -> dict:
     """Attach PDF meal descriptions to meal events already imported from the CSV.
 
     CSV timestamps carry seconds and the PDF shows minutes, so a meal matches when
-    the two are within ``toleranceMin`` minutes. Meals with no CSV match are added.
+    the two are within ``toleranceMin`` minutes. A meal that already has a different note is
+    the same meal, so it is left alone. Meals with no match at all are added.
     """
     from datetime import timedelta
 
@@ -106,6 +107,9 @@ def load(path: str | Path, session, toleranceMin: int = 2) -> dict:
             unchanged += 1
             continue
         blank = [c for c in candidates if not c.detail]
+        if candidates and not blank:
+            unchanged += 1
+            continue
         if blank:
             target = min(blank, key=lambda c: abs((c.ts - note.ts).total_seconds()))
             target.detail = note.description

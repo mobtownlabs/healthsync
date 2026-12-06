@@ -178,7 +178,10 @@ client read your data.</p>{f'<p class=e>{html.escape(error)}</p>' if error else 
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True))
     def log_dose(drug: str, when: str, dose_mg: float | None = None, note: str = "") -> dict:
-        """Record a medication dose. `when` is ISO local time, e.g. 2026-12-05T08:00."""
+        """Record a medication dose. `when` is ISO local time, e.g. 2026-12-05T08:00.
+        Brand and generic names are stored under one name. If the same drug was already logged
+        within 6 hours, nothing is added and the result has duplicate=true with the existing dose;
+        tell the user rather than retrying."""
         ts = datetime.fromisoformat(when)
         with session_scope() as s:
             return queries.log_dose(s, drug, ts, dose_mg, note, source="mcp")
@@ -190,15 +193,22 @@ client read your data.</p>{f'<p class=e>{html.escape(error)}</p>' if error else 
             return queries.labs(s, analyte)
 
     @server.tool(annotations=READ)
-    def sync_status() -> list[dict]:
-        """When each data source last synced and any error."""
+    def sync_status() -> dict:
+        """When each data source last synced and any error, plus the latest uploads."""
         with session_scope() as s:
-            return queries.sync_status(s)
+            return {"sources": queries.sync_status(s), "recent_uploads": queries.upload_history(s, 5)}
+
+    @server.tool(annotations=READ)
+    def upload_history(limit: int = 20) -> list[dict]:
+        """Files uploaded on the web page (Clarity CSV and PDF, lab CSVs), newest first, with each
+        import's result or error. Failed uploads are included."""
+        with session_scope() as s:
+            return queries.upload_history(s, max(1, min(limit, 200)))
 
     @server.tool(annotations=READ)
     def run_sql(query: str, limit: int = 200) -> dict:
         """Read-only SQL against the database (Postgres). Tables: glucose_readings, health_events,
-        medication_doses, lab_results, raw_records (source, kind, day, payload JSON), sync_state.
+        medication_doses, lab_results, raw_records (source, kind, day, payload JSON), sync_state, uploads.
         Only one SELECT or WITH statement. At most 500 rows."""
         return run_readonly_sql(query, limit)
 

@@ -179,6 +179,25 @@ def _record(kind: str, doc: dict, fallback_day: date) -> dict:
     return {"source": "garmin", "kind": kind, "record_id": f"{kind}:{ident}", "day": day, "payload": doc}
 
 
+def _weigh_in_records(summaries: list[dict], fallback_day: date) -> list[dict]:
+    """One raw record per weigh-in, keyed by samplePk, so same-day weigh-ins are all kept."""
+    from healthsync.db.dedupe import split_weight_summary
+
+    out = []
+    for summary in summaries:
+        for record_id, day, payload in split_weight_summary(summary):
+            parsed = None
+            if isinstance(day, str):
+                try:
+                    parsed = date.fromisoformat(day[:10])
+                except ValueError:
+                    parsed = None
+            out.append(
+                {"source": "garmin", "kind": "weight_range", "record_id": record_id, "day": parsed or fallback_day, "payload": payload}
+            )
+    return out
+
+
 def _activity_pages(client: httpx.Client, start: date, end: date) -> Iterator[dict]:
     offset = 0
     while True:
@@ -210,7 +229,10 @@ def sync(session, store: TokenStore, start: date, end: date, kinds: list[str] | 
                     else:
                         params = {ep.start_param: w_start.isoformat(), ep.end_param: w_end.isoformat()}
                         docs = _items(_get(client, ep.path, params))
-                    rows.extend(_record(ep.kind, doc, w_start) for doc in docs)
+                    if ep.kind == "weight_range":
+                        rows.extend(_weigh_in_records(docs, w_start))
+                    else:
+                        rows.extend(_record(ep.kind, doc, w_start) for doc in docs)
                 results[ep.kind] = upsert_raw(session, rows)
             except httpx.HTTPStatusError as exc:
                 log.warning("garmin %s failed: %s", ep.kind, exc)

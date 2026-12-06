@@ -60,10 +60,14 @@ class GlucoseReading(Base):
 
 
 class HealthEvent(Base):
-    """Meals, activities and notes logged against the CGM."""
+    """Meals, activities and notes logged against the CGM.
+
+    Imports treat two events of the same kind within two minutes as one (see db/dedupe.py).
+    The unique (kind, ts) constraint is the backstop for exact repeats.
+    """
 
     __tablename__ = "health_events"
-    __table_args__ = (UniqueConstraint("source", "ts", "kind", "detail", name="uq_event"),)
+    __table_args__ = (UniqueConstraint("kind", "ts", name="uq_event_kind_ts"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     ts: Mapped[datetime] = mapped_column(DateTime, index=True)
@@ -76,6 +80,8 @@ class HealthEvent(Base):
 
 
 class MedicationDose(Base):
+    """`drug` holds the normalized name (queries.normalize_drug)."""
+
     __tablename__ = "medication_doses"
     __table_args__ = (UniqueConstraint("drug", "ts", name="uq_dose"),)
 
@@ -124,6 +130,23 @@ class OAuthGrant(Base):
     client_id: Mapped[str] = mapped_column(String(128), index=True)
     data: Mapped[dict] = mapped_column(JSON)
     expires_at: Mapped[float] = mapped_column(Float)
+
+
+class Upload(Base):
+    """Every upload attempt from the web page, successful or not."""
+
+    __tablename__ = "uploads"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    kind: Mapped[str] = mapped_column(String(32))  # clarity_csv, clarity_pdf, labs_csv or unknown
+    filename: Mapped[str] = mapped_column(String(255), default="")
+    size_bytes: Mapped[int | None] = mapped_column(Integer)
+    sha256: Mapped[str | None] = mapped_column(String(64), index=True)
+    status: Mapped[str] = mapped_column(String(16))  # ok or failed
+    summary: Mapped[str] = mapped_column(Text, default="")
+    error: Mapped[str] = mapped_column(Text, default="")
+    s3_key: Mapped[str | None] = mapped_column(String(512))
 
 
 class SyncState(Base):

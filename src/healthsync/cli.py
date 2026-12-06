@@ -1,6 +1,7 @@
 """Command-line entry point: `healthsync --help`."""
 
 import http.server
+import json
 import urllib.parse
 import webbrowser
 from datetime import date, datetime, timedelta
@@ -9,7 +10,7 @@ from pathlib import Path
 import typer
 from sqlalchemy import func, select
 
-from healthsync.db.models import Base, GlucoseReading, MedicationDose, get_engine, session_scope
+from healthsync.db.models import GlucoseReading, MedicationDose, get_engine, session_scope
 
 app = typer.Typer(help="Personal health data service.", no_args_is_help=True)
 dose_app = typer.Typer(help="Medication dose log.", no_args_is_help=True)
@@ -18,9 +19,27 @@ app.add_typer(dose_app, name="dose")
 
 @app.command("init-db")
 def init_db() -> None:
-    """Create tables that do not exist yet."""
-    Base.metadata.create_all(get_engine())
-    typer.echo("Tables ready.")
+    """Bring the database schema up to date (same as `migrate`)."""
+    migrate()
+
+
+@app.command("migrate")
+def migrate() -> None:
+    """Apply Alembic migrations. A pre-Alembic database is stamped at the baseline first."""
+    from healthsync.db.migrate import upgrade
+
+    typer.echo(upgrade())
+
+
+@app.command("dedupe-report")
+def dedupe_report() -> None:
+    """Count what the dedupe rules would remove or change. Changes nothing."""
+    from healthsync.config import get_settings
+    from healthsync.db import dedupe
+
+    with get_engine().connect() as conn:
+        plan = dedupe.plan_database(conn, get_settings().drug_alias_map)
+    typer.echo(json.dumps(dedupe.summarize(plan), indent=2))
 
 
 @app.command("import-clarity")
@@ -31,7 +50,10 @@ def import_clarity(path: Path) -> None:
     with session_scope() as session:
         parsed = clarity_csv.load(path, session)
     span = parsed.span
-    typer.echo(f"Read {len(parsed.readings)} readings and {len(parsed.events)} events.")
+    typer.echo(
+        f"Read {len(parsed.readings)} readings and {len(parsed.events)} events: "
+        f"{parsed.added_readings} new readings, {parsed.added_events} new events."
+    )
     if span:
         typer.echo(f"Span: {span[0]:%Y-%m-%d %H:%M} to {span[1]:%Y-%m-%d %H:%M}")
 
@@ -74,9 +96,11 @@ def dose_add(
 ) -> None:
     """Log a dose, for example `healthsync dose add metformin --mg 500`."""
     ts = datetime.fromisoformat(when) if when else datetime.now().replace(second=0, microsecond=0)
+    from healthsync import queries
+
     with session_scope() as session:
-        session.add(MedicationDose(ts=ts, drug=drug.lower(), dose_mg=dose_mg, note=note))
-    typer.echo(f"Logged {drug} {dose_mg or ''} mg at {ts:%Y-%m-%d %H:%M}.")
+        result = queries.log_dose(session, drug, ts, dose_mg, note, source="cli")
+    typer.echo(result["message"])
 
 
 @dose_app.command("list")

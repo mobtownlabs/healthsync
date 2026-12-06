@@ -27,6 +27,10 @@ EVENT_TYPES = {"Meal", "Activity", "Health", "Exercise", "Carbs", "Insulin", "No
 class ClarityImport:
     readings: list[dict] = field(default_factory=list)
     events: list[dict] = field(default_factory=list)
+    # Filled in by load(): what actually changed in the database.
+    added_readings: int = 0
+    replaced_readings: int = 0
+    added_events: int = 0
 
     @property
     def span(self) -> tuple[datetime, datetime] | None:
@@ -100,11 +104,76 @@ def parse_file(path: str | Path) -> ClarityImport:
 
 
 def load(path: str | Path, session) -> ClarityImport:
-    """Parse a Clarity export and insert it, skipping readings already stored."""
-    from healthsync.db.models import GlucoseReading, HealthEvent
-    from healthsync.db.upsert import insert_ignore
-
+    """Parse a Clarity export and store what is new. Safe to re-run on the same or an overlapping file."""
     parsed = parse_file(path)
-    insert_ignore(session, GlucoseReading, parsed.readings)
-    insert_ignore(session, HealthEvent, parsed.events)
+    store(parsed, session)
+    return parsed
+
+
+def store(parsed: ClarityImport, session) -> ClarityImport:
+    from datetime import timedelta
+
+    from sqlalchemy import delete, insert, select
+
+    from healthsync.db import dedupe
+    from healthsync.db.models import GlucoseReading, HealthEvent
+
+    pad = timedelta(minutes=5)
+
+    # Glucose: across devices, one reading per two-minute window, and a better source replaces a
+    # worse one. Within one device only exact repeats are skipped.
+    if parsed.readings:
+        lo = min(r["ts"] for r in parsed.readings) - pad
+        hi = max(r["ts"] for r in parsed.readings) + pad
+        index = dedupe.TimeIndex()
+        for row in session.execute(
+            select(GlucoseReading.id, GlucoseReading.ts, GlucoseReading.device, GlucoseReading.source).where(
+                GlucoseReading.ts.between(lo, hi)
+            )
+        ):
+            index.add("g", row.ts, {"id": row.id, "ts": row.ts, "device": row.device, "source": row.source})
+        new, drop = [], []
+        for r in parsed.readings:
+            repeat, rivals = dedupe.glucose_rivals(index, r)
+            rank = dedupe.glucose_rank(r["source"])
+            if repeat or any(dedupe.glucose_rank(n["source"]) <= rank for n in rivals):
+                continue
+            for n in rivals:  # every rival here ranks below this reading
+                index.remove("g", n)
+                if n.get("id"):
+                    drop.append(n["id"])
+                else:
+                    new = [x for x in new if x is not n]
+            index.add("g", r["ts"], r)
+            new.append(r)
+        for i in range(0, len(drop), 500):
+            session.execute(delete(GlucoseReading).where(GlucoseReading.id.in_(drop[i : i + 500])))
+        if new:
+            session.execute(insert(GlucoseReading), new)
+        parsed.added_readings = len(new)
+        parsed.replaced_readings = len(drop)
+
+    # Events: same kind within two minutes is the same event. Fill blanks, never clear them.
+    if parsed.events:
+        lo = min(e["ts"] for e in parsed.events) - pad
+        hi = max(e["ts"] for e in parsed.events) + pad
+        index = dedupe.TimeIndex()
+        for ev in session.scalars(select(HealthEvent).where(HealthEvent.ts.between(lo, hi))):
+            index.add(ev.kind, ev.ts, {"obj": ev})
+        added = 0
+        for e in parsed.events:
+            near = index.near(e["kind"], e["ts"], dedupe.EVENT_WINDOW)
+            if near:
+                target = near[0].get("obj")
+                if target is not None:
+                    if not target.detail and e["detail"]:
+                        target.detail = e["detail"]
+                    if target.carbs_g is None and e["carbs_g"] is not None:
+                        target.carbs_g = e["carbs_g"]
+                continue
+            index.add(e["kind"], e["ts"], {"obj": None})
+            session.add(HealthEvent(**e))
+            added += 1
+        parsed.added_events = added
+    session.flush()
     return parsed
