@@ -376,9 +376,16 @@ def body_tab(session: Session, today: date | None = None) -> list[dict]:
             ("bone", "Bone mass", "Scale estimate (bioimpedance), lb; not a bone density test", "Bone mass", "lb", "bone_mass_lb", "bone_mass_lb"),
         ]
         for cid, title, sub_, name, unit, key, metric in series:
-            pts = [[w["day"], w[key]] for w in weights if w.get(key) is not None]
-            if len({p[0] for p in pts}) >= 2:
-                charts.append(_zoned(_simple_line(cid, title, sub_, name, unit, pts, ["Day", f"{name} ({unit})"]), metric))
+            every = [[w["day"], w[key]] for w in weights if w.get(key) is not None]
+            per_day: dict[str, list[float]] = defaultdict(list)
+            for day, v in every:
+                per_day[day].append(v)
+            pts = [[d, _r(statistics.fmean(v))] for d, v in sorted(per_day.items())]  # one point a day; table keeps all
+            if len(pts) >= 2:
+                spec = _simple_line(cid, title, sub_ + ("; daily average when weighed more than once" if len(every) > len(pts) else ""),
+                                    name, unit, pts, ["Day", f"{name} ({unit})"])
+                spec["table"]["rows"] = every
+                charts.append(_zoned(spec, metric))
 
     bp = queries.blood_pressure(session, start, end)
     if bp:
@@ -423,8 +430,10 @@ def body_tab(session: Session, today: date | None = None) -> list[dict]:
         while d <= _week(end):
             weeks.append([d.isoformat(), _r(training.get(d, 0.0))])
             d += timedelta(days=7)
-        charts.append(_zoned(_simple_line("training", "Training time", "Workouts from Garmin and Oura, merged, hours per week",
-                                          "Training", "h", weeks, ["Week of", "Hours"]), "training_hours"))
+        spec = _simple_line("training", "Training time", "Workouts from Garmin and Oura, merged, hours per week", "Training", "h",
+                            weeks, ["Week of", "Hours"])
+        spec["y"]["min"] = 0
+        charts.append(_zoned(spec, "training_hours"))
     return charts
 
 
