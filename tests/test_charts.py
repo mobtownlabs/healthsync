@@ -261,7 +261,7 @@ def test_garmin_bp_collector_with_fake_client(db):
         assert [(r.systolic, r.source) for r in rows[:2]] == [(124, "garmin_bpm"), (131, "garmin_manual")]
     with session_scope() as s:
         assert garmin_bp.sync(s, store, date(2026, 10, 1), date(2026, 11, 15), factory=FakeGarmin)["already_stored"] == 4
-    with session_scope() as s, pytest.raises(RuntimeError, match="garmin-login"):
+    with session_scope() as s, pytest.raises(RuntimeError, match="Connections page"):
         garmin_bp.sync(s, Store.__new__(Store) if False else type("E", (), {"load": lambda self, n: None})(), date(2026, 10, 1), date(2026, 10, 2))
 
 

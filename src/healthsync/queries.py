@@ -483,7 +483,7 @@ SOURCES = {
 FIX_HINTS = {
     "oura": "Reconnect Oura on the Connections page.",
     "garmin": "Check the Garmin key on the Connections page; keys expire after at most a year.",
-    "garmin_bp": "Garmin's sign-in may have expired or changed. Sign in again (see Connections).",
+    "garmin_bp": "Garmin's sign-in may have expired or changed. Sign in again on the Connections page.",
 }
 
 
@@ -514,6 +514,42 @@ def sync_status(session: Session) -> list[dict]:
             }
         )
     return out
+
+
+STALE_AFTER = timedelta(hours=26)  # two syncs a day, so a day with no success means something is off
+
+
+def connection_health(status: dict | None, connected: bool, now: datetime | None = None) -> dict:
+    """A traffic light for one source, from its credentials and its last sync.
+
+    level is "ok" (connected and syncing), "stale" (connected, but no success in over a day),
+    "error" (the last sync failed, so it needs fixing) or "off" (not connected)."""
+    if not connected:
+        return {"level": "off", "label": "Not connected"}
+    status = status or {}
+    if status.get("last_error"):
+        return {"level": "error", "label": "Needs fixing"}
+    last = status.get("last_success")
+    if not last:
+        return {"level": "stale", "label": "Waiting for first sync"}
+    last_dt = datetime.fromisoformat(last)
+    now = now or datetime.now(last_dt.tzinfo)
+    if now - last_dt > STALE_AFTER:
+        return {"level": "stale", "label": "Not syncing"}
+    return {"level": "ok", "label": "Healthy"}
+
+
+def claude_connection(session: Session, user_id: int) -> dict:
+    """Whether this user has a live Claude connector sign-in, and when it was last renewed."""
+    import time
+
+    from healthsync.db.models import OAuthGrant
+
+    grants = session.scalars(
+        select(OAuthGrant).where(OAuthGrant.kind.in_(("access", "refresh")), OAuthGrant.expires_at > time.time())
+    ).all()
+    mine = [g for g in grants if (g.data or {}).get("user_id") == user_id]
+    return {"connected": bool(mine), "clients": len({g.client_id for g in mine})}
 
 
 def glucose_freshness(session: Session) -> dict:
