@@ -76,7 +76,8 @@ def test_prompt_download_and_csv_upload(web):  # noqa: F811
         follow_redirects=True,
     )
     assert b"Read 4 lab results: 4 new." in up.data
-    assert b"lab-a1c" in web.get("/charts/labs").data
+    page = web.get("/charts/labs").data
+    assert b"Measured once" in page and b"Hemoglobin A1c" in page  # one date each, so listed rather than charted
 
 
 def test_mcp_import_is_logged(db):
@@ -85,3 +86,31 @@ def test_mcp_import_is_logged(db):
     assert set(LabRow.model_fields) == {"collected", "analyte", "value", "test", "units", "ref_range", "flag", "ordering_doctor", "source"}
     with session_scope() as s:
         assert s.query(Upload).count() == 0
+
+
+def test_labs_tab_sections_exact_names_and_single_results(db):
+    from healthsync import charts
+
+    rows = []
+    for d, ldl, hdl, nonhdl in [("2024-07-19", 158, 37, 0), ("2025-12-01", 145, 37, 185), ("2026-07-09", 134, 38, 171)]:
+        rows += [{"collected": d, "test": "Lipid panel", "analyte": "LDL", "value": str(ldl)},
+                 {"collected": d, "test": "Lipid panel", "analyte": "HDL", "value": str(hdl)}]
+        if nonhdl:
+            rows.append({"collected": d, "test": "Lipid panel", "analyte": "Non-HDL cholesterol", "value": str(nonhdl)})
+    rows += [{"collected": "2025-12-01", "analyte": "B12", "value": "240"}, {"collected": "2026-07-09", "analyte": "B12", "value": "855"},
+             {"collected": "2026-07-09", "analyte": "TSH", "value": "1.73"}, {"collected": "2026-07-09", "analyte": "Mystery marker", "value": "4"},
+             {"collected": "2025-12-01", "analyte": "Mystery marker", "value": "5"}]
+    with session_scope() as s:
+        labs.add_results(s, rows)
+    with session_scope() as s:
+        tab = charts.build(s, "labs")
+    titles = [(c["type"], c["title"]) for c in tab]
+    assert titles == [
+        ("heading", "Lipids"), ("line", "LDL cholesterol"), ("line", "HDL cholesterol"), ("line", "Non-HDL cholesterol"),
+        ("heading", "Vitamins and minerals"), ("line", "Vitamin B12"),
+        ("heading", "Other"), ("line", "Mystery marker"),
+        ("table", "Measured once"),
+    ]
+    hdl = next(c for c in tab if c["title"] == "HDL cholesterol")
+    assert [p[1] for p in hdl["series"][0]["points"]] == [37, 37, 38]  # Non-HDL no longer leaks in
+    assert [r[0] for r in tab[-1]["table"]["rows"]] == ["TSH"]

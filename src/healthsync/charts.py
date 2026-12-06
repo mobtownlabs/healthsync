@@ -352,16 +352,6 @@ def body_tab(session: Session, today: date | None = None) -> list[dict]:
     return charts
 
 
-LAB_PANELS = [
-    ("a1c", r"a1c|hemoglobin a1c", "Hemoglobin A1c", "%"),
-    ("ldl", r"\bldl\b", "LDL cholesterol", "mg/dL"),
-    ("apob", r"apo(lipoprotein)? ?b", "Apolipoprotein B", "mg/dL"),
-    ("hdl", r"\bhdl\b", "HDL cholesterol", "mg/dL"),
-    ("trig", r"triglycerid", "Triglycerides", "mg/dL"),
-    ("glucose", r"^glucose", "Lab glucose", "mg/dL"),
-]
-
-
 def _ref_lines(ref: str) -> list[dict]:
     """Reference lines from a range like '<100', 'under 5.7', '65-99' or '>=40'."""
     ref = (ref or "").lower().replace(" to ", "-")
@@ -378,28 +368,62 @@ def _ref_lines(ref: str) -> list[dict]:
 
 
 def labs_tab(session: Session) -> list[dict]:
-    rows = session.scalars(select(LabResult).where(LabResult.value_num.is_not(None)).order_by(LabResult.collected)).all()
-    charts = []
-    for cid, pattern, title, unit in LAB_PANELS:
-        hits = [r for r in rows if re.search(pattern, r.analyte, re.I)]
-        if not hits:
+    """Every analyte with two or more numeric results gets its own chart, in sections; analytes
+    measured once are listed in a table. Analytes are matched by their exact (standard) name."""
+    from healthsync import labs
+
+    rows = session.scalars(select(LabResult).order_by(LabResult.collected)).all()
+    by_analyte: dict[str, list[LabResult]] = defaultdict(list)
+    for r in rows:
+        by_analyte[r.analyte].append(r)
+    charts, once, section = [], [], None
+    for analyte in sorted(by_analyte, key=lambda a: (labs.category_of(a)[:2], a.lower())):
+        results = by_analyte[analyte]
+        numeric = [r for r in results if r.value_num is not None]
+        if len({r.collected for r in numeric}) < 2:
+            once.extend(results)
             continue
+        cat = labs.category_of(analyte)[2]
+        if cat != section:
+            charts.append({"type": "heading", "id": f"labs-{len(charts)}", "title": cat})
+            section = cat
         by_day: dict[date, LabResult] = {}
-        for r in hits:
-            by_day[r.collected] = r
+        for r in numeric:
+            by_day[r.collected] = r  # one per day; the importer keeps one row per test and day
+        units = sorted({r.units for r in numeric if r.units})
+        ref = next((r.ref_range for r in reversed(results) if r.ref_range), "")
         pts = [[d.isoformat(), r.value_num] for d, r in sorted(by_day.items())]
-        ref = next((r.ref_range for r in reversed(hits) if r.ref_range), "")
         charts.append(
             {
                 "type": "line",
-                "id": f"lab-{cid}",
-                "title": title,
-                "subtitle": f"{len(pts)} results, {unit}" + (f"; reference {ref}" if ref else ""),
+                "id": "lab-" + re.sub(r"[^a-z0-9]+", "-", analyte.lower()).strip("-"),
+                "title": analyte,
+                "subtitle": f"{len(pts)} results, {sorted(by_day)[0]:%b %Y} to {sorted(by_day)[-1]:%b %Y}"
+                + (f", {' / '.join(units)}" if units else "")
+                + (f"; reference {ref}" if ref else "")
+                + ("; units differ between results" if len(units) > 1 else ""),
                 "x": {"kind": "date"},
-                "y": {"unit": unit},
-                "series": [{"name": title, "role": "primary", "points": pts, "markers": True}],
+                "y": {"unit": units[0] if len(units) == 1 else ""},
+                "series": [{"name": analyte, "role": "primary", "points": pts, "markers": True}],
                 "refs": _ref_lines(ref),
-                "table": {"columns": ["Collected", title, "Flag"], "rows": [[d.isoformat(), r.value, r.flag or ""] for d, r in sorted(by_day.items())]},
+                "table": {
+                    "columns": ["Collected", "Result", "Units", "Reference", "Flag"],
+                    "rows": [[d.isoformat(), r.value, r.units, r.ref_range, r.flag or ""] for d, r in sorted(by_day.items())],
+                },
+            }
+        )
+    if once:
+        once.sort(key=lambda r: (labs.category_of(r.analyte)[:2], r.analyte.lower(), r.collected))
+        charts.append(
+            {
+                "type": "table",
+                "id": "labs-once",
+                "title": "Measured once",
+                "subtitle": "Tests with a single result so far; each gets a chart once it is measured again",
+                "table": {
+                    "columns": ["Test", "Collected", "Result", "Units", "Reference", "Flag"],
+                    "rows": [[r.analyte, r.collected.isoformat(), r.value, r.units, r.ref_range, r.flag or ""] for r in once],
+                },
             }
         )
     return charts
