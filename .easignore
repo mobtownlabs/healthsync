@@ -1,0 +1,27 @@
+# What EAS (Expo's cloud builds) must not upload. Builds need only apps/app; everything
+# below stays on this machine, private/ above all. When this file exists EAS ignores
+# .gitignore, so the usual ignores are repeated here.
+/private/
+/.beads/
+/.claude/
+/.git/
+/.venv/
+/.github/
+/src/
+/tests/
+/docs/
+/infra/
+/deploy/
+/apps/api/
+node_modules/
+apps/app/dist/
+apps/app/.expo/
+apps/app/android/
+apps/app/ios/
+__pycache__/
+*.pyc
+.env
+.env.*
+*.csv
+*.pdf
+*.sqlite
