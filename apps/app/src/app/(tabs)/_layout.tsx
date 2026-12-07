@@ -1,10 +1,14 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { router } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
+import { useEffect, useRef } from 'react';
 import { Platform, useWindowDimensions } from 'react-native';
 
 import { useAuth } from '@/auth/AuthProvider';
+import { useIncomingFile } from '@/lib/incomingFile';
 import {
   TAB_ROUTES,
+  SIDEBAR_WIDTH,
   TAB_TITLES,
   WIDE_BREAKPOINT,
   visibleTabs,
@@ -31,6 +35,17 @@ export default function TabLayout() {
   const { width } = useWindowDimensions();
   const wide = width >= WIDE_BREAKPOINT;
   const shown = new Set(visibleTabs(me, wide));
+  const incoming = useIncomingFile();
+  const shownFile = useRef<string | null>(null);
+
+  // A file sent from another app waits on the Upload screen, also when the person had to sign in
+  // first. It is only uploaded once they confirm there.
+  useEffect(() => {
+    if (incoming && shownFile.current !== incoming.uri) {
+      shownFile.current = incoming.uri;
+      router.navigate('/upload');
+    }
+  }, [incoming]);
 
   return (
     <Tabs
@@ -45,6 +60,9 @@ export default function TabLayout() {
           // On the web the bar has no safe-area inset to grow into, and its default height
           // clips the labels under the icons.
           !wide && Platform.OS === 'web' ? { height: 62, paddingBottom: 6 } : null,
+          // The sidebar sets minWidth to Material's 360 drawer width (getDefaultSidebarWidth), so
+          // a width alone has no effect. Both are needed to narrow it.
+          wide ? { width: SIDEBAR_WIDTH, minWidth: SIDEBAR_WIDTH } : null,
         ],
         tabBarLabelStyle: { fontSize: wide ? type.small : 12, lineHeight: wide ? 20 : 16 },
         tabBarLabelPosition: wide ? 'beside-icon' : 'below-icon',
