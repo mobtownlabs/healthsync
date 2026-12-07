@@ -65,7 +65,7 @@ You must not use the Service or the Software to:
 
 Some connections, such as Garmin blood pressure, sign in to the provider in a way it does not officially support. Using them is your choice and your risk. The provider may change or block them, or act against your account with it.
 
-Please report security problems privately through “Report a vulnerability” on the GitHub repository rather than by testing the Service or opening a public issue.
+Please report security problems privately to security@greenmountainsystems.ai or through “Report a vulnerability” on the GitHub repository, rather than by testing the Service or opening a public issue.
 
 ## Assumption of risk
 
@@ -119,6 +119,6 @@ If any part of these terms is found unenforceable, it will be enforced to the fu
 
 ## Contact
 
-For questions about these terms, open an issue on the GitHub repository at <https://github.com/mobtownlabs/healthsync>, or contact the person who invited you. Do not put health information or other personal details in a public issue.
+For questions about these terms, email support@greenmountainsystems.ai. For anything about your data or privacy, email privacy@greenmountainsystems.ai. You can also open an issue on the GitHub repository at <https://github.com/mobtownlabs/healthsync>, but do not put health information or other personal details in a public issue.
 
 © 2026 Green Mountain Systems AI Inc.
