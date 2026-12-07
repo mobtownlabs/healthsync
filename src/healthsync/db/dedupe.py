@@ -5,9 +5,13 @@
 - Doses: names are trimmed, case-folded and mapped through DRUG_ALIASES. A second dose of the same
   drug within DOSE_WINDOW is a duplicate. The first one stays.
 - Glucose: readings from different devices within GLUCOSE_WINDOW are one reading. The
-  higher-priority source wins (clarity_csv first), then the older row. One device's own readings
-  only collapse on an exact repeat: a Stelo export can hold two differing values seconds apart,
-  and nothing says which one is right.
+  higher-priority source wins (queries.SOURCE_PRIORITY["glucose"]: clarity_csv first, phone
+  platforms last), then the older row. One device's own readings only collapse on an exact
+  repeat: a Stelo export can hold two differing values seconds apart, and nothing says which one
+  is right. Phone glucose (Apple Health, Health Connect) only fills gaps: it is skipped when any
+  reading is within the window, and a later Clarity upload replaces it.
+- Blood pressure: a phone reading within BP_WINDOW of another reading is the same reading. The
+  cuff or manual entry wins: a phone copy is skipped, and a later cuff reading replaces it.
 
 The planners are pure functions over plain dicts, so the dry-run report can run them against
 production without changing anything.
@@ -22,13 +26,17 @@ from typing import Callable, Iterable
 EVENT_WINDOW = timedelta(minutes=2)
 DOSE_WINDOW = timedelta(hours=6)
 GLUCOSE_WINDOW = timedelta(minutes=2)
+BP_WINDOW = timedelta(minutes=5)
 
-# Lower is better. Sources not listed rank after these.
-GLUCOSE_PRIORITY = {"clarity_csv": 0}
+# Platforms the healthsync app sends samples from (healthsync.ingest).
+PHONE_PLATFORMS = ("apple_health", "health_connect")
 
 
 def glucose_rank(source: str) -> int:
-    return GLUCOSE_PRIORITY.get(source, 100)
+    """Lower is better, from queries.SOURCE_PRIORITY["glucose"]."""
+    from healthsync.queries import source_rank
+
+    return source_rank("glucose", source)
 
 
 def normalize_drug(name: str, aliases: dict[str, str] | None = None) -> str:

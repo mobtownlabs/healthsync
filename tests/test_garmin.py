@@ -86,7 +86,7 @@ def test_weight_query_reads_latest_weight(db):
     with session_scope() as s:
         rows = queries.weight(s, date(2026, 1, 1), date(2026, 1, 3))
     assert rows == [{"day": "2026-01-02", "weight_lb": 176.4, "bmi": None, "body_fat_pct": 20.0, "body_water_pct": None,
-                     "muscle_mass_lb": None, "bone_mass_lb": None}]
+                     "muscle_mass_lb": None, "bone_mass_lb": None, "source": "garmin"}]
 
 
 def test_weigh_ins_from_weight_all_keep_body_composition(db):
@@ -108,7 +108,7 @@ def test_weigh_ins_from_weight_all_keep_body_composition(db):
     with session_scope() as s:
         rows = queries.weight(s, date(2026, 12, 1), date(2026, 12, 6))
     assert rows[0] == {"day": "2026-12-05", "weight_lb": 158.2, "bmi": 25.4, "body_fat_pct": 24.8, "body_water_pct": 54.9,
-                       "muscle_mass_lb": 64.6, "bone_mass_lb": 8.1}
+                       "muscle_mass_lb": 64.6, "bone_mass_lb": 8.1, "source": "garmin"}
     assert rows[1]["weight_lb"] == 157.6 and rows[1]["body_fat_pct"] is None
 
 

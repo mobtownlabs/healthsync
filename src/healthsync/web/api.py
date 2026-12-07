@@ -28,7 +28,7 @@ from flask import Blueprint, Response, after_this_request, current_app, jsonify,
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from healthsync import accounts, charts, connections, legal, queries, tenancy, uploads
+from healthsync import accounts, charts, connections, ingest, legal, queries, tenancy, uploads
 from healthsync.db.models import session_scope
 from healthsync.labs import MAX_ROWS as MAX_LAB_ROWS
 from healthsync.labs import LabRow
@@ -135,6 +135,7 @@ class Route:
     produces: str | None
     description: str = ""
     errors: list[int] = field(default_factory=list)
+    max_body: int | None = None
 
 
 ROUTES: list[Route] = []
@@ -142,10 +143,12 @@ ROUTES: list[Route] = []
 
 def endpoint(method: str, path: str, *, summary: str, tag: str, auth: Literal["user", "admin", "none"] = "user",
              query: type[BaseModel] | None = None, body: type[BaseModel] | None = None, response: Any = None,
-             status: int = 200, multipart: dict | None = None, produces: str | None = None, errors: list[int] | None = None):
+             status: int = 200, multipart: dict | None = None, produces: str | None = None, errors: list[int] | None = None,
+             max_body: int | None = None):
     """Declare an API endpoint. The view gets path parameters, plus `q` (the parsed query model)
     and `body` (the parsed JSON body model) when declared, and `uid` and `session` for signed-in
-    endpoints. It returns plain data (sent as JSON) or a Flask Response."""
+    endpoints. It returns plain data (sent as JSON) or a Flask Response. With max_body, a larger
+    request body is refused with 413 before it is read."""
 
     def deco(fn: Callable) -> Callable:
         flask_path = re.sub(r"\{(\w+)\}", r"<\1>", path)
@@ -178,6 +181,10 @@ def endpoint(method: str, path: str, *, summary: str, tag: str, auth: Literal["u
                 if query is not None:
                     args["q"] = query.model_validate({k: v for k, v in request.args.items() if v != ""})
                 if body is not None:
+                    if max_body is not None:
+                        if (request.content_length or 0) > max_body:
+                            raise RequestEntityTooLarge()
+                        request.max_content_length = max_body  # also bounds a body sent without a length
                     payload = request.get_json(silent=True)
                     if not isinstance(payload, dict):
                         raise ApiError(400, "invalid_request", "Send a JSON object body with Content-Type: application/json.")
@@ -192,13 +199,16 @@ def endpoint(method: str, path: str, *, summary: str, tag: str, auth: Literal["u
             except accounts.AccountError as exc:
                 raise ApiError(400, "invalid", str(exc)) from None
             except RequestEntityTooLarge:
+                if max_body is not None:
+                    raise ApiError(413, "too_large", f"The request is larger than {max_body // (1024 * 1024)} MB. "
+                                                     "Send it in smaller batches.") from None
                 raise ApiError(413, "too_large", uploads.record_too_large(request.content_length) if uid else
                                f"File is larger than the {uploads.MAX_UPLOAD_MB} MB limit.") from None
 
         view.__name__ = fn.__name__
         bp.add_url_rule(flask_path, endpoint=fn.__name__, view_func=view, methods=[method])
         ROUTES.append(Route(method, path, fn.__name__, summary, tag, auth, query, body, response, status, multipart, produces,
-                            description=(fn.__doc__ or "").strip(), errors=errors or []))
+                            description=(fn.__doc__ or "").strip(), errors=errors or [], max_body=max_body))
         return fn
 
     return deco
@@ -1018,6 +1028,22 @@ def lab_guide(uid, session):
                                       headers={"Content-Disposition": "attachment; filename=healthsync-lab-prompt.md"})
 
 
+# ---------------------------------------------------------------- samples from the phone
+
+
+@endpoint("POST", "/ingest", summary="Send health samples from Apple Health or Health Connect", tag="Ingest",
+          body=ingest.IngestIn, response=ingest.IngestResult, max_body=ingest.MAX_BYTES, errors=[413])
+def ingest_samples(uid, session, body: ingest.IngestIn):
+    """A batch of up to 2,000 samples from one platform, at most 5 MB. Each sample is checked on its own. Unknown
+    types and bad values come back in `rejected`, and the rest are stored. Units are converted (mmol/L to mg/dL, kg to
+    lb, kJ to kcal). A sample whose external_id is already stored counts as a duplicate, so re-sending is safe.
+    Glucose and blood pressure join the CGM and blood pressure data. The daily series prefer Oura and Garmin and use
+    the phone for days they miss. See docs/api.md for every type and unit."""
+    with session_scope() as s:
+        return ingest.ingest(s, body.platform, [x.model_dump() for x in body.samples], body.app_version,
+                             request.content_length)
+
+
 # ---------------------------------------------------------------- uploads
 
 
@@ -1287,8 +1313,9 @@ def openapi() -> dict:
         else:
             op["security"] = []
         for code in r.errors:
+            limit = f"{r.max_body // (1024 * 1024)} MB" if r.max_body else f"{uploads.MAX_UPLOAD_MB} MB"
             responses[str(code)] = err({403: "Admins only", 404: "Not found", 410: "Expired or already used",
-                                        413: f"Larger than {uploads.MAX_UPLOAD_MB} MB"}.get(code, "Error"))
+                                        413: f"Larger than {limit}"}.get(code, "Error"))
         op["responses"] = responses
         paths.setdefault(PREFIX + r.path, {})[r.method.lower()] = op
 

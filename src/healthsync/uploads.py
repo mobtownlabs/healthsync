@@ -18,6 +18,8 @@ LOG_KINDS_EXTRA = {
     "bp_mcp": "Blood pressure from Claude",
     "labs_app": "Lab results from the app",
     "bp_app": "Blood pressure from the app",
+    "apple_health_app": "Apple Health, sent by the app",
+    "health_connect_app": "Health Connect, sent by the app",
     "unknown": "Unknown",
 }
 

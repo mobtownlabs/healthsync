@@ -2,7 +2,8 @@
 
 Garmin's Personal API has no blood pressure endpoint, so readings from a Garmin Index BPM cuff
 (visible in Garmin Connect) or from clinic visits arrive this way. Each reading is checked;
-a reading at the same time as a stored one is skipped.
+a reading at the same time as a stored one is skipped. Readings from Apple Health and Health
+Connect (healthsync.ingest) also arrive here, and give way to cuff and manual readings.
 """
 
 from __future__ import annotations
@@ -47,6 +48,12 @@ def check_reading(raw: dict) -> tuple[dict | None, str | None]:
 
 
 def add_readings(session, readings: list[dict], dry_run: bool = False) -> dict:
+    """Check and store readings. A reading at the time of a stored one is skipped. Phone readings
+    (Apple Health, Health Connect) only fill gaps: one within dedupe.BP_WINDOW of any other reading
+    is skipped, and a cuff or manual reading replaces phone readings within that window."""
+    from sqlalchemy import delete
+
+    from healthsync.db.dedupe import BP_WINDOW, PHONE_PLATFORMS
     from healthsync.db.models import BloodPressure
     from healthsync.db.upsert import insert_ignore
 
@@ -60,11 +67,28 @@ def add_readings(session, readings: list[dict], dry_run: bool = False) -> dict:
         else:
             seen.add(row["ts"])
             good.append(row)
-    stored = set()
+    stored: list[dict] = []
     if good:
-        stored = set(session.scalars(select(BloodPressure.ts).where(BloodPressure.ts.in_([r["ts"] for r in good]))))
-    new = [r for r in good if r["ts"] not in stored]
+        lo, hi = min(r["ts"] for r in good) - BP_WINDOW, max(r["ts"] for r in good) + BP_WINDOW
+        stored = [{"id": r.id, "ts": r.ts, "phone": r.source in PHONE_PLATFORMS}
+                  for r in session.scalars(select(BloodPressure).where(BloodPressure.ts.between(lo, hi)))]
+    new, drop = [], []
+    for r in sorted(good, key=lambda r: r["ts"]):
+        if r["source"] in PHONE_PLATFORMS:
+            if any(abs(o["ts"] - r["ts"]) <= BP_WINDOW for o in stored):
+                continue
+        else:
+            if any(o["ts"] == r["ts"] and not o["phone"] for o in stored):
+                continue
+            beaten = [o for o in stored if o["phone"] and abs(o["ts"] - r["ts"]) <= BP_WINDOW]
+            drop += [o["id"] for o in beaten if o.get("id")]
+            new = [n for n in new if not any(o.get("row") is n for o in beaten)]
+            stored = [o for o in stored if o not in beaten]
+        stored.append({"ts": r["ts"], "phone": r["source"] in PHONE_PLATFORMS, "row": r})
+        new.append(r)
     if new and not dry_run:
+        if drop:
+            session.execute(delete(BloodPressure).where(BloodPressure.id.in_(drop)))
         insert_ignore(session, BloodPressure, new)
         session.flush()
     times = sorted(r["ts"] for r in good)

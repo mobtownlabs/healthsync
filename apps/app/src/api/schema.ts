@@ -617,6 +617,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ingest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send health samples from Apple Health or Health Connect
+         * @description A batch of up to 2,000 samples from one platform, at most 5 MB. Each sample is checked on its own. Unknown types and bad values come back in `rejected`, and the rest are stored. Units are converted (mmol/L to mg/dL, kg to lb, kJ to kcal). A sample whose external_id is already stored counts as a duplicate, so re-sending is safe. Glucose and blood pressure join the CGM and blood pressure data. The daily series prefer Oura and Garmin and use the phone for days they miss. See docs/api.md for every type and unit.
+         */
+        post: operations["ingest_samples"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/uploads": {
         parameters: {
             query?: never;
@@ -1442,6 +1462,65 @@ export interface components {
             /** Metrics */
             metrics: components["schemas"]["HighlightMetric"][];
         };
+        /** IngestIn */
+        IngestIn: {
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "apple_health" | "health_connect";
+            /**
+             * App Version
+             * @default
+             */
+            app_version: string;
+            /** Samples */
+            samples: components["schemas"]["Sample"][];
+        };
+        /** IngestRejected */
+        IngestRejected: {
+            /**
+             * Index
+             * @description Position in samples
+             */
+            index: number;
+            /** External Id */
+            external_id: string;
+            /** Type */
+            type: string;
+            /** Reason */
+            reason: string;
+        };
+        /** IngestResult */
+        IngestResult: {
+            /** Platform */
+            platform: string;
+            /** Received */
+            received: number;
+            /**
+             * Stored
+             * @description New samples saved
+             */
+            stored: number;
+            /**
+             * Duplicates
+             * @description Already stored (or repeated in this batch), so ignored
+             */
+            duplicates: number;
+            /** Rejected */
+            rejected: components["schemas"]["IngestRejected"][];
+            /** Stored By Type */
+            stored_by_type: {
+                [key: string]: number;
+            };
+            /**
+             * Glucose Readings Added
+             * @description Glucose readings added to the CGM data; others were already covered
+             */
+            glucose_readings_added: number;
+            /** Blood Pressure Added */
+            blood_pressure_added: number;
+        };
         /** InviteIn */
         InviteIn: {
             /**
@@ -1798,6 +1877,84 @@ export interface components {
              */
             role: "owner" | "admin" | "member";
         };
+        /**
+         * Sample
+         * @description One sample. Scalar types use value and unit; blood_pressure, workout and nutrition use values (with
+         *     units, or one unit for all); sleep uses start, end and stages.
+         */
+        Sample: {
+            /**
+             * Type
+             * @description One of the supported types; others are rejected one by one
+             */
+            type: string;
+            /**
+             * External Id
+             * @description HealthKit UUID or Health Connect record id
+             */
+            external_id: string;
+            /**
+             * Start
+             * @description ISO time with the offset where it was recorded, e.g. 2026-12-05T07:30:00-05:00
+             */
+            start: string;
+            /**
+             * End
+             * @description Needed by the interval types, which are steps, active_energy, sleep and workout
+             * @default null
+             */
+            end: string | null;
+            /**
+             * Value
+             * @default null
+             */
+            value: number | null;
+            /**
+             * Unit
+             * @description e.g. mg/dL, mmol/L, kg, lb, kcal, kJ, %, fraction, ms, count/min
+             * @default null
+             */
+            unit: string | null;
+            /**
+             * Values
+             * @description systolic, diastolic and pulse for blood_pressure, energy and distance for workout, energy, carbohydrate, protein and fat for nutrition
+             * @default null
+             */
+            values: {
+                [key: string]: number | null;
+            } | null;
+            /**
+             * Units
+             * @description Unit per entry in values, when they differ
+             * @default null
+             */
+            units: {
+                [key: string]: string;
+            } | null;
+            /**
+             * Stages
+             * @default null
+             */
+            stages: components["schemas"]["SleepStage"][] | null;
+            /**
+             * Activity
+             * @description Workout type, e.g. running
+             * @default null
+             */
+            activity: string | null;
+            /**
+             * Source App
+             * @description Bundle id or package name of the app that recorded it
+             * @default
+             */
+            source_app: string;
+            /**
+             * Device
+             * @description Device name or model
+             * @default
+             */
+            device: string;
+        };
         /** SignUp */
         SignUp: {
             /**
@@ -1831,6 +1988,24 @@ export interface components {
             email: string;
             /** Message */
             message: string;
+        };
+        /** SleepStage */
+        SleepStage: {
+            /**
+             * Stage
+             * @description awake, light (HealthKit core), deep, rem, asleep (unspecified), in_bed or out_of_bed
+             */
+            stage: string;
+            /**
+             * Start
+             * @description ISO time with offset
+             */
+            start: string;
+            /**
+             * End
+             * @description ISO time with offset
+             */
+            end: string;
         };
         /** SyncSource */
         SyncSource: {
@@ -3276,6 +3451,57 @@ export interface operations {
             };
             /** @description Missing, expired or wrong access token */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    ingest_samples: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IngestIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestResult"];
+                };
+            };
+            /** @description The request is not valid; message says why */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Larger than 5 MB */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };
