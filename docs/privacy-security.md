@@ -43,4 +43,6 @@ The Profile page deletes an account and everything stored for it: rows in every 
 
 ## Reporting a problem
 
-Please report security issues privately through GitHub's "Report a vulnerability" on the repository rather than in a public issue.
+Please report security issues privately to security@greenmountainsystems.ai, or through GitHub's "Report a vulnerability" on the repository, rather than in a public issue. See [SECURITY.md](https://github.com/mobtownlabs/healthsync/blob/main/SECURITY.md).
+
+For questions about your data or privacy, email privacy@greenmountainsystems.ai. For help, email support@greenmountainsystems.ai.

@@ -25,10 +25,12 @@ def send(to: str, subject: str, text: str) -> bool:
     try:
         import boto3
 
+        extra = {"ReplyToAddresses": [settings.email_reply_to]} if settings.email_reply_to else {}
         boto3.client("sesv2", region_name=settings.aws_region).send_email(
             FromEmailAddress=settings.email_sender,
             Destination={"ToAddresses": [to]},
             Content={"Simple": {"Subject": {"Data": subject}, "Body": {"Text": {"Data": text}}}},
+            **extra,
         )
         return True
     except Exception as exc:  # the caller falls back to showing the link

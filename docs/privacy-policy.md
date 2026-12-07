@@ -92,6 +92,6 @@ We may change this policy. The updated policy will be posted on the Service and 
 
 ## Contact
 
-For questions about this policy or your data, open an issue on the GitHub repository at <https://github.com/mobtownlabs/healthsync>, or contact the person who invited you. Do not put health information or other personal details in a public issue. Report security problems privately through “Report a vulnerability” on the repository.
+For questions about this policy or your data, or to ask us to do something with your data that the Profile page does not, email privacy@greenmountainsystems.ai. For help using the Service, email support@greenmountainsystems.ai. Report security problems privately to security@greenmountainsystems.ai or through “Report a vulnerability” on the GitHub repository at <https://github.com/mobtownlabs/healthsync>. Do not put health information or other personal details in a public issue.
 
 © 2026 Green Mountain Systems AI Inc.

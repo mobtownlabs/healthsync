@@ -65,6 +65,8 @@ class Settings(BaseSettings):
     # Sender for invite and password reset emails through Amazon SES, e.g. "healthsync <no-reply@example.com>".
     # Empty means no email: the admin copies links by hand.
     email_sender: str = ""
+    # Where replies to those emails go, e.g. a support address. Empty sends no Reply-To.
+    email_reply_to: str = ""
 
     @property
     def age(self) -> int | None:

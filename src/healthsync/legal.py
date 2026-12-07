@@ -15,6 +15,9 @@ import sys
 from pathlib import Path
 
 COMPANY = "Green Mountain Systems AI Inc."
+SUPPORT_EMAIL = "support@greenmountainsystems.ai"
+PRIVACY_EMAIL = "privacy@greenmountainsystems.ai"
+SECURITY_EMAIL = "security@greenmountainsystems.ai"
 SHORT_NAME = "GMS"
 COPYRIGHT = f"© 2026 {COMPANY}"
 REPO_URL = "https://github.com/mobtownlabs/healthsync"
@@ -147,8 +150,8 @@ TERMS: list[Section] = [
         "Some connections, such as Garmin blood pressure, sign in to the provider in a way it does not officially "
         "support. Using them is your choice and your risk. The provider may change or block them, or act "
         "against your account with it.",
-        "Please report security problems privately through “Report a vulnerability” on the GitHub "
-        "repository rather than by testing the Service or opening a public issue.",
+        f"Please report security problems privately to {SECURITY_EMAIL} or through “Report a vulnerability” "
+        "on the GitHub repository, rather than by testing the Service or opening a public issue.",
     ]),
     ("Assumption of risk", [
         "You use the Service and the Software entirely at your own risk. You understand that health data is "
@@ -230,8 +233,9 @@ TERMS: list[Section] = [
         "including as part of a merger, acquisition or sale of assets. Headings are for convenience only.",
     ]),
     ("Contact", [
-        f"For questions about these terms, open an issue on the GitHub repository at {REPO_URL}, or contact "
-        "the person who invited you. Do not put health information or other personal details in a public issue.",
+        f"For questions about these terms, email {SUPPORT_EMAIL}. For anything about your data or privacy, email "
+        f"{PRIVACY_EMAIL}. You can also open an issue on the GitHub repository at {REPO_URL}, but do not put health "
+        "information or other personal details in a public issue.",
     ]),
 ]
 
@@ -348,9 +352,10 @@ PRIVACY: list[Section] = [
         "after a change takes effect, the updated policy applies to you.",
     ]),
     ("Contact", [
-        f"For questions about this policy or your data, open an issue on the GitHub repository at {REPO_URL}, "
-        "or contact the person who invited you. Do not put health information or other personal details in a "
-        "public issue. Report security problems privately through “Report a vulnerability” on the repository.",
+        f"For questions about this policy or your data, or to ask us to do something with your data that the "
+        f"Profile page does not, email {PRIVACY_EMAIL}. For help using the Service, email {SUPPORT_EMAIL}. Report "
+        f"security problems privately to {SECURITY_EMAIL} or through “Report a vulnerability” on the GitHub "
+        f"repository at {REPO_URL}. Do not put health information or other personal details in a public issue.",
     ]),
 ]
 
