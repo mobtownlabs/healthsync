@@ -1,0 +1,1471 @@
+[
+  {
+    "type": "hbar",
+    "id": "rise-by-food",
+    "title": "Glucose rise by food group and food",
+    "subtitle": "Median rise from before the meal to the 2-hour peak, mg/dL, for each group (bold) and each food in it; a meal counts in every group it includes; Aug 30 to Nov 14",
+    "rows": [
+      {
+        "label": "Fruit",
+        "value": 33.0,
+        "note": "44 meals",
+        "level": 0,
+        "few": false,
+        "detail": "2 foods"
+      },
+      {
+        "label": "Apple",
+        "value": 34.5,
+        "note": "20 meals",
+        "level": 1,
+        "few": false,
+        "group": "Fruit"
+      },
+      {
+        "label": "Berries",
+        "value": 31.0,
+        "note": "24 meals",
+        "level": 1,
+        "few": false,
+        "group": "Fruit"
+      },
+      {
+        "label": "Grains and cereals",
+        "value": 32.0,
+        "note": "110 meals",
+        "level": 0,
+        "few": false,
+        "detail": "4 foods"
+      },
+      {
+        "label": "Pasta",
+        "value": 45.0,
+        "note": "35 meals",
+        "level": 1,
+        "few": false,
+        "group": "Grains and cereals"
+      },
+      {
+        "label": "Oatmeal",
+        "value": 31.0,
+        "note": "24 meals",
+        "level": 1,
+        "few": false,
+        "group": "Grains and cereals"
+      },
+      {
+        "label": "Rice",
+        "value": 30.0,
+        "note": "30 meals",
+        "level": 1,
+        "few": false,
+        "group": "Grains and cereals"
+      },
+      {
+        "label": "Granola",
+        "value": 26.0,
+        "note": "21 meals",
+        "level": 1,
+        "few": false,
+        "group": "Grains and cereals"
+      },
+      {
+        "label": "Dairy",
+        "value": 26.0,
+        "note": "21 meals",
+        "level": 0,
+        "few": false,
+        "detail": "1 foods"
+      },
+      {
+        "label": "Yogurt",
+        "value": 26.0,
+        "note": "21 meals",
+        "level": 1,
+        "few": false,
+        "group": "Dairy"
+      },
+      {
+        "label": "Breads",
+        "value": 23.0,
+        "note": "40 meals",
+        "level": 0,
+        "few": false,
+        "detail": "2 foods"
+      },
+      {
+        "label": "Sandwich",
+        "value": 34.5,
+        "note": "20 meals",
+        "level": 1,
+        "few": false,
+        "group": "Breads"
+      },
+      {
+        "label": "Rye toast",
+        "value": 16.0,
+        "note": "20 meals",
+        "level": 1,
+        "few": false,
+        "group": "Breads"
+      },
+      {
+        "label": "Legumes",
+        "value": 18.5,
+        "note": "20 meals",
+        "level": 0,
+        "few": false,
+        "detail": "1 foods"
+      },
+      {
+        "label": "Lentil soup",
+        "value": 18.5,
+        "note": "20 meals",
+        "level": 1,
+        "few": false,
+        "group": "Legumes"
+      },
+      {
+        "label": "Protein",
+        "value": 18.0,
+        "note": "75 meals",
+        "level": 0,
+        "few": false,
+        "detail": "3 foods"
+      },
+      {
+        "label": "Salmon",
+        "value": 30.0,
+        "note": "30 meals",
+        "level": 1,
+        "few": false,
+        "group": "Protein"
+      },
+      {
+        "label": "Eggs",
+        "value": 16.0,
+        "note": "20 meals",
+        "level": 1,
+        "few": false,
+        "group": "Protein"
+      },
+      {
+        "label": "Chicken salad",
+        "value": 12.0,
+        "note": "25 meals",
+        "level": 1,
+        "few": false,
+        "group": "Protein"
+      },
+      {
+        "label": "Not grouped yet",
+        "value": 20.0,
+        "note": "1 meal",
+        "level": 0,
+        "few": true,
+        "detail": "1 foods"
+      },
+      {
+        "label": "Chili",
+        "value": 20.0,
+        "note": "1 meal",
+        "level": 1,
+        "few": true,
+        "group": "Not grouped yet"
+      }
+    ],
+    "ref": {
+      "value": 27.0,
+      "label": "All 197 meals, median 27"
+    },
+    "legend_note": "Lighter bars: fewer than 3 meals, so read them as single examples rather than a pattern.",
+    "empty": "Foods appear here once meal descriptions are grouped. Upload the Clarity PDF report and set the Claude API key.",
+    "note": "1 meals not grouped yet.",
+    "table": {
+      "columns": ["Group", "Food", "Median rise", "Meals"],
+      "rows": [
+        ["Fruit", "All foods in the group", 33.0, 44],
+        ["Fruit", "Apple", 34.5, 20],
+        ["Fruit", "Berries", 31.0, 24],
+        ["Grains and cereals", "All foods in the group", 32.0, 110],
+        ["Grains and cereals", "Pasta", 45.0, 35],
+        ["Grains and cereals", "Oatmeal", 31.0, 24],
+        ["Grains and cereals", "Rice", 30.0, 30],
+        ["Grains and cereals", "Granola", 26.0, 21],
+        ["Dairy", "All foods in the group", 26.0, 21],
+        ["Dairy", "Yogurt", 26.0, 21],
+        ["Breads", "All foods in the group", 23.0, 40],
+        ["Breads", "Sandwich", 34.5, 20],
+        ["Breads", "Rye toast", 16.0, 20],
+        ["Legumes", "All foods in the group", 18.5, 20],
+        ["Legumes", "Lentil soup", 18.5, 20],
+        ["Protein", "All foods in the group", 18.0, 75],
+        ["Protein", "Salmon", 30.0, 30],
+        ["Protein", "Eggs", 16.0, 20],
+        ["Protein", "Chicken salad", 12.0, 25],
+        ["Not grouped yet", "All foods in the group", 20.0, 1],
+        ["Not grouped yet", "Chili", 20.0, 1]
+      ]
+    }
+  },
+  {
+    "type": "dumbbell",
+    "id": "meal-slots",
+    "title": "Before and after, by meal",
+    "subtitle": "Median glucose just before the meal and at the 2-hour peak, mg/dL; breakfast before 11 am, lunch to 4 pm",
+    "names": ["Before the meal", "2-hour peak"],
+    "rows": [
+      {
+        "label": "Breakfast",
+        "note": "65 meals",
+        "a": 106.0,
+        "b": 132.0
+      },
+      {
+        "label": "Lunch",
+        "note": "65 meals",
+        "a": 105.0,
+        "b": 121.0
+      },
+      {
+        "label": "Dinner",
+        "note": "67 meals",
+        "a": 100.0,
+        "b": 136.0
+      }
+    ],
+    "ref": {
+      "value": 140,
+      "label": "140, top of the strict range"
+    },
+    "table": {
+      "columns": ["Meal", "Before", "Peak", "Meals"],
+      "rows": [
+        ["Breakfast", 106.0, 132.0, "65 meals"],
+        ["Lunch", 105.0, 121.0, "65 meals"],
+        ["Dinner", 100.0, 136.0, "67 meals"]
+      ]
+    }
+  },
+  {
+    "type": "scatter",
+    "id": "carbs-vs-rise",
+    "title": "Logged carbs and the glucose rise",
+    "subtitle": "125 meals with a carb count; correlation 0.89, the trend line rises 26.3 mg/dL per 50 g",
+    "x": {
+      "unit": "g carbs"
+    },
+    "y": {
+      "unit": "mg/dL rise"
+    },
+    "points": [
+      {
+        "x": 35.0,
+        "y": 26.0,
+        "label": "Greek yogurt and granola",
+        "when": "2026-08-30T08:10"
+      },
+      {
+        "x": 75.0,
+        "y": 49.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-08-30T19:10"
+      },
+      {
+        "x": 45.0,
+        "y": 39.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-08-31T08:10"
+      },
+      {
+        "x": 15.0,
+        "y": 13.0,
+        "label": "Chicken salad",
+        "when": "2026-08-31T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 47.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-08-31T19:10"
+      },
+      {
+        "x": 35.0,
+        "y": 30.0,
+        "label": "Greek yogurt and granola",
+        "when": "2026-09-01T08:10"
+      },
+      {
+        "x": 15.0,
+        "y": 15.0,
+        "label": "Chicken salad",
+        "when": "2026-09-01T13:10"
+      },
+      {
+        "x": 35.0,
+        "y": 22.0,
+        "label": "Greek yogurt and granola",
+        "when": "2026-09-02T08:10"
+      },
+      {
+        "x": 75.0,
+        "y": 51.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-09-02T19:10"
+      },
+      {
+        "x": 15.0,
+        "y": 12.0,
+        "label": "Chicken salad",
+        "when": "2026-09-03T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 37.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-09-03T19:10"
+      },
+      {
+        "x": 60.0,
+        "y": 31.0,
+        "label": "Turkey sandwich and an apple",
+        "when": "2026-09-04T13:10"
+      },
+      {
+        "x": 60.0,
+        "y": 31.0,
+        "label": "Turkey sandwich and an apple",
+        "when": "2026-09-05T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 51.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-09-05T19:10"
+      },
+      {
+        "x": 45.0,
+        "y": 31.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-09-06T08:10"
+      },
+      {
+        "x": 15.0,
+        "y": 14.0,
+        "label": "Chicken salad",
+        "when": "2026-09-06T13:10"
+      },
+      {
+        "x": 45.0,
+        "y": 37.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-09-08T08:10"
+      },
+      {
+        "x": 15.0,
+        "y": 15.0,
+        "label": "Chicken salad",
+        "when": "2026-09-08T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 53.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-09-08T19:10"
+      },
+      {
+        "x": 60.0,
+        "y": 26.0,
+        "label": "Turkey sandwich and an apple",
+        "when": "2026-09-09T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 49.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-09-09T19:10"
+      },
+      {
+        "x": 15.0,
+        "y": 13.0,
+        "label": "Chicken salad",
+        "when": "2026-09-10T13:10"
+      },
+      {
+        "x": 45.0,
+        "y": 30.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-09-11T08:10"
+      },
+      {
+        "x": 75.0,
+        "y": 38.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-09-11T19:10"
+      },
+      {
+        "x": 60.0,
+        "y": 34.0,
+        "label": "Turkey sandwich and an apple",
+        "when": "2026-09-12T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 41.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-09-12T19:10"
+      },
+      {
+        "x": 35.0,
+        "y": 23.0,
+        "label": "Greek yogurt and granola",
+        "when": "2026-09-13T08:10"
+      },
+      {
+        "x": 15.0,
+        "y": 6.0,
+        "label": "Chicken salad",
+        "when": "2026-09-13T13:10"
+      },
+      {
+        "x": 35.0,
+        "y": 30.0,
+        "label": "Greek yogurt and granola",
+        "when": "2026-09-14T08:10"
+      },
+      {
+        "x": 60.0,
+        "y": 46.0,
+        "label": "Turkey sandwich and an apple",
+        "when": "2026-09-15T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 46.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-09-15T19:10"
+      },
+      {
+        "x": 35.0,
+        "y": 35.0,
+        "label": "Greek yogurt and granola",
+        "when": "2026-09-16T08:10"
+      },
+      {
+        "x": 45.0,
+        "y": 30.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-09-17T08:10"
+      },
+      {
+        "x": 35.0,
+        "y": 34.0,
+        "label": "Greek yogurt and granola",
+        "when": "2026-09-18T08:10"
+      },
+      {
+        "x": 60.0,
+        "y": 27.0,
+        "label": "Turkey sandwich and an apple",
+        "when": "2026-09-19T13:10"
+      },
+      {
+        "x": 45.0,
+        "y": 29.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-09-20T08:10"
+      },
+      {
+        "x": 15.0,
+        "y": 8.0,
+        "label": "Chicken salad",
+        "when": "2026-09-20T13:10"
+      },
+      {
+        "x": 60.0,
+        "y": 37.0,
+        "label": "Turkey sandwich and an apple",
+        "when": "2026-09-21T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 50.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-09-21T19:10"
+      },
+      {
+        "x": 75.0,
+        "y": 45.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-09-23T19:10"
+      },
+      {
+        "x": 35.0,
+        "y": 26.0,
+        "label": "Greek yogurt and granola",
+        "when": "2026-09-24T08:10"
+      },
+      {
+        "x": 15.0,
+        "y": 8.0,
+        "label": "Chicken salad",
+        "when": "2026-09-24T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 48.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-09-24T19:10"
+      },
+      {
+        "x": 45.0,
+        "y": 43.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-09-25T08:10"
+      },
+      {
+        "x": 75.0,
+        "y": 34.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-09-25T19:10"
+      },
+      {
+        "x": 15.0,
+        "y": 10.0,
+        "label": "Chicken salad",
+        "when": "2026-09-26T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 53.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-09-26T19:10"
+      },
+      {
+        "x": 45.0,
+        "y": 31.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-09-29T08:10"
+      },
+      {
+        "x": 60.0,
+        "y": 41.0,
+        "label": "Turkey sandwich and an apple",
+        "when": "2026-09-29T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 40.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-09-29T19:10"
+      },
+      {
+        "x": 35.0,
+        "y": 37.0,
+        "label": "Greek yogurt and granola",
+        "when": "2026-09-30T08:10"
+      },
+      {
+        "x": 45.0,
+        "y": 40.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-10-01T08:10"
+      },
+      {
+        "x": 60.0,
+        "y": 34.0,
+        "label": "Turkey sandwich and an apple",
+        "when": "2026-10-02T13:10"
+      },
+      {
+        "x": 15.0,
+        "y": 16.0,
+        "label": "Chicken salad",
+        "when": "2026-10-03T13:10"
+      },
+      {
+        "x": 45.0,
+        "y": 44.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-10-04T08:10"
+      },
+      {
+        "x": 15.0,
+        "y": 11.0,
+        "label": "Chicken salad",
+        "when": "2026-10-04T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 46.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-10-04T19:10"
+      },
+      {
+        "x": 35.0,
+        "y": 26.0,
+        "label": "Greek yogurt and granola",
+        "when": "2026-10-05T08:10"
+      },
+      {
+        "x": 15.0,
+        "y": 14.0,
+        "label": "Chicken salad",
+        "when": "2026-10-06T13:10"
+      },
+      {
+        "x": 35.0,
+        "y": 24.0,
+        "label": "Greek yogurt and granola",
+        "when": "2026-10-07T08:10"
+      },
+      {
+        "x": 35.0,
+        "y": 28.0,
+        "label": "Greek yogurt and granola",
+        "when": "2026-10-08T08:10"
+      },
+      {
+        "x": 60.0,
+        "y": 43.0,
+        "label": "Turkey sandwich and an apple",
+        "when": "2026-10-08T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 41.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-10-08T19:10"
+      },
+      {
+        "x": 45.0,
+        "y": 33.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-10-09T08:10"
+      },
+      {
+        "x": 75.0,
+        "y": 61.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-10-09T19:10"
+      },
+      {
+        "x": 45.0,
+        "y": 43.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-10-10T08:10"
+      },
+      {
+        "x": 35.0,
+        "y": 29.0,
+        "label": "Greek yogurt and granola",
+        "when": "2026-10-11T08:10"
+      },
+      {
+        "x": 35.0,
+        "y": 25.0,
+        "label": "Greek yogurt and granola",
+        "when": "2026-10-12T08:10"
+      },
+      {
+        "x": 15.0,
+        "y": 4.0,
+        "label": "Chicken salad",
+        "when": "2026-10-12T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 44.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-10-12T19:10"
+      },
+      {
+        "x": 35.0,
+        "y": 24.0,
+        "label": "Greek yogurt and granola",
+        "when": "2026-10-13T08:10"
+      },
+      {
+        "x": 15.0,
+        "y": 14.0,
+        "label": "Chicken salad",
+        "when": "2026-10-13T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 53.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-10-13T19:10"
+      },
+      {
+        "x": 35.0,
+        "y": 24.0,
+        "label": "Greek yogurt and granola",
+        "when": "2026-10-14T08:10"
+      },
+      {
+        "x": 60.0,
+        "y": 42.0,
+        "label": "Turkey sandwich and an apple",
+        "when": "2026-10-14T13:10"
+      },
+      {
+        "x": 45.0,
+        "y": 26.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-10-15T08:10"
+      },
+      {
+        "x": 75.0,
+        "y": 45.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-10-15T19:10"
+      },
+      {
+        "x": 75.0,
+        "y": 40.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-10-16T19:10"
+      },
+      {
+        "x": 45.0,
+        "y": 24.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-10-17T08:10"
+      },
+      {
+        "x": 60.0,
+        "y": 37.0,
+        "label": "Turkey sandwich and an apple",
+        "when": "2026-10-17T13:10"
+      },
+      {
+        "x": 60.0,
+        "y": 34.0,
+        "label": "Turkey sandwich and an apple",
+        "when": "2026-10-18T13:10"
+      },
+      {
+        "x": 45.0,
+        "y": 31.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-10-19T08:10"
+      },
+      {
+        "x": 15.0,
+        "y": 16.0,
+        "label": "Chicken salad",
+        "when": "2026-10-19T13:10"
+      },
+      {
+        "x": 35.0,
+        "y": 22.0,
+        "label": "Greek yogurt and granola",
+        "when": "2026-10-20T08:10"
+      },
+      {
+        "x": 15.0,
+        "y": 11.0,
+        "label": "Chicken salad",
+        "when": "2026-10-20T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 47.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-10-20T19:10"
+      },
+      {
+        "x": 45.0,
+        "y": 22.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-10-21T08:10"
+      },
+      {
+        "x": 60.0,
+        "y": 36.0,
+        "label": "Turkey sandwich and an apple",
+        "when": "2026-10-21T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 46.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-10-22T19:10"
+      },
+      {
+        "x": 45.0,
+        "y": 28.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-10-23T08:10"
+      },
+      {
+        "x": 45.0,
+        "y": 20.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-10-24T08:10"
+      },
+      {
+        "x": 15.0,
+        "y": 9.0,
+        "label": "Chicken salad",
+        "when": "2026-10-24T13:10"
+      },
+      {
+        "x": 45.0,
+        "y": 37.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-10-25T08:10"
+      },
+      {
+        "x": 60.0,
+        "y": 40.0,
+        "label": "Turkey sandwich and an apple",
+        "when": "2026-10-25T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 38.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-10-25T19:10"
+      },
+      {
+        "x": 75.0,
+        "y": 36.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-10-26T19:10"
+      },
+      {
+        "x": 45.0,
+        "y": 25.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-10-27T08:10"
+      },
+      {
+        "x": 15.0,
+        "y": 7.0,
+        "label": "Chicken salad",
+        "when": "2026-10-27T13:10"
+      },
+      {
+        "x": 15.0,
+        "y": 18.0,
+        "label": "Chicken salad",
+        "when": "2026-10-28T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 33.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-10-29T19:10"
+      },
+      {
+        "x": 35.0,
+        "y": 17.0,
+        "label": "Greek yogurt and granola",
+        "when": "2026-10-30T08:10"
+      },
+      {
+        "x": 60.0,
+        "y": 37.0,
+        "label": "Turkey sandwich and an apple",
+        "when": "2026-10-30T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 38.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-10-30T19:10"
+      },
+      {
+        "x": 15.0,
+        "y": 9.0,
+        "label": "Chicken salad",
+        "when": "2026-10-31T13:10"
+      },
+      {
+        "x": 35.0,
+        "y": 23.0,
+        "label": "Greek yogurt and granola",
+        "when": "2026-11-01T08:10"
+      },
+      {
+        "x": 75.0,
+        "y": 48.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-11-01T19:10"
+      },
+      {
+        "x": 45.0,
+        "y": 32.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-11-03T08:10"
+      },
+      {
+        "x": 60.0,
+        "y": 22.0,
+        "label": "Turkey sandwich and an apple",
+        "when": "2026-11-03T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 44.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-11-03T19:10"
+      },
+      {
+        "x": 45.0,
+        "y": 28.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-11-04T08:10"
+      },
+      {
+        "x": 60.0,
+        "y": 33.0,
+        "label": "Turkey sandwich and an apple",
+        "when": "2026-11-04T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 51.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-11-04T19:10"
+      },
+      {
+        "x": 15.0,
+        "y": 12.0,
+        "label": "Chicken salad",
+        "when": "2026-11-05T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 39.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-11-06T19:10"
+      },
+      {
+        "x": 35.0,
+        "y": 31.0,
+        "label": "Greek yogurt and granola",
+        "when": "2026-11-07T08:10"
+      },
+      {
+        "x": 35.0,
+        "y": 21.0,
+        "label": "Greek yogurt and granola",
+        "when": "2026-11-08T08:10"
+      },
+      {
+        "x": 15.0,
+        "y": 12.0,
+        "label": "Chicken salad",
+        "when": "2026-11-08T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 34.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-11-08T19:10"
+      },
+      {
+        "x": 60.0,
+        "y": 35.0,
+        "label": "Turkey sandwich and an apple",
+        "when": "2026-11-09T13:10"
+      },
+      {
+        "x": 60.0,
+        "y": 34.0,
+        "label": "Turkey sandwich and an apple",
+        "when": "2026-11-10T13:10"
+      },
+      {
+        "x": 75.0,
+        "y": 44.0,
+        "label": "Pasta with tomato sauce",
+        "when": "2026-11-12T19:10"
+      },
+      {
+        "x": 45.0,
+        "y": 31.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-11-13T08:10"
+      },
+      {
+        "x": 15.0,
+        "y": 4.0,
+        "label": "Chicken salad",
+        "when": "2026-11-13T13:10"
+      },
+      {
+        "x": 45.0,
+        "y": 33.0,
+        "label": "Oatmeal with berries",
+        "when": "2026-11-14T08:10"
+      },
+      {
+        "x": 15.0,
+        "y": 10.0,
+        "label": "Chicken salad",
+        "when": "2026-11-14T13:10"
+      }
+    ],
+    "trend": {
+      "slope": 0.5260949224696547,
+      "intercept": 5.604312330760219
+    },
+    "table": {
+      "columns": ["When", "Meal", "Carbs (g)", "Rise"],
+      "rows": [
+        ["2026-08-30 08:10", "Greek yogurt and granola", 35.0, 26.0],
+        ["2026-08-30 19:10", "Pasta with tomato sauce", 75.0, 49.0],
+        ["2026-08-31 08:10", "Oatmeal with berries", 45.0, 39.0],
+        ["2026-08-31 13:10", "Chicken salad", 15.0, 13.0],
+        ["2026-08-31 19:10", "Pasta with tomato sauce", 75.0, 47.0],
+        ["2026-09-01 08:10", "Greek yogurt and granola", 35.0, 30.0],
+        ["2026-09-01 13:10", "Chicken salad", 15.0, 15.0],
+        ["2026-09-02 08:10", "Greek yogurt and granola", 35.0, 22.0],
+        ["2026-09-02 19:10", "Pasta with tomato sauce", 75.0, 51.0],
+        ["2026-09-03 13:10", "Chicken salad", 15.0, 12.0],
+        ["2026-09-03 19:10", "Pasta with tomato sauce", 75.0, 37.0],
+        ["2026-09-04 13:10", "Turkey sandwich and an apple", 60.0, 31.0],
+        ["2026-09-05 13:10", "Turkey sandwich and an apple", 60.0, 31.0],
+        ["2026-09-05 19:10", "Pasta with tomato sauce", 75.0, 51.0],
+        ["2026-09-06 08:10", "Oatmeal with berries", 45.0, 31.0],
+        ["2026-09-06 13:10", "Chicken salad", 15.0, 14.0],
+        ["2026-09-08 08:10", "Oatmeal with berries", 45.0, 37.0],
+        ["2026-09-08 13:10", "Chicken salad", 15.0, 15.0],
+        ["2026-09-08 19:10", "Pasta with tomato sauce", 75.0, 53.0],
+        ["2026-09-09 13:10", "Turkey sandwich and an apple", 60.0, 26.0],
+        ["2026-09-09 19:10", "Pasta with tomato sauce", 75.0, 49.0],
+        ["2026-09-10 13:10", "Chicken salad", 15.0, 13.0],
+        ["2026-09-11 08:10", "Oatmeal with berries", 45.0, 30.0],
+        ["2026-09-11 19:10", "Pasta with tomato sauce", 75.0, 38.0],
+        ["2026-09-12 13:10", "Turkey sandwich and an apple", 60.0, 34.0],
+        ["2026-09-12 19:10", "Pasta with tomato sauce", 75.0, 41.0],
+        ["2026-09-13 08:10", "Greek yogurt and granola", 35.0, 23.0],
+        ["2026-09-13 13:10", "Chicken salad", 15.0, 6.0],
+        ["2026-09-14 08:10", "Greek yogurt and granola", 35.0, 30.0],
+        ["2026-09-15 13:10", "Turkey sandwich and an apple", 60.0, 46.0],
+        ["2026-09-15 19:10", "Pasta with tomato sauce", 75.0, 46.0],
+        ["2026-09-16 08:10", "Greek yogurt and granola", 35.0, 35.0],
+        ["2026-09-17 08:10", "Oatmeal with berries", 45.0, 30.0],
+        ["2026-09-18 08:10", "Greek yogurt and granola", 35.0, 34.0],
+        ["2026-09-19 13:10", "Turkey sandwich and an apple", 60.0, 27.0],
+        ["2026-09-20 08:10", "Oatmeal with berries", 45.0, 29.0],
+        ["2026-09-20 13:10", "Chicken salad", 15.0, 8.0],
+        ["2026-09-21 13:10", "Turkey sandwich and an apple", 60.0, 37.0],
+        ["2026-09-21 19:10", "Pasta with tomato sauce", 75.0, 50.0],
+        ["2026-09-23 19:10", "Pasta with tomato sauce", 75.0, 45.0],
+        ["2026-09-24 08:10", "Greek yogurt and granola", 35.0, 26.0],
+        ["2026-09-24 13:10", "Chicken salad", 15.0, 8.0],
+        ["2026-09-24 19:10", "Pasta with tomato sauce", 75.0, 48.0],
+        ["2026-09-25 08:10", "Oatmeal with berries", 45.0, 43.0],
+        ["2026-09-25 19:10", "Pasta with tomato sauce", 75.0, 34.0],
+        ["2026-09-26 13:10", "Chicken salad", 15.0, 10.0],
+        ["2026-09-26 19:10", "Pasta with tomato sauce", 75.0, 53.0],
+        ["2026-09-29 08:10", "Oatmeal with berries", 45.0, 31.0],
+        ["2026-09-29 13:10", "Turkey sandwich and an apple", 60.0, 41.0],
+        ["2026-09-29 19:10", "Pasta with tomato sauce", 75.0, 40.0],
+        ["2026-09-30 08:10", "Greek yogurt and granola", 35.0, 37.0],
+        ["2026-10-01 08:10", "Oatmeal with berries", 45.0, 40.0],
+        ["2026-10-02 13:10", "Turkey sandwich and an apple", 60.0, 34.0],
+        ["2026-10-03 13:10", "Chicken salad", 15.0, 16.0],
+        ["2026-10-04 08:10", "Oatmeal with berries", 45.0, 44.0],
+        ["2026-10-04 13:10", "Chicken salad", 15.0, 11.0],
+        ["2026-10-04 19:10", "Pasta with tomato sauce", 75.0, 46.0],
+        ["2026-10-05 08:10", "Greek yogurt and granola", 35.0, 26.0],
+        ["2026-10-06 13:10", "Chicken salad", 15.0, 14.0],
+        ["2026-10-07 08:10", "Greek yogurt and granola", 35.0, 24.0],
+        ["2026-10-08 08:10", "Greek yogurt and granola", 35.0, 28.0],
+        ["2026-10-08 13:10", "Turkey sandwich and an apple", 60.0, 43.0],
+        ["2026-10-08 19:10", "Pasta with tomato sauce", 75.0, 41.0],
+        ["2026-10-09 08:10", "Oatmeal with berries", 45.0, 33.0],
+        ["2026-10-09 19:10", "Pasta with tomato sauce", 75.0, 61.0],
+        ["2026-10-10 08:10", "Oatmeal with berries", 45.0, 43.0],
+        ["2026-10-11 08:10", "Greek yogurt and granola", 35.0, 29.0],
+        ["2026-10-12 08:10", "Greek yogurt and granola", 35.0, 25.0],
+        ["2026-10-12 13:10", "Chicken salad", 15.0, 4.0],
+        ["2026-10-12 19:10", "Pasta with tomato sauce", 75.0, 44.0],
+        ["2026-10-13 08:10", "Greek yogurt and granola", 35.0, 24.0],
+        ["2026-10-13 13:10", "Chicken salad", 15.0, 14.0],
+        ["2026-10-13 19:10", "Pasta with tomato sauce", 75.0, 53.0],
+        ["2026-10-14 08:10", "Greek yogurt and granola", 35.0, 24.0],
+        ["2026-10-14 13:10", "Turkey sandwich and an apple", 60.0, 42.0],
+        ["2026-10-15 08:10", "Oatmeal with berries", 45.0, 26.0],
+        ["2026-10-15 19:10", "Pasta with tomato sauce", 75.0, 45.0],
+        ["2026-10-16 19:10", "Pasta with tomato sauce", 75.0, 40.0],
+        ["2026-10-17 08:10", "Oatmeal with berries", 45.0, 24.0],
+        ["2026-10-17 13:10", "Turkey sandwich and an apple", 60.0, 37.0],
+        ["2026-10-18 13:10", "Turkey sandwich and an apple", 60.0, 34.0],
+        ["2026-10-19 08:10", "Oatmeal with berries", 45.0, 31.0],
+        ["2026-10-19 13:10", "Chicken salad", 15.0, 16.0],
+        ["2026-10-20 08:10", "Greek yogurt and granola", 35.0, 22.0],
+        ["2026-10-20 13:10", "Chicken salad", 15.0, 11.0],
+        ["2026-10-20 19:10", "Pasta with tomato sauce", 75.0, 47.0],
+        ["2026-10-21 08:10", "Oatmeal with berries", 45.0, 22.0],
+        ["2026-10-21 13:10", "Turkey sandwich and an apple", 60.0, 36.0],
+        ["2026-10-22 19:10", "Pasta with tomato sauce", 75.0, 46.0],
+        ["2026-10-23 08:10", "Oatmeal with berries", 45.0, 28.0],
+        ["2026-10-24 08:10", "Oatmeal with berries", 45.0, 20.0],
+        ["2026-10-24 13:10", "Chicken salad", 15.0, 9.0],
+        ["2026-10-25 08:10", "Oatmeal with berries", 45.0, 37.0],
+        ["2026-10-25 13:10", "Turkey sandwich and an apple", 60.0, 40.0],
+        ["2026-10-25 19:10", "Pasta with tomato sauce", 75.0, 38.0],
+        ["2026-10-26 19:10", "Pasta with tomato sauce", 75.0, 36.0],
+        ["2026-10-27 08:10", "Oatmeal with berries", 45.0, 25.0],
+        ["2026-10-27 13:10", "Chicken salad", 15.0, 7.0],
+        ["2026-10-28 13:10", "Chicken salad", 15.0, 18.0],
+        ["2026-10-29 19:10", "Pasta with tomato sauce", 75.0, 33.0],
+        ["2026-10-30 08:10", "Greek yogurt and granola", 35.0, 17.0],
+        ["2026-10-30 13:10", "Turkey sandwich and an apple", 60.0, 37.0],
+        ["2026-10-30 19:10", "Pasta with tomato sauce", 75.0, 38.0],
+        ["2026-10-31 13:10", "Chicken salad", 15.0, 9.0],
+        ["2026-11-01 08:10", "Greek yogurt and granola", 35.0, 23.0],
+        ["2026-11-01 19:10", "Pasta with tomato sauce", 75.0, 48.0],
+        ["2026-11-03 08:10", "Oatmeal with berries", 45.0, 32.0],
+        ["2026-11-03 13:10", "Turkey sandwich and an apple", 60.0, 22.0],
+        ["2026-11-03 19:10", "Pasta with tomato sauce", 75.0, 44.0],
+        ["2026-11-04 08:10", "Oatmeal with berries", 45.0, 28.0],
+        ["2026-11-04 13:10", "Turkey sandwich and an apple", 60.0, 33.0],
+        ["2026-11-04 19:10", "Pasta with tomato sauce", 75.0, 51.0],
+        ["2026-11-05 13:10", "Chicken salad", 15.0, 12.0],
+        ["2026-11-06 19:10", "Pasta with tomato sauce", 75.0, 39.0],
+        ["2026-11-07 08:10", "Greek yogurt and granola", 35.0, 31.0],
+        ["2026-11-08 08:10", "Greek yogurt and granola", 35.0, 21.0],
+        ["2026-11-08 13:10", "Chicken salad", 15.0, 12.0],
+        ["2026-11-08 19:10", "Pasta with tomato sauce", 75.0, 34.0],
+        ["2026-11-09 13:10", "Turkey sandwich and an apple", 60.0, 35.0],
+        ["2026-11-10 13:10", "Turkey sandwich and an apple", 60.0, 34.0],
+        ["2026-11-12 19:10", "Pasta with tomato sauce", 75.0, 44.0],
+        ["2026-11-13 08:10", "Oatmeal with berries", 45.0, 31.0],
+        ["2026-11-13 13:10", "Chicken salad", 15.0, 4.0],
+        ["2026-11-14 08:10", "Oatmeal with berries", 45.0, 33.0],
+        ["2026-11-14 13:10", "Chicken salad", 15.0, 10.0]
+      ]
+    }
+  },
+  {
+    "type": "heading",
+    "id": "meal-trends",
+    "title": "Trends by week"
+  },
+  {
+    "type": "line",
+    "id": "meal-rise-weekly",
+    "title": "Glucose rise after meals",
+    "subtitle": "Median rise from just before a meal to its 2-hour peak, each week, mg/dL; lower means gentler meals",
+    "x": {
+      "kind": "date",
+      "period": "week"
+    },
+    "y": {
+      "unit": "mg/dL"
+    },
+    "series": [
+      {
+        "name": "Median rise",
+        "role": "primary",
+        "points": [
+          ["2026-08-30", 26.0],
+          ["2026-09-06", 32.5],
+          ["2026-09-13", 27.0],
+          ["2026-09-20", 34.0],
+          ["2026-09-27", 31.0],
+          ["2026-10-04", 27.0],
+          ["2026-10-11", 25.5],
+          ["2026-10-18", 28.0],
+          ["2026-10-25", 32.0],
+          ["2026-11-01", 26.0],
+          ["2026-11-08", 20.5]
+        ]
+      }
+    ],
+    "table": {
+      "columns": [
+        "Week of",
+        "Median rise (mg/dL)",
+        "Meals peaking over 140 (%)",
+        "Meals with glucose"
+      ],
+      "rows": [
+        ["2026-08-30", 26.0, 47, 19],
+        ["2026-09-06", 32.5, 43, 14],
+        ["2026-09-13", 27.0, 21, 19],
+        ["2026-09-20", 34.0, 40, 15],
+        ["2026-09-27", 31.0, 24, 17],
+        ["2026-10-04", 27.0, 26, 19],
+        ["2026-10-11", 25.5, 30, 20],
+        ["2026-10-18", 28.0, 16, 19],
+        ["2026-10-25", 32.0, 6, 17],
+        ["2026-11-01", 26.0, 28, 18],
+        ["2026-11-08", 20.5, 5, 20]
+      ]
+    }
+  },
+  {
+    "type": "line",
+    "id": "meal-over-140-weekly",
+    "title": "Meals peaking above 140",
+    "subtitle": "Share of each week's meals whose 2-hour peak passed 140 mg/dL, %",
+    "x": {
+      "kind": "date",
+      "period": "week"
+    },
+    "y": {
+      "unit": "%",
+      "min": 0,
+      "max": 100
+    },
+    "series": [
+      {
+        "name": "Above 140",
+        "role": "primary",
+        "points": [
+          ["2026-08-30", 47],
+          ["2026-09-06", 43],
+          ["2026-09-13", 21],
+          ["2026-09-20", 40],
+          ["2026-09-27", 24],
+          ["2026-10-04", 26],
+          ["2026-10-11", 30],
+          ["2026-10-18", 16],
+          ["2026-10-25", 6],
+          ["2026-11-01", 28],
+          ["2026-11-08", 5]
+        ]
+      }
+    ],
+    "table": {
+      "columns": ["Week of", "Meals peaking over 140 (%)", "Meals with glucose"],
+      "rows": [
+        ["2026-08-30", 47, 19],
+        ["2026-09-06", 43, 14],
+        ["2026-09-13", 21, 19],
+        ["2026-09-20", 40, 15],
+        ["2026-09-27", 24, 17],
+        ["2026-10-04", 26, 19],
+        ["2026-10-11", 30, 20],
+        ["2026-10-18", 16, 19],
+        ["2026-10-25", 6, 17],
+        ["2026-11-01", 28, 18],
+        ["2026-11-08", 5, 20]
+      ]
+    }
+  },
+  {
+    "type": "line",
+    "id": "meal-kcal-weekly",
+    "title": "Calories",
+    "subtitle": "Estimated calories from logged meals each week, per logged day and per meal",
+    "x": {
+      "kind": "date",
+      "period": "week"
+    },
+    "y": {
+      "unit": "kcal"
+    },
+    "series": [
+      {
+        "name": "Per day",
+        "role": "primary",
+        "points": [
+          ["2026-08-30", 1455.7],
+          ["2026-09-06", 1128.6],
+          ["2026-09-13", 1441.4],
+          ["2026-09-20", 1200.0],
+          ["2026-09-27", 1271.4],
+          ["2026-10-04", 1401.4],
+          ["2026-10-11", 1522.9],
+          ["2026-10-18", 1484.3],
+          ["2026-10-25", 1345.7],
+          ["2026-11-01", 1371.4],
+          ["2026-11-08", 1421.4]
+        ]
+      },
+      {
+        "name": "Per meal",
+        "role": "context",
+        "points": [
+          ["2026-08-30", 536.3],
+          ["2026-09-06", 564.3],
+          ["2026-09-13", 531.1],
+          ["2026-09-20", 560.0],
+          ["2026-09-27", 523.5],
+          ["2026-10-04", 516.3],
+          ["2026-10-11", 533.0],
+          ["2026-10-18", 546.8],
+          ["2026-10-25", 554.1],
+          ["2026-11-01", 533.3],
+          ["2026-11-08", 523.7]
+        ]
+      }
+    ],
+    "table": {
+      "columns": [
+        "Week of",
+        "Calories per day",
+        "Calories per meal",
+        "Protein (g/day)",
+        "Fat (g/day)",
+        "Fiber (g/day)",
+        "Days logged"
+      ],
+      "rows": [
+        ["2026-08-30", 1455.7, 536.3, 72.8, 51.0, 16.3, 7],
+        ["2026-09-06", 1128.6, 564.3, 56.4, 39.5, 12.0, 7],
+        ["2026-09-13", 1441.4, 531.1, 72.1, 50.5, 16.3, 7],
+        ["2026-09-20", 1200.0, 560.0, 60.0, 42.0, 12.9, 7],
+        ["2026-09-27", 1271.4, 523.5, 63.6, 44.5, 14.6, 7],
+        ["2026-10-04", 1401.4, 516.3, 70.1, 49.1, 16.3, 7],
+        ["2026-10-11", 1522.9, 533.0, 76.1, 53.3, 17.1, 7],
+        ["2026-10-18", 1484.3, 546.8, 74.2, 52.0, 16.3, 7],
+        ["2026-10-25", 1345.7, 554.1, 67.3, 47.1, 14.6, 7],
+        ["2026-11-01", 1371.4, 533.3, 68.6, 48.0, 15.4, 7],
+        ["2026-11-08", 1421.4, 523.7, 71.1, 49.8, 16.3, 7]
+      ]
+    },
+    "note": "Estimated by Claude from your meal descriptions. Counts only meals logged in the glucose app, so a week with fewer meals logged reads lower per day. The per-meal line holds steady when logging is uneven. Compare with meals logged per day below."
+  },
+  {
+    "type": "line",
+    "id": "meal-carbs-weekly",
+    "title": "Carbs",
+    "subtitle": "Grams of carbohydrate from logged meals each week, per logged day and per meal",
+    "x": {
+      "kind": "date",
+      "period": "week"
+    },
+    "y": {
+      "unit": "g"
+    },
+    "series": [
+      {
+        "name": "Per day",
+        "role": "primary",
+        "points": [
+          ["2026-08-30", 136.0],
+          ["2026-09-06", 103.0],
+          ["2026-09-13", 148.4],
+          ["2026-09-20", 110.3],
+          ["2026-09-27", 131.6],
+          ["2026-10-04", 139.2],
+          ["2026-10-11", 149.9],
+          ["2026-10-18", 143.3],
+          ["2026-10-25", 125.9],
+          ["2026-11-01", 140.3],
+          ["2026-11-08", 135.5]
+        ]
+      },
+      {
+        "name": "Per meal",
+        "role": "context",
+        "points": [
+          ["2026-08-30", 50.1],
+          ["2026-09-06", 51.5],
+          ["2026-09-13", 54.7],
+          ["2026-09-20", 51.5],
+          ["2026-09-27", 54.2],
+          ["2026-10-04", 51.3],
+          ["2026-10-11", 52.5],
+          ["2026-10-18", 52.8],
+          ["2026-10-25", 51.9],
+          ["2026-11-01", 54.6],
+          ["2026-11-08", 49.9]
+        ]
+      }
+    ],
+    "table": {
+      "columns": [
+        "Week of",
+        "Carbs per day (g)",
+        "Carbs per meal (g)",
+        "Carb share of calories (%)",
+        "Days logged"
+      ],
+      "rows": [
+        ["2026-08-30", 136.0, 50.1, 37, 7],
+        ["2026-09-06", 103.0, 51.5, 37, 7],
+        ["2026-09-13", 148.4, 54.7, 41, 7],
+        ["2026-09-20", 110.3, 51.5, 37, 7],
+        ["2026-09-27", 131.6, 54.2, 41, 7],
+        ["2026-10-04", 139.2, 51.3, 40, 7],
+        ["2026-10-11", 149.9, 52.5, 39, 7],
+        ["2026-10-18", 143.3, 52.8, 39, 7],
+        ["2026-10-25", 125.9, 51.9, 37, 7],
+        ["2026-11-01", 140.3, 54.6, 41, 7],
+        ["2026-11-08", 135.5, 49.9, 38, 7]
+      ]
+    },
+    "note": "Uses the carb count you logged, or Claude's estimate when there is none. Counts only meals logged in the glucose app, so a week with fewer meals logged reads lower per day. The per-meal line holds steady when logging is uneven. Compare with meals logged per day below."
+  },
+  {
+    "type": "line",
+    "id": "meal-count-weekly",
+    "title": "Meals logged per day",
+    "subtitle": "Meals logged on each day with any meal logged, averaged per week; how complete the log is",
+    "x": {
+      "kind": "date",
+      "period": "week"
+    },
+    "y": {
+      "unit": "meals"
+    },
+    "series": [
+      {
+        "name": "Meals per day",
+        "role": "primary",
+        "points": [
+          ["2026-08-30", 2.7],
+          ["2026-09-06", 2.0],
+          ["2026-09-13", 2.7],
+          ["2026-09-20", 2.1],
+          ["2026-09-27", 2.4],
+          ["2026-10-04", 2.7],
+          ["2026-10-11", 2.9],
+          ["2026-10-18", 2.7],
+          ["2026-10-25", 2.4],
+          ["2026-11-01", 2.6],
+          ["2026-11-08", 2.9]
+        ]
+      }
+    ],
+    "table": {
+      "columns": ["Week of", "Meals per logged day", "Meals logged", "Days logged"],
+      "rows": [
+        ["2026-08-30", 2.7, 19, 7],
+        ["2026-09-06", 2.0, 14, 7],
+        ["2026-09-13", 2.7, 19, 7],
+        ["2026-09-20", 2.1, 15, 7],
+        ["2026-09-27", 2.4, 17, 7],
+        ["2026-10-04", 2.7, 19, 7],
+        ["2026-10-11", 2.9, 20, 7],
+        ["2026-10-18", 2.7, 19, 7],
+        ["2026-10-25", 2.4, 17, 7],
+        ["2026-11-01", 2.6, 18, 7],
+        ["2026-11-08", 2.9, 20, 7]
+      ]
+    }
+  },
+  {
+    "type": "table",
+    "id": "top-rises",
+    "title": "Largest rises",
+    "subtitle": "The 10 meals with the biggest rise to the 2-hour peak",
+    "table": {
+      "columns": ["When", "Meal", "Carbs (g)", "Before, peak", "Rise"],
+      "rows": [
+        ["Oct 9, 7:10 PM", "Pasta with tomato sauce", 75.0, "93, 154", 61.0],
+        ["Sep 8, 7:10 PM", "Pasta with tomato sauce", 75.0, "102, 155", 53.0],
+        ["Sep 26, 7:10 PM", "Pasta with tomato sauce", 75.0, "96, 149", 53.0],
+        ["Oct 13, 7:10 PM", "Pasta with tomato sauce", 75.0, "97, 150", 53.0],
+        ["Sep 2, 7:10 PM", "Pasta with tomato sauce", 75.0, "102, 153", 51.0],
+        ["Sep 5, 7:10 PM", "Pasta with tomato sauce", 75.0, "108, 159", 51.0],
+        ["Nov 4, 7:10 PM", "Pasta with tomato sauce", 75.0, "105, 156", 51.0],
+        ["Sep 21, 7:10 PM", "Pasta with tomato sauce", 75.0, "103, 153", 50.0],
+        ["Aug 30, 7:10 PM", "Pasta with tomato sauce", 75.0, "106, 155", 49.0],
+        ["Sep 9, 7:10 PM", "Pasta with tomato sauce", 75.0, "113, 162", 49.0]
+      ]
+    }
+  }
+]
