@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { unwrap, type ApiClient } from '@/api/client';
 import type { AdminUser, Role } from '@/api/types';
@@ -9,6 +9,7 @@ import {
   AppText,
   Button,
   Card,
+  ChoiceChips,
   DataTable,
   EmptyState,
   ErrorBanner,
@@ -22,9 +23,14 @@ import {
 import { confirmAction } from '@/lib/confirm';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { canSeeAdmin } from '@/navigation/tabs';
-import { radius, space, useTheme } from '@/theme';
+import { space } from '@/theme';
 
-const ROLES: Role[] = ['owner', 'admin', 'member'];
+/** Values the API takes, with the capitalised labels people see. */
+const ROLES: { value: Role; label: string }[] = [
+  { value: 'owner', label: 'Owner' },
+  { value: 'admin', label: 'Admin' },
+  { value: 'member', label: 'Member' },
+];
 
 async function loadAdmin(api: ApiClient) {
   const [users, invites, events] = await Promise.all([
@@ -179,7 +185,6 @@ function UserCard({
   api: ApiClient;
   act: (run: () => Promise<string>) => Promise<void>;
 }) {
-  const theme = useTheme();
   const [confirmEmail, setConfirmEmail] = useState('');
   const [showDelete, setShowDelete] = useState(false);
   const path = { params: { path: { user_id: String(user.id) } } };
@@ -207,42 +212,19 @@ function UserCard({
         {user.created_at ? ` since ${formatDate(user.created_at)}` : ''}
       </AppText>
       {user.can_change_role ? (
-        <View style={styles.chips} accessibilityRole="radiogroup" accessibilityLabel="Role">
-          {ROLES.map((r) => {
-            const on = user.role === r;
-            return (
-              <Pressable
-                key={r}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: on }}
-                onPress={() =>
-                  on
-                    ? undefined
-                    : act(async () => {
-                        await unwrap(
-                          api.PUT('/api/v1/admin/users/{user_id}/role', {
-                            ...path,
-                            body: { role: r },
-                          }),
-                        );
-                        return `${user.email} is now ${r === 'admin' ? 'an' : 'a'} ${r}.`;
-                      })
-                }
-                style={[
-                  styles.chip,
-                  {
-                    borderColor: on ? theme.series : theme.inputBorder,
-                    backgroundColor: on ? theme.series : 'transparent',
-                  },
-                ]}
-              >
-                <AppText variant="small" tone={on ? 'onAccent' : 'default'}>
-                  {r}
-                </AppText>
-              </Pressable>
-            );
-          })}
-        </View>
+        <ChoiceChips
+          label="Role"
+          options={ROLES}
+          value={user.role}
+          onChange={(r) =>
+            act(async () => {
+              await unwrap(
+                api.PUT('/api/v1/admin/users/{user_id}/role', { ...path, body: { role: r } }),
+              );
+              return `${user.email} is now ${r === 'admin' ? 'an' : 'a'} ${r}.`;
+            })
+          }
+        />
       ) : null}
       {user.can_manage ? (
         <View style={styles.actions}>
@@ -325,15 +307,6 @@ const styles = StyleSheet.create({
   list: { gap: space.md },
   head: { flexDirection: 'row', alignItems: 'center', gap: space.md, flexWrap: 'wrap' },
   grow: { flex: 1, minWidth: 160 },
-  chips: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
-  chip: {
-    borderWidth: 1,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs,
-    minHeight: 36,
-    justifyContent: 'center',
-  },
   actions: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap', alignItems: 'center' },
   deleteBox: { gap: space.sm },
 });

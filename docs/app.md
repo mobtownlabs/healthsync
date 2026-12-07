@@ -17,9 +17,14 @@ The app is in its first version. It is not in the App Store or Google Play yet.
 - **Connections.** Status lights for Oura, Garmin, Garmin blood pressure and Claude. Connect Oura, save your Garmin key, and sign in to Garmin Connect with its one-time code.
 - **Profile.** Your details, password and Anthropic API key. Export everything as a zip, or delete your account.
 - **Admin.** For owners and admins only. People with their roles, invites and the account log.
-- **Readout and Upload.** The visit readout, and your upload history. Uploading from the app comes in a later version, so use the website for now.
+- **Readout.** The visit readout for a clinician.
+- **Upload.** Send a Dexcom Clarity CSV export or PDF report, or a lab results CSV, with the steps for getting each from Clarity. The app shows the upload's progress, what was imported (or that the file was imported before, or why it failed) and your upload history. For lab results the easiest way is to ask Claude with the healthsync connector, see [Using Claude with healthsync](using-claude.md).
 
 On a phone, Home, Charts, Meals and Doses are tabs and everything else is under More. On a wide screen every section is in a sidebar. The app follows your device's light or dark setting and its text size.
+
+### Sending a file from another app
+
+On iPhone, open the CSV or PDF in Files, Mail or Drive, tap Share and choose healthsync. On Android, choose healthsync from Open with or Share. The app opens on the Upload screen with the file ready. Check it is the right file and tap Upload; nothing is sent until you do. On the web, choose the file or drag it onto the upload area.
 
 ## Signing in
 
