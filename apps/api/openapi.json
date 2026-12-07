@@ -42,6 +42,9 @@
       "name": "Labs"
     },
     {
+      "name": "Ingest"
+    },
+    {
       "name": "Uploads"
     },
     {
@@ -2338,6 +2341,75 @@
           },
           "401": {
             "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ingest": {
+      "post": {
+        "operationId": "ingest_samples",
+        "summary": "Send health samples from Apple Health or Health Connect",
+        "tags": [
+          "Ingest"
+        ],
+        "description": "A batch of up to 2,000 samples from one platform, at most 5 MB. Each sample is checked on its own. Unknown types and bad values come back in `rejected`, and the rest are stored. Units are converted (mmol/L to mg/dL, kg to lb, kJ to kcal). A sample whose external_id is already stored counts as a duplicate, so re-sending is safe. Glucose and blood pressure join the CGM and blood pressure data. The daily series prefer Oura and Garmin and use the phone for days they miss. See docs/api.md for every type and unit.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IngestIn"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid; message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Larger than 5 MB",
             "content": {
               "application/json": {
                 "schema": {
@@ -4676,6 +4748,125 @@
         "title": "Highlights",
         "type": "object"
       },
+      "IngestIn": {
+        "additionalProperties": false,
+        "properties": {
+          "platform": {
+            "enum": [
+              "apple_health",
+              "health_connect"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "app_version": {
+            "default": "",
+            "maxLength": 32,
+            "title": "App Version",
+            "type": "string"
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/Sample"
+            },
+            "maxItems": 2000,
+            "title": "Samples",
+            "type": "array"
+          }
+        },
+        "required": [
+          "platform",
+          "samples"
+        ],
+        "title": "IngestIn",
+        "type": "object"
+      },
+      "IngestRejected": {
+        "properties": {
+          "index": {
+            "description": "Position in samples",
+            "title": "Index",
+            "type": "integer"
+          },
+          "external_id": {
+            "title": "External Id",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "external_id",
+          "type",
+          "reason"
+        ],
+        "title": "IngestRejected",
+        "type": "object"
+      },
+      "IngestResult": {
+        "properties": {
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "received": {
+            "title": "Received",
+            "type": "integer"
+          },
+          "stored": {
+            "description": "New samples saved",
+            "title": "Stored",
+            "type": "integer"
+          },
+          "duplicates": {
+            "description": "Already stored (or repeated in this batch), so ignored",
+            "title": "Duplicates",
+            "type": "integer"
+          },
+          "rejected": {
+            "items": {
+              "$ref": "#/components/schemas/IngestRejected"
+            },
+            "title": "Rejected",
+            "type": "array"
+          },
+          "stored_by_type": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Stored By Type",
+            "type": "object"
+          },
+          "glucose_readings_added": {
+            "description": "Glucose readings added to the CGM data; others were already covered",
+            "title": "Glucose Readings Added",
+            "type": "integer"
+          },
+          "blood_pressure_added": {
+            "title": "Blood Pressure Added",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "platform",
+          "received",
+          "stored",
+          "duplicates",
+          "rejected",
+          "stored_by_type",
+          "glucose_readings_added",
+          "blood_pressure_added"
+        ],
+        "title": "IngestResult",
+        "type": "object"
+      },
       "InviteIn": {
         "additionalProperties": false,
         "properties": {
@@ -5486,6 +5677,159 @@
         "title": "RoleIn",
         "type": "object"
       },
+      "Sample": {
+        "additionalProperties": false,
+        "description": "One sample. Scalar types use value and unit; blood_pressure, workout and nutrition use values (with\nunits, or one unit for all); sleep uses start, end and stages.",
+        "properties": {
+          "type": {
+            "description": "One of the supported types; others are rejected one by one",
+            "maxLength": 40,
+            "title": "Type",
+            "type": "string"
+          },
+          "external_id": {
+            "description": "HealthKit UUID or Health Connect record id",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "External Id",
+            "type": "string"
+          },
+          "start": {
+            "description": "ISO time with the offset where it was recorded, e.g. 2026-12-05T07:30:00-05:00",
+            "title": "Start",
+            "type": "string"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Needed by the interval types, which are steps, active_energy, sleep and workout",
+            "title": "End"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Value"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "maxLength": 24,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "e.g. mg/dL, mmol/L, kg, lb, kcal, kJ, %, fraction, ms, count/min",
+            "title": "Unit"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "systolic, diastolic and pulse for blood_pressure, energy and distance for workout, energy, carbohydrate, protein and fat for nutrition",
+            "title": "Values"
+          },
+          "units": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Unit per entry in values, when they differ",
+            "title": "Units"
+          },
+          "stages": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SleepStage"
+                },
+                "maxItems": 500,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Stages"
+          },
+          "activity": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Workout type, e.g. running",
+            "title": "Activity"
+          },
+          "source_app": {
+            "default": "",
+            "description": "Bundle id or package name of the app that recorded it",
+            "maxLength": 128,
+            "title": "Source App",
+            "type": "string"
+          },
+          "device": {
+            "default": "",
+            "description": "Device name or model",
+            "maxLength": 128,
+            "title": "Device",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "external_id",
+          "start"
+        ],
+        "title": "Sample",
+        "type": "object"
+      },
       "SignUp": {
         "additionalProperties": false,
         "properties": {
@@ -5548,6 +5892,34 @@
           "message"
         ],
         "title": "SignedUp",
+        "type": "object"
+      },
+      "SleepStage": {
+        "additionalProperties": false,
+        "properties": {
+          "stage": {
+            "description": "awake, light (HealthKit core), deep, rem, asleep (unspecified), in_bed or out_of_bed",
+            "maxLength": 32,
+            "title": "Stage",
+            "type": "string"
+          },
+          "start": {
+            "description": "ISO time with offset",
+            "title": "Start",
+            "type": "string"
+          },
+          "end": {
+            "description": "ISO time with offset",
+            "title": "End",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "start",
+          "end"
+        ],
+        "title": "SleepStage",
         "type": "object"
       },
       "SyncSource": {

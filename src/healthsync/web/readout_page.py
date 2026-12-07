@@ -108,7 +108,7 @@ with a median rise of {{ num(m.median_rise_mg_dl) }} mg/dL and {{ m.pct_peak_ove
 <div class=keep><table><tr><th>Average</th><th class=n>This period</th><th class=n>Period before</th><th class=n>Change</th></tr>
 {% for key, label, unit in sleep_rows %}{% if sl.current.get(key) is not none %}<tr><td>{{ label }}</td><td class=n>{{ num(sl.current.get(key), unit) }}</td>
 <td class=n>{{ num(sl.prior.get(key), unit) }}</td><td class=n>{{ num(sl.change.get(key), unit, true) }}</td></tr>{% endif %}{% endfor %}
-</table><p class=muted>{{ sl.current.nights }} nights with sleep recorded.</p></div>
+</table><p class=muted>{{ sl.current.nights }} nights with sleep recorded{% if sl.current.sources %}, from {{ sl.current.sources|map('replace', 'apple_health', 'Apple Health')|map('replace', 'health_connect', 'Health Connect')|map('replace', 'oura', 'Oura')|join(' and ') }}{% endif %}.</p></div>
 {% else %}<p class=muted>No sleep data in this period.</p>{% endif %}
 
 <h2>Activity</h2>
@@ -180,6 +180,7 @@ SLEEP_ROWS = [
     ("sleep_score", "Sleep score", ""),
     ("readiness_score", "Readiness score", ""),
     ("hrv_ms_oura", "HRV, Oura", " ms"),
+    ("hrv_ms_phone", "HRV, phone (RMSSD)", " ms"),
     ("hrv_ms_garmin", "HRV, Garmin", " ms"),
     ("lowest_overnight_hr_bpm", "Lowest overnight heart rate", " bpm"),
     ("resting_hr_bpm_garmin", "Resting heart rate, Garmin", " bpm"),

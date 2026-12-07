@@ -133,11 +133,19 @@ Date ranges take `start` and `end` (`YYYY-MM-DD`). Without them each endpoint us
 
 Uploads run the same import as the website's Upload page, including the type check, the upload log and meal grouping. Files are limited to 100 MB.
 
+### Health data from the phone
+
+| Method and path | What it does |
+|---|---|
+| `POST /ingest` | Send a batch of samples from Apple Health or Health Connect |
+
+See [Sending phone health data](#sending-phone-health-data) below for the payload, types, units and rules.
+
 ### Connections
 
 | Method and path | What it does |
 |---|---|
-| `GET /connections` | Oura, Garmin and Garmin blood pressure status with lights, and whether Claude is connected |
+| `GET /connections` | Oura, Garmin, Garmin blood pressure, and Apple Health or Health Connect once the app has sent data, with lights, and whether Claude is connected |
 | `POST /connections/oura/start` | A URL to open in an in-app browser to connect Oura |
 | `POST /connections/oura/finish` | Finish connecting Oura with the `code` and `state` the app received |
 | `PUT /connections/garmin/key` | Save the Garmin personal API key |
@@ -168,6 +176,114 @@ So a link passed to someone else cannot connect their Oura account to the starte
 | `POST /admin/invites` | Create an invite link, emailed when possible |
 | `DELETE /admin/invites/{id}` | Cancel an invite |
 | `POST /admin/users/{id}/reset-link` | Create a password reset link, emailed when possible |
+
+## Sending phone health data
+
+The app reads Apple Health (HealthKit, on iPhone) or Health Connect (on Android) in the background and sends new samples to `POST /api/v1/ingest` with its usual bearer token. A batch comes from one platform.
+
+```json
+{
+  "platform": "apple_health",
+  "app_version": "1.2.0",
+  "samples": [
+    {"type": "glucose", "external_id": "5E1C0A8F-0000-4000-8000-000000000001", "start": "2026-12-05T07:30:00-05:00",
+     "value": 5.6, "unit": "mmol/L", "source_app": "com.example.cgm", "device": "Example CGM"},
+    {"type": "steps", "external_id": "5E1C0A8F-0000-4000-8000-000000000002", "start": "2026-12-05T09:00:00-05:00",
+     "end": "2026-12-05T09:10:00-05:00", "value": 812, "unit": "count", "source_app": "com.apple.health", "device": "iPhone"},
+    {"type": "blood_pressure", "external_id": "5E1C0A8F-0000-4000-8000-000000000003", "start": "2026-12-05T07:45:00-05:00",
+     "values": {"systolic": 118, "diastolic": 76, "pulse": 64}, "unit": "mmHg"},
+    {"type": "sleep", "external_id": "5E1C0A8F-0000-4000-8000-000000000004", "start": "2026-12-04T23:10:00-05:00",
+     "end": "2026-12-05T06:40:00-05:00", "stages": [
+       {"stage": "light", "start": "2026-12-04T23:10:00-05:00", "end": "2026-12-05T01:00:00-05:00"},
+       {"stage": "deep", "start": "2026-12-05T01:00:00-05:00", "end": "2026-12-05T02:15:00-05:00"}]},
+    {"type": "workout", "external_id": "5E1C0A8F-0000-4000-8000-000000000005", "start": "2026-12-05T17:00:00-05:00",
+     "end": "2026-12-05T17:40:00-05:00", "activity": "running", "values": {"energy": 410, "distance": 6.2},
+     "units": {"energy": "kcal", "distance": "km"}}
+  ]
+}
+```
+
+Every sample has these fields.
+
+| Field | Meaning |
+|---|---|
+| `type` | One of the types below |
+| `external_id` | The platform's own id, a HealthKit UUID or a Health Connect record id. Sending it again is safe |
+| `start`, `end` | ISO times. `end` is needed for steps, active_energy, sleep and workout |
+| `value`, `unit` | For single-value types |
+| `values`, `units` | For blood pressure, workouts and nutrition. `units` gives a unit per value, otherwise `unit` applies to all |
+| `stages` | Sleep stages, each with `stage`, `start` and `end` |
+| `activity` | The workout type, such as `running` |
+| `source_app`, `device` | The bundle id or package name that recorded it, and the device name |
+
+### Times
+
+Send each time with the offset in effect where it was recorded, for example `2026-12-05T07:30:00-05:00`. Health Connect records carry a zone offset, and HealthKit samples a time zone in their metadata. The server keeps that local wall-clock time, as Clarity, Oura and Garmin do. A time in UTC (ending in `Z`) is moved into the time zone set in the profile, and a time with no offset is taken as local already.
+
+### Types and units
+
+Units are converted on the way in, so the app can send what the platform gives it. Unit names are matched without regard to case, except `Cal`, HealthKit's food calorie, which is a kilocalorie (a lowercase `cal` is a small calorie).
+
+| Type | Stored as | Units accepted | Plausible range |
+|---|---|---|---|
+| `glucose` | mg/dL | `mg/dL`, `mmol/L` | 20 to 600 |
+| `steps` | count, an interval | `count`, `steps` | 0 to 100,000 per sample |
+| `heart_rate` | bpm | `bpm`, `count/min`, `beats/min`, `/min` | 20 to 250 |
+| `resting_heart_rate` | bpm | as above | 20 to 200 |
+| `hrv_sdnn` | ms | `ms`, `s` | 1 to 500 |
+| `hrv_rmssd` | ms | `ms`, `s` | 1 to 500 |
+| `weight` | lb | `lb`, `kg`, `g`, `oz`, `st` | 40 to 900 lb |
+| `body_fat` | % | `%` (0 to 100), `fraction` (0 to 1) | 2 to 75 % |
+| `lean_mass` | lb | as weight | 20 to 450 lb |
+| `spo2` | % | `%`, `fraction` | 50 to 100 % |
+| `respiratory_rate` | breaths per minute | `/min`, `breaths/min`, `count/min` | 3 to 60 |
+| `active_energy` | kcal, an interval | `kcal`, `Cal`, `kJ`, `J`, `cal` | 0 to 10,000 |
+| `vo2max` | mL/kg/min | `mL/kg/min`, `mL/(kg*min)` | 10 to 100 |
+| `dietary_energy` | kcal | as active_energy | 0 to 10,000 |
+| `dietary_carbohydrate` | g | `g`, `mg`, `mcg`, `kg`, `oz` | 0 to 2,000 g |
+| `dietary_protein`, `dietary_fat` | g | as carbohydrate | 0 to 1,000 g |
+| `blood_pressure` | mmHg | `mmHg`, `kPa`, with `systolic`, `diastolic` and optional `pulse` (bpm) in `values` | the same checks as `POST /blood-pressure` |
+| `sleep` | minutes asleep | stages `awake`, `light` (HealthKit core), `deep`, `rem`, `asleep` (unspecified), `in_bed`, `out_of_bed` | up to 24 hours |
+| `workout` | minutes, kcal, metres | `energy` and `distance` in `values`, with energy and distance units | up to 24 hours |
+| `nutrition` | kcal and g | `energy`, `carbohydrate`, `protein` and `fat` in `values` | 0 to 10,000 each |
+
+Apple's HRV is SDNN and Health Connect's is RMSSD (like Oura's). They measure different things, so they are separate types and are never mixed. Only RMSSD fills the HRV charts and the home page HRV, and SDNN is kept as `hrv_sdnn_ms`.
+
+For sleep, `asleep` minutes are the sum of the light, deep, REM and unspecified stages. A session sent without stages counts its whole length, and a session with only `in_bed` or `awake` stages counts no sleep. A sleep session belongs to the day it ends, like Oura's. A session sent again as it grows (with a new id) is fine, since one app's overlapping sessions count once, the longest kept.
+
+Send steps and active energy as the platform's own samples, not daily totals, because a sample's id never changes. When a phone and a watch both counted the same walk, each device is totalled on its own and the larger total is used for the day.
+
+### Limits and the answer
+
+A batch holds at most 2,000 samples and 5 MB. A larger batch is refused whole (`400` for too many samples, `413` for too many bytes) and nothing is stored. Each sample is checked on its own, so an unknown type, a missing unit or an implausible value only rejects that sample.
+
+```json
+{"platform": "apple_health", "received": 5, "stored": 4, "duplicates": 0,
+ "rejected": [{"index": 3, "external_id": "...", "type": "mindfulness", "reason": "type mindfulness is not supported"}],
+ "stored_by_type": {"glucose": 1, "steps": 1, "sleep": 1, "workout": 1},
+ "glucose_readings_added": 1, "blood_pressure_added": 0}
+```
+
+`duplicates` counts samples already stored (or repeated in the batch). They change nothing, so the app can re-send a batch whose answer it never got. A stored sample is never updated by a later copy with the same id. The upload log (`apple_health_app` or `health_connect_app`) keeps one row per platform and day in the person's time zone. The day's first batch with samples creates it, and later batches add their counts (batches, samples stored by type, duplicates, rejected) and move its time forward, so hourly batches never push real uploads off the list. Every batch, empty ones included, marks the platform as synced.
+
+### Status light
+
+Apple Health and Health Connect appear in `GET /connections`, `GET /dashboard` and the website's Connections and Home pages once the app has sent a batch from them. The light is green while batches keep arriving and turns amber when nothing has arrived for 2 days.
+
+### Which source wins
+
+Phone data fills gaps. When several sources have the same measure for the same day, one is used, so a day is never counted twice. Rows in the daily series (`/sleep`, `/body`, the charts, the home page and Claude's tools) say which in `source`.
+
+| Measure | Order |
+|---|---|
+| Sleep, HRV, resting heart rate, blood oxygen | Oura, then Garmin, then the phone |
+| Steps, VO2 max, weight and body composition | Garmin, then the phone |
+| Glucose | Clarity uploads, then the phone |
+| Blood pressure | Cuff (Garmin) and manual entries, then the phone |
+
+Glucose and blood pressure are settled reading by reading as they are stored. A phone glucose reading within 2 minutes of any stored reading is skipped, and a later Clarity upload replaces phone readings within 2 minutes of its own, so Dexcom's delayed copy in Apple Health or Health Connect never doubles the CGM data and a later Clarity export neither duplicates nor loses it. A phone blood pressure reading within 5 minutes of another is skipped, and a cuff or manual reading replaces a phone one within 5 minutes. Workouts from the phone that start within 10 minutes of a Garmin or Oura workout join it (the platform is added to `sources`).
+
+The order lives in one constant, `SOURCE_PRIORITY` in `queries.py`. A per-person override may come later.
 
 ## Changing the API
 

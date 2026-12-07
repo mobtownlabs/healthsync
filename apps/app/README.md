@@ -9,6 +9,7 @@ Published by Green Mountain Systems AI Inc.
 ```
 app.config.ts           name, slug, scheme (healthsync), bundle and package ids, API URL
 src/app/                routes (Expo Router). Every file is a screen; _layout files are navigators
+  +native-intent.tsx    a CSV or PDF sent from another app goes to Upload, to be confirmed there
   _layout.tsx           sign-in guard. Signed out sees welcome and the legal pages, signed in sees (tabs)
   (tabs)/               Home, Charts, Meals, Doses, Connections, Profile, Admin, Readout, Upload, More
   auth/callback.tsx     where sign-in returns (healthsync://auth/callback, or /auth/callback on web)
@@ -20,6 +21,9 @@ src/components/ui/      the design system (Card, StatusLight, Tile, SectionHeade
 src/charts/             draws the server's chart specs as SVG, like the website's charts.js
 src/navigation/tabs.ts  which tabs show, and the rule that only owners and admins see Admin
 src/theme/              light and dark palettes from the website, type sizes, spacing
+src/lib/upload.ts       POST /api/v1/uploads with progress
+src/lib/incomingFile.ts the file another app sent, waiting for the person to confirm it
+plugins/                config plugin that hands Android Share to the app like Open with
 ```
 
 ## Run it
@@ -117,7 +121,18 @@ python -m tests.app_chart_fixtures
 
 OAuth 2.1, authorization code with PKCE (S256), as the public client `healthsync-app`. The settings come from `GET /api/v1/auth/config`. Tokens are kept in the keychain or keystore (expo-secure-store) on phones, and in memory plus sessionStorage on the web. Refresh tokens rotate, so a refresh runs once at a time and its tokens are saved before use. A request that gets 401 refreshes once and retries; if that fails the app signs out. Sign-out calls `POST /api/v1/auth/revoke`.
 
+## Uploads and files from other apps
+
+The Upload screen sends a Clarity CSV or PDF, or a lab results CSV, to `POST /api/v1/uploads`, the same import as the website's Upload page. It shows progress, the server's answer (including a file imported before) and the refreshed history.
+
+Other apps can send a CSV or PDF to healthsync. The file opens the Upload screen and waits there; nothing is uploaded until the person taps Upload.
+
+- **iOS.** `ios.infoPlist` in `app.config.ts` declares CSV (`public.comma-separated-values-text`) and PDF (`com.adobe.pdf`) document types, with `LSSupportsOpeningDocumentsInPlace` false. Files, Mail and Drive then offer healthsync in their share sheet or Open in menu. iOS copies the file into the app's `Documents/Inbox`, and the app deletes that copy once it is uploaded or put aside.
+- **Android.** `android.intentFilters` takes `ACTION_VIEW` (Open with) and `ACTION_SEND` (Share) for `text/csv`, `text/comma-separated-values` and `application/pdf`. Open with puts the file's `content://` address in the intent's data, which Expo Router passes to `src/app/+native-intent.tsx`. Share puts it in `EXTRA_STREAM`, which React Native's Linking never reads, so `plugins/with-shared-files.js` turns a shared file into the same view intent in `MainActivity`.
+- **Web.** Choose file opens the browser's file picker, and a file can be dragged onto the upload area.
+
+These need a development build (`npx expo run:ios` or `run:android`, or an EAS build), because Expo Go cannot declare document types or intent filters. After changing them, run `npx expo prebuild --clean` or rebuild.
+
 ## Left for later tasks
 
-- Uploading from the app (hs-kuc.10). The Upload screen lists the history and links to the website.
 - Apple Health and Health Connect, notifications and store release are separate tasks.

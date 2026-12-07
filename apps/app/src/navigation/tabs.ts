@@ -34,6 +34,9 @@ export const TAB_TITLES: Record<TabRoute, string> = {
 /** Screens wider than this get a sidebar with every section instead of a bottom tab bar. */
 export const WIDE_BREAKPOINT = 900;
 
+/** The wide-screen sidebar's width, enough for the longest label ("Connections") and its icon. */
+export const SIDEBAR_WIDTH = 240;
+
 /** Owners and admins see Admin. The API refuses everyone else anyway (403). */
 export function canSeeAdmin(me: Pick<Me, 'role' | 'is_admin'> | null | undefined): boolean {
   if (!me) return false;
