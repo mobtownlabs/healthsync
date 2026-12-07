@@ -199,6 +199,34 @@ class BloodPressure(UserOwned, Base):
     note: Mapped[str] = mapped_column(Text, default="")
 
 
+class PhoneSample(UserOwned, Base):
+    """One sample sent by the healthsync app from Apple Health or Health Connect (healthsync.ingest).
+
+    Values are stored in the app's units (see ingest.TYPES): mg/dL, lb, kcal, metres, ms, bpm, %.
+    `start_ts` and `end_ts` are local wall-clock time. `day` is the local day the sample counts
+    toward (the day a sleep session ends, otherwise the day it starts). `external_id` is the
+    platform's own id (a HealthKit UUID or a Health Connect record id), so a re-send is ignored.
+    Glucose and blood pressure are also copied into glucose_readings and blood_pressure."""
+
+    __tablename__ = "phone_samples"
+    __table_args__ = (UniqueConstraint("user_id", "platform", "external_id", name="uq_phone_sample"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    platform: Mapped[str] = mapped_column(String(16))  # apple_health or health_connect
+    external_id: Mapped[str] = mapped_column(String(128))
+    type: Mapped[str] = mapped_column(String(32), index=True)
+    start_ts: Mapped[datetime] = mapped_column(DateTime)
+    end_ts: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    day: Mapped[date] = mapped_column(Date, index=True)
+    value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    unit: Mapped[str] = mapped_column(String(16), default="")
+    # Several values (blood pressure, workout, nutrition) or sleep stages, already converted.
+    detail: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    source_app: Mapped[str] = mapped_column(String(128), default="")
+    device: Mapped[str] = mapped_column(String(128), default="")
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class FoodGroup(UserOwned, Base):
     """Which broad group a specific food tag belongs to ("eggs and toast" -> "Egg dishes")."""
 

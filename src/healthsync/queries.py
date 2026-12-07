@@ -27,6 +27,50 @@ from healthsync.db.models import (
 
 LOW, HIGH_STRICT, HIGH_CLARITY = 70, 140, 145
 
+# ---------------------------------------------------------------- source priority
+
+PHONE = ("apple_health", "health_connect")
+
+# Which source wins when several have data for the same measure on the same day, best first.
+# Phone platforms come last, so they fill the days the wearables miss. "*" stands for any source
+# not named (manual entries, Claude, clinic readings). Daily series pick one source per day here in
+# queries.py; glucose and blood pressure are settled when readings are stored (db/dedupe.py), since
+# both keep one row per reading. A per-user override can replace this later.
+SOURCE_PRIORITY: dict[str, tuple[str, ...]] = {
+    "sleep": ("oura", "garmin", *PHONE),
+    "hrv": ("oura", "garmin", *PHONE),
+    "resting_hr": ("oura", "garmin", *PHONE),
+    "spo2": ("oura", "garmin", *PHONE),
+    "steps": ("garmin", *PHONE),
+    "intensity": ("garmin", *PHONE),
+    "vo2max": ("garmin", *PHONE),
+    "weight": ("garmin", *PHONE),
+    "body_composition": ("garmin", *PHONE),
+    "glucose": ("clarity_csv", "*", *PHONE),
+    "blood_pressure": ("garmin_bpm", "garmin_manual", "*", *PHONE),
+}
+
+
+def source_rank(measure: str, source: str) -> int:
+    """Position of a source in SOURCE_PRIORITY[measure], lower is better. Unnamed sources take the
+    place of "*", or come after every named one."""
+    order = SOURCE_PRIORITY[measure]
+    if source in order:
+        return order.index(source)
+    return order.index("*") if "*" in order else len(order)
+
+
+def _prefer(measure: str, by_source: dict[str, dict[str, dict]]) -> list[dict]:
+    """One row per day from the best source that has that day, each row tagged with its source.
+    by_source maps source -> {day: row}."""
+    best: dict[str, tuple[int, dict]] = {}
+    for source, days in by_source.items():
+        rank = source_rank(measure, source)
+        for day, row in days.items():
+            if day not in best or rank < best[day][0]:
+                best[day] = (rank, {**row, "source": source})
+    return [best[d][1] for d in sorted(best)]
+
 
 def _dig(doc: dict, *paths: str) -> Any:
     """Return the first non-null value among dotted paths, e.g. 'contributors.hrv_balance'."""
@@ -258,8 +302,123 @@ def _raw(session: Session, source: str, kinds: Iterable[str], start: date, end: 
     return list(session.scalars(stmt))
 
 
+# ---------------------------------------------------------------- phone samples (Apple Health, Health Connect)
+
+
+def _phone(session: Session, types: Iterable[str], start: date, end: date) -> list:
+    """Phone sample rows (platform, type, day, start_ts, end_ts, value, detail, source_app, device), oldest first."""
+    from healthsync.db.models import PhoneSample as P
+
+    stmt = (
+        select(P.platform, P.type, P.day, P.start_ts, P.end_ts, P.value, P.detail, P.source_app, P.device)
+        .where(P.type.in_(list(types)), P.day >= start, P.day <= end)
+        .order_by(P.start_ts, P.id)
+    )
+    return list(session.execute(stmt))
+
+
+def _phone_totals(session: Session, kind: str, start: date, end: date) -> dict[str, dict[str, float]]:
+    """Cumulative samples (steps, active energy) per platform and day. Each recording app and device
+    is summed on its own and the largest total kept, since a phone and a watch count the same steps."""
+    sums: dict[tuple, float] = defaultdict(float)
+    for r in _phone(session, [kind], start, end):
+        sums[(r.platform, r.day.isoformat(), r.source_app, r.device)] += r.value or 0
+    out: dict[str, dict[str, float]] = defaultdict(dict)
+    for (platform, day, _, _), total in sums.items():
+        out[platform][day] = max(out[platform].get(day, 0.0), total)
+    return out
+
+
+def _phone_means(session: Session, kind: str, start: date, end: date, nd: int = 1) -> dict[str, dict[str, float]]:
+    values: dict[tuple, list[float]] = defaultdict(list)
+    for r in _phone(session, [kind], start, end):
+        if r.value is not None:
+            values[(r.platform, r.day.isoformat())].append(r.value)
+    out: dict[str, dict[str, float]] = defaultdict(dict)
+    for (platform, day), vs in values.items():
+        out[platform][day] = round(statistics.fmean(vs), nd)
+    return out
+
+
+def _phone_nights(session: Session, start: date, end: date) -> dict[str, dict[str, dict]]:
+    """Sleep per platform and night (the day it ends). One app's overlapping sessions are one night
+    (the longest is kept, since the app may send a session again as it grows). When several apps
+    recorded the night, the one with the most sleep wins."""
+    by_app: dict[tuple, list] = defaultdict(list)
+    for r in _phone(session, ["sleep"], start, end):
+        if r.value and r.end_ts:
+            by_app[(r.platform, r.day.isoformat(), r.source_app)].append(r)
+    out: dict[str, dict[str, dict]] = defaultdict(dict)
+    for (platform, day, _), sessions in by_app.items():
+        kept: list = []
+        for x in sorted(sessions, key=lambda x: -x.value):
+            if not any(x.start_ts < k.end_ts and k.start_ts < x.end_ts for k in kept):
+                kept.append(x)
+        night = {"asleep_min": sum(k.value for k in kept), "sessions": [(k.start_ts, k.end_ts) for k in kept]}
+        for stage in ("deep", "rem", "light", "awake"):
+            night[f"{stage}_min"] = sum((k.detail or {}).get(f"{stage}_min", 0) for k in kept)
+        if night["asleep_min"] > out[platform].get(day, {}).get("asleep_min", 0):
+            out[platform][day] = night
+    return out
+
+
+def _phone_recovery(session: Session, start: date, end: date) -> dict[str, dict[str, dict]]:
+    """Rows shaped like sleep_recovery's, per platform and day. Hours asleep, overnight HRV (RMSSD,
+    from Health Connect; Apple's SDNN is a different measure and stays in hrv_sdnn_ms), and the lowest
+    and average heart rate while asleep (the day's resting heart rate when there is no sleep)."""
+    nights = _phone_nights(session, start, end)
+    samples = _phone(session, ["heart_rate", "hrv_rmssd", "hrv_sdnn", "resting_heart_rate"], start - timedelta(days=1), end)
+    out: dict[str, dict[str, dict]] = {}
+    for platform in PHONE:
+        by_day: dict[date, dict[str, list]] = defaultdict(lambda: defaultdict(list))
+        for x in samples:
+            if x.platform == platform and x.value is not None:
+                by_day[x.day][x.type].append(x)
+        mine = nights.get(platform, {})
+        days = set(mine) | {d.isoformat() for d, t in by_day.items() if start <= d <= end
+                            and any(t.get(k) for k in ("hrv_rmssd", "hrv_sdnn", "resting_heart_rate"))}
+        rows = {}
+        for day in days:
+            d, night = date.fromisoformat(day), mine.get(day)
+            near = {k: by_day[d - timedelta(days=1)].get(k, []) + by_day[d].get(k, []) for k in ("heart_rate", "hrv_rmssd", "hrv_sdnn")}
+            spans = night["sessions"] if night else []
+
+            def asleep(kind: str, near=near, spans=spans) -> list[float]:
+                return [x.value for x in near[kind] if any(a <= x.start_ts <= b for a, b in spans)]
+
+            def overnight(kind: str, d=d, asleep=asleep, by_day=by_day) -> list[float]:
+                return asleep(kind) or [x.value for x in by_day[d].get(kind, [])]
+
+            hr = asleep("heart_rate")
+            rest = [x.value for x in by_day[d].get("resting_heart_rate", [])]
+            row = {
+                "day": day,
+                "sleep_hours": round(night["asleep_min"] / 60, 2) if night else None,
+                "avg_hrv_ms": _mean(overnight("hrv_rmssd")),
+                "hrv_sdnn_ms": _mean(overnight("hrv_sdnn")),
+                "lowest_hr_bpm": min(hr) if hr else _mean(rest, 0),
+                "avg_hr_bpm": _mean(hr, 0),
+            }
+            if any(v is not None for k, v in row.items() if k != "day"):
+                rows[day] = row
+        if rows:
+            out[platform] = rows
+    return out
+
+
+def _phone_workouts(session: Session, start: date, end: date) -> list[dict]:
+    out = []
+    for r in _phone(session, ["workout"], start, end):
+        d = r.detail or {}
+        out.append({"day": r.day.isoformat(), "start": r.start_ts.isoformat(timespec="minutes"), "activity": d.get("activity"),
+                    "duration_min": d.get("duration_min"), "distance_m": d.get("distance_m"), "avg_hr_bpm": None,
+                    "kcal": d.get("kcal"), "intensity": None, "sources": [r.platform], "_t": r.start_ts})
+    return out
+
+
 def sleep_recovery(session: Session, start: date, end: date) -> list[dict]:
-    """Per night from Oura: sleep score, readiness, duration, HRV, lowest heart rate."""
+    """Per night: sleep score, readiness, duration, HRV, lowest heart rate. Each night comes from one
+    source (SOURCE_PRIORITY["sleep"]), Oura first, the phone for nights Oura missed. `source` says which."""
     days: dict[str, dict] = defaultdict(dict)
     for r in _raw(session, "oura", ["daily_sleep", "daily_readiness", "sleep"], start, end):
         d = days[r.day.isoformat()]
@@ -274,11 +433,12 @@ def sleep_recovery(session: Session, start: date, end: date) -> list[dict]:
             d["avg_hrv_ms"] = p.get("average_hrv")
             d["lowest_hr_bpm"] = p.get("lowest_heart_rate")
             d["avg_hr_bpm"] = p.get("average_heart_rate")
-    return [{"day": k, **v} for k, v in sorted(days.items())]
+    return _prefer("sleep", {"oura": {k: {"day": k, **v} for k, v in days.items()}, **_phone_recovery(session, start, end)})
 
 
 def activity(session: Session, start: date, end: date) -> list[dict]:
-    """Per day: steps and active calories (Oura), Garmin steps and stress when present."""
+    """Per day: steps and active calories (Oura), Garmin steps and stress when present, and the phone's
+    steps, active energy and resting heart rate (steps_phone, active_kcal_phone, resting_hr_bpm_phone)."""
     days: dict[str, dict] = defaultdict(dict)
     for r in _raw(session, "oura", ["daily_activity"], start, end):
         days[r.day.isoformat()].update(
@@ -294,6 +454,13 @@ def activity(session: Session, start: date, end: date) -> list[dict]:
         else:
             d.setdefault("steps_garmin", _dig(p, "totalSteps", "steps"))
             d["resting_hr_bpm"] = _dig(p, "restingHeartRate", "heartRate.restingValue")
+    # The phone's figures sit in their own fields (the first platform in PHONE order when there are two).
+    for key, figures in (("steps_phone", _phone_totals(session, "steps", start, end)),
+                         ("active_kcal_phone", _phone_totals(session, "active_energy", start, end)),
+                         ("resting_hr_bpm_phone", _phone_means(session, "resting_heart_rate", start, end, 0))):
+        for platform in reversed(PHONE):
+            for day, v in figures.get(platform, {}).items():
+                days[day][key] = round(v) if key == "steps_phone" else round(v, 1)
     return [{"day": k, **v} for k, v in sorted(days.items())]
 
 
@@ -311,8 +478,8 @@ WORKOUT_MERGE_WINDOW = timedelta(minutes=10)
 
 
 def workouts(session: Session, start: date, end: date) -> list[dict]:
-    """Workouts from Oura and Garmin. A session both recorded, starting within 10 minutes, is one
-    entry with `sources` naming both. Garmin's distance, heart rate and duration win."""
+    """Workouts from Oura, Garmin and the phone. A session recorded by several, starting within 10
+    minutes, is one entry with `sources` naming them all. Garmin's distance, heart rate and duration win."""
     oura, garmin = [], []
     for r in _raw(session, "oura", ["workout"], start, end):
         p = r.payload
@@ -364,11 +531,25 @@ def workouts(session: Session, start: date, end: date) -> list[dict]:
         else:
             out.append({k: v for k, v in g.items() if k != "_t"})
     out.extend({k: v for k, v in o.items() if k != "_t"} for o in unmatched_oura)
+    # Phone workouts fill gaps. One that matches a Garmin or Oura session (Garmin Connect and Oura also
+    # write workouts to Apple Health and Health Connect) only adds its platform to `sources`.
+    for p in _phone_workouts(session, start, end):
+        near = [w for w in out if w["start"] and abs(datetime.fromisoformat(w["start"]) - p["_t"]) <= WORKOUT_MERGE_WINDOW]
+        match = min(near, key=lambda w: abs(datetime.fromisoformat(w["start"]) - p["_t"]), default=None)
+        if match:
+            for k in ("duration_min", "distance_m", "kcal", "activity"):
+                if match[k] is None:
+                    match[k] = p[k]
+            if p["sources"][0] not in match["sources"]:
+                match["sources"] = [*match["sources"], p["sources"][0]]
+        else:
+            out.append({k: v for k, v in p.items() if k != "_t"})
     return sorted(out, key=lambda w: (w["day"], w["start"] or ""))
 
 
 def weight(session: Session, start: date, end: date) -> list[dict]:
-    """Each Garmin weigh-in with the scale's body composition, oldest first."""
+    """Each weigh-in with its body composition, oldest first. A day with a Garmin scale weigh-in uses
+    only Garmin's, other days use the phone's (SOURCE_PRIORITY["weight"]). `source` says which."""
     g_to_lb = 2.20462 / 1000
     out = []
     for r in _raw(session, "garmin", ["weight_range"], start, end):
@@ -389,22 +570,72 @@ def weight(session: Session, start: date, end: date) -> list[dict]:
                 "body_water_pct": _dig(p, "bodyWater", "latestWeight.bodyWater"),
                 "muscle_mass_lb": round(muscle * g_to_lb, 1) if (muscle or 0) > 1000 else None,
                 "bone_mass_lb": round(bone * g_to_lb, 1) if (bone or 0) > 100 else None,
+                "source": "garmin",
             }
         )
     out.sort(key=lambda w: (w["day"], w["ts"]))
+    by_source: dict[str, dict[str, list[dict]]] = {"garmin": defaultdict(list)}
     for w in out:
         w.pop("ts")
+        by_source["garmin"][w["day"]].append(w)
+    by_source.update(_phone_weigh_ins(session, start, end))
+    best: dict[str, tuple[int, list[dict]]] = {}
+    for source, days in by_source.items():
+        rank = source_rank("weight", source)
+        for day, weigh_ins in days.items():
+            if day not in best or rank < best[day][0]:
+                best[day] = (rank, weigh_ins)
+    return [w for day in sorted(best) for w in best[day][1]]
+
+
+WEIGH_IN_WINDOW = timedelta(minutes=10)
+
+
+def _phone_weigh_ins(session: Session, start: date, end: date) -> dict[str, dict[str, list[dict]]]:
+    """Phone weigh-ins per platform and day, with body fat and lean mass recorded within 10 minutes.
+    The same weigh-in written by two apps within 10 minutes counts once. BMI uses the profile's height."""
+    from healthsync.tenancy import current_profile
+
+    height_m = (current_profile().height_cm or 0) / 100
+    rows = _phone(session, ["weight", "body_fat", "lean_mass"], start, end)
+    out: dict[str, dict[str, list[dict]]] = {}
+    for platform in PHONE:
+        mine = [r for r in rows if r.platform == platform]
+        kept: list = []
+        for w in (r for r in mine if r.type == "weight"):
+            if any(abs(w.start_ts - k.start_ts) <= WEIGH_IN_WINDOW for k in kept):
+                continue
+            kept.append(w)
+
+            def near(kind: str, w=w, mine=mine) -> float | None:
+                close = [r for r in mine if r.type == kind and abs(r.start_ts - w.start_ts) <= WEIGH_IN_WINDOW]
+                return min(close, key=lambda r: abs(r.start_ts - w.start_ts)).value if close else None
+
+            lb, lean = round(w.value, 1), near("lean_mass")
+            out.setdefault(platform, defaultdict(list))[w.day.isoformat()].append({
+                "day": w.day.isoformat(),
+                "weight_lb": lb,
+                "bmi": round(lb / 2.20462 / height_m**2, 1) if height_m else None,
+                "body_fat_pct": near("body_fat"),
+                "body_water_pct": None,
+                "muscle_mass_lb": None,
+                "bone_mass_lb": None,
+                "lean_mass_lb": round(lean, 1) if lean is not None else None,
+                "source": platform,
+            })
     return out
 
 
 def steps(session: Session, start: date, end: date) -> list[dict]:
-    """Garmin daily step counts."""
-    out = []
+    """Daily step counts, one source per day (SOURCE_PRIORITY["steps"]), Garmin, then the phone."""
+    by_source: dict[str, dict[str, dict]] = {"garmin": {}}
     for r in _raw(session, "garmin", ["steps_daily"], start, end):
         n = _dig(r.payload, "totalSteps")
         if n is not None:
-            out.append({"day": r.day.isoformat(), "steps": int(n)})
-    return out
+            by_source["garmin"][r.day.isoformat()] = {"day": r.day.isoformat(), "steps": int(n)}
+    for platform, days in _phone_totals(session, "steps", start, end).items():
+        by_source[platform] = {d: {"day": d, "steps": int(round(v))} for d, v in days.items()}
+    return _prefer("steps", by_source)
 
 
 def intensity_minutes(session: Session, start: date, end: date) -> list[dict]:
@@ -421,19 +652,24 @@ def intensity_minutes(session: Session, start: date, end: date) -> list[dict]:
 
 
 def spo2(session: Session, start: date, end: date) -> list[dict]:
-    """Oura nightly average blood oxygen and breathing disturbance index."""
-    out = []
+    """Nightly average blood oxygen and breathing disturbance index from Oura, and the phone's average
+    blood oxygen for days Oura has none (SOURCE_PRIORITY["spo2"])."""
+    by_source: dict[str, dict[str, dict]] = {"oura": {}}
     for r in _raw(session, "oura", ["daily_spo2"], start, end):
         avg = _dig(r.payload, "spo2_percentage.average")
         bdi = _dig(r.payload, "breathing_disturbance_index")
         if avg or bdi is not None:
-            out.append({"day": r.day.isoformat(), "spo2_avg_pct": avg or None, "breathing_disturbance_index": bdi})
-    return out
+            by_source["oura"][r.day.isoformat()] = {"day": r.day.isoformat(), "spo2_avg_pct": avg or None,
+                                                    "breathing_disturbance_index": bdi}
+    for platform, days in _phone_means(session, "spo2", start, end).items():
+        by_source[platform] = {d: {"day": d, "spo2_avg_pct": v, "breathing_disturbance_index": None} for d, v in days.items()}
+    return _prefer("spo2", by_source)
 
 
 def sleep_stages(session: Session, start: date, end: date) -> list[dict]:
-    """Oura main sleep per night: deep, REM and light minutes and their share of total sleep."""
-    out = []
+    """Main sleep per night, deep, REM and light minutes and their share of total sleep. Oura first,
+    then the phone's staged sleep for nights Oura missed (SOURCE_PRIORITY["sleep"])."""
+    out: list[dict] = []
     for r in _raw(session, "oura", ["sleep"], start, end):
         p = r.payload
         if p.get("type") not in (None, "long_sleep"):
@@ -452,7 +688,16 @@ def sleep_stages(session: Session, start: date, end: date) -> list[dict]:
                 "rem_pct": round(100 * rem / total, 1),
             }
         )
-    return out
+    by_source: dict[str, dict[str, dict]] = {"oura": {o["day"]: o for o in out}}
+    for platform, nights in _phone_nights(session, start, end).items():
+        for day, n in nights.items():
+            total = n["asleep_min"]
+            if total < 180 or not (n["deep_min"] or n["rem_min"]):
+                continue  # short, or no stages recorded
+            by_source.setdefault(platform, {})[day] = {
+                "day": day, "deep_min": round(n["deep_min"]), "rem_min": round(n["rem_min"]), "light_min": round(n["light_min"]),
+                "deep_pct": round(100 * n["deep_min"] / total, 1), "rem_pct": round(100 * n["rem_min"] / total, 1)}
+    return _prefer("sleep", by_source)
 
 
 def blood_pressure(session: Session, start: date, end: date) -> list[dict]:
@@ -470,18 +715,26 @@ def blood_pressure(session: Session, start: date, end: date) -> list[dict]:
 
 
 def fitness(session: Session, start: date, end: date) -> list[dict]:
-    out = []
+    """Garmin VO2 max and overnight HRV, Oura VO2 max and vascular age, and the phone's VO2 max for days
+    Garmin has none (SOURCE_PRIORITY["vo2max"]). Rows are per day and kind, and `source` says where each came from."""
+    out: list[dict] = []
     for r in _raw(session, "garmin", ["vo2max_daily", "hrv_daily"], start, end):
         p = r.payload
         if r.kind == "vo2max_daily":
-            out.append({"day": r.day.isoformat(), "vo2max": _dig(p, "generic.vo2MaxPreciseValue", "generic.vo2MaxValue", "vo2MaxValue")})
+            out.append({"day": r.day.isoformat(), "vo2max": _dig(p, "generic.vo2MaxPreciseValue", "generic.vo2MaxValue", "vo2MaxValue"),
+                        "source": "garmin"})
         else:
-            out.append({"day": r.day.isoformat(), "hrv_last_night_ms": _dig(p, "lastNightAvg", "hrvSummary.lastNightAvg")})
+            out.append({"day": r.day.isoformat(), "hrv_last_night_ms": _dig(p, "lastNightAvg", "hrvSummary.lastNightAvg"),
+                        "source": "garmin"})
     for r in _raw(session, "oura", ["vO2_max", "daily_cardiovascular_age"], start, end):
         p = r.payload
         out.append(
-            {"day": r.day.isoformat(), "oura_vo2max": p.get("vo2_max"), "oura_vascular_age": p.get("vascular_age")}
+            {"day": r.day.isoformat(), "oura_vo2max": p.get("vo2_max"), "oura_vascular_age": p.get("vascular_age"), "source": "oura"}
         )
+    by_source: dict[str, dict[str, dict]] = {"garmin": {f["day"]: f for f in out if f.get("vo2max") is not None}}
+    for platform, days in _phone_means(session, "vo2max", start, end).items():
+        by_source[platform] = {d: {"day": d, "vo2max": v} for d, v in days.items()}
+    out += [f for f in _prefer("vo2max", by_source) if f["source"] != "garmin"]
     return sorted(out, key=lambda x: x["day"])
 
 
@@ -566,11 +819,16 @@ SOURCES = {
     "oura": ("Oura ring", "Sleep, readiness, HRV, overnight heart rate, blood oxygen, workouts"),
     "garmin": ("Garmin", "Steps, intensity minutes, VO2 max, weight and body composition, sleep, workouts"),
     "garmin_bp": ("Garmin blood pressure", "Index BPM cuff readings, through Garmin Connect"),
+    "apple_health": ("Apple Health", "Glucose, steps, heart rate, HRV, sleep, workouts, weight, blood pressure and more, sent by the healthsync app on iPhone"),
+    "health_connect": ("Health Connect", "Glucose, steps, heart rate, HRV, sleep, workouts, weight, blood pressure and more, sent by the healthsync app on Android"),
 }
+PHONE_HINT = "Open the healthsync app on your phone and check that it may still read your health data."
 FIX_HINTS = {
     "oura": "Reconnect Oura on the Connections page.",
     "garmin": "Check the Garmin key on the Connections page; keys expire after at most a year.",
     "garmin_bp": "Garmin's sign-in may have expired or changed. Sign in again on the Connections page.",
+    "apple_health": PHONE_HINT,
+    "health_connect": PHONE_HINT,
 }
 
 
@@ -585,6 +843,10 @@ def sync_status(session: Session) -> list[dict]:
         "garmin": session.scalar(select(func.max(RawRecord.day)).where(RawRecord.source == "garmin")),
         "garmin_bp": session.scalar(select(func.max(BloodPressure.ts))),
     }
+    from healthsync.ingest import latest_day
+
+    for platform in PHONE:
+        newest[platform] = latest_day(session, platform)
     out = []
     for s in session.scalars(select(SyncState).order_by(SyncState.source)):
         label, brings = SOURCES.get(s.source, (s.source, ""))
@@ -604,13 +866,15 @@ def sync_status(session: Session) -> list[dict]:
 
 
 STALE_AFTER = timedelta(hours=26)  # two syncs a day, so a day with no success means something is off
+PHONE_STALE_AFTER = timedelta(days=2)  # the app sends when the phone lets it, so allow longer
 
 
 def connection_health(status: dict | None, connected: bool, now: datetime | None = None) -> dict:
     """A traffic light for one source, from its credentials and its last sync.
 
-    level is "ok" (connected and syncing), "stale" (connected, but no success in over a day),
-    "error" (the last sync failed, so it needs fixing) or "off" (not connected)."""
+    level is "ok" (connected and syncing), "stale" (connected, but no success in over a day, or
+    for Apple Health and Health Connect nothing received from the app in 2 days), "error" (the last
+    sync failed, so it needs fixing) or "off" (not connected)."""
     if not connected:
         return {"level": "off", "label": "Not connected"}
     status = status or {}
@@ -621,7 +885,10 @@ def connection_health(status: dict | None, connected: bool, now: datetime | None
         return {"level": "stale", "label": "Waiting for first sync"}
     last_dt = datetime.fromisoformat(last)
     now = now or datetime.now(last_dt.tzinfo)
-    if now - last_dt > STALE_AFTER:
+    if status.get("source") in PHONE:
+        if now - last_dt > PHONE_STALE_AFTER:
+            return {"level": "stale", "label": "Nothing received in 2 days"}
+    elif now - last_dt > STALE_AFTER:
         return {"level": "stale", "label": "Not syncing"}
     return {"level": "ok", "label": "Healthy"}
 
@@ -888,7 +1155,7 @@ ACTIVITY_KEYS = ("avg_steps", "intensity_minutes_per_week", "workouts")
 
 def _activity_averages(session: Session, start: date, end: date, days: int) -> dict:
     daily = activity(session, start, end)
-    per_day = [d.get("steps_garmin") if d.get("steps_garmin") is not None else d.get("steps_oura") for d in daily]
+    per_day = [next((d[k] for k in ("steps_garmin", "steps_oura", "steps_phone") if d.get(k) is not None), None) for d in daily]
     im = intensity_minutes(session, start, end)
     sessions = workouts(session, start, end)
     vo2 = [f["vo2max"] for f in fitness(session, start, end) if f.get("vo2max") is not None]

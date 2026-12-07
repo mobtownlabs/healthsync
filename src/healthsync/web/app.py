@@ -142,6 +142,12 @@ the unofficial python-garminconnect library, which signs in the way the Garmin C
 sign-in, this card turns red and the home page says so.</p></details>
 </section>
 
+{% for src in ('apple_health', 'health_connect') if connected.get(src) %}
+<section class=card>{{ head(status[src].label, health[src], src|replace('_', '-')) }}
+<p>{{ status[src].brings }}.</p>{{ synced(src) }}
+<p class=muted>The app sends new data in the background. To stop, turn off its access in {{ 'the Health app' if src == 'apple_health' else 'Health Connect' }} on your phone.</p>
+</section>{% endfor %}
+
 <section class=card>{{ head('Claude', {'level': 'ok' if claude.connected else 'off', 'label': 'Connected' if claude.connected else 'Not connected'}, 'claude') }}
 <p>Lets Claude read your data and add lab results and blood pressure readings.</p>
 {% if not claude.connected %}<p>In Claude, open Settings, then Connectors, choose Add custom connector, and paste this address. Sign in with your healthsync email and password when asked.</p>{% endif %}

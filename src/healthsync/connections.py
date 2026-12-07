@@ -1,4 +1,5 @@
-"""Connections to Oura and Garmin: their status lights and the steps to connect each one.
+"""Connections to Oura and Garmin: their status lights and the steps to connect each one. Apple
+Health and Health Connect are listed with their lights once the healthsync app has sent data.
 
 The web Connections page and /api/v1/connections both call these, so the two never drift apart.
 Everything acts for the signed-in user (healthsync.tenancy) and their own token store.
@@ -38,6 +39,8 @@ def overview(session) -> dict:
         "garmin": bool(key.get("key")),
         "garmin_bp": bool((store.load(garmin_bp.TOKEN_NAME) or {}).get("tokens")),
     }
+    # Apple Health and Health Connect appear once the app has sent something from them.
+    connected.update({p: True for p in queries.PHONE if p in status})
     health = {src: queries.connection_health(status.get(src), connected[src]) for src in connected}
     summary = "ok" if all(h["level"] == "ok" for h in health.values()) else (
         "error" if any(h["level"] == "error" for h in health.values()) else "stale")

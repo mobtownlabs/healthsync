@@ -32,6 +32,10 @@ def instructions(settings=None) -> str:
     return """The signed-in user's personal health data: Stelo CGM glucose (every 5 min), meals logged in
 Stelo with descriptions (with estimated calories and macros; meal_trends shows them over time), Oura sleep/readiness/HRV/activity/blood oxygen, Garmin steps, intensity
 minutes, VO2 max, weight and body composition, blood pressure, medication doses and lab results.
+The healthsync phone app may also send Apple Health or Health Connect data. The tools already merge it,
+one source per day (Oura then Garmin for sleep, HRV and heart rate, Garmin for steps and weight,
+Clarity for glucose, the phone filling the days the others miss), and rows carry `source`.
+Apple's HRV (hrv_sdnn_ms) is SDNN, not comparable with Oura's RMSSD.
 Call `my_profile` for the user's time zone, age, sex and medications before interpreting results.
 Dates are ISO (YYYY-MM-DD) in the user's time zone. Glucose is mg/dL. Prefer the specific tools;
 use run_sql only when none fits. To load lab results from a patient portal, reports or a

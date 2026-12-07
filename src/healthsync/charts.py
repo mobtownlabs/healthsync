@@ -409,6 +409,15 @@ def _simple_line(cid, title, subtitle, name, unit, points, col_names) -> dict:
     }
 
 
+PHONE_NAMES = {"apple_health": "Apple Health", "health_connect": "Health Connect"}
+
+
+def _with_phone(subtitle: str, rows: list[dict]) -> str:
+    """Say so in a subtitle when the phone filled days the named source missed."""
+    names = [PHONE_NAMES[p] for p in queries.PHONE if any(r.get("source") == p for r in rows)]
+    return f"{subtitle}; {' and '.join(names)} on other days" if names else subtitle
+
+
 def body_tab(session: Session, today: date | None = None) -> list[dict]:
     end = today or date.today()
     start = date(2000, 1, 1)
@@ -435,7 +444,7 @@ def body_tab(session: Session, today: date | None = None) -> list[dict]:
                 per_day[day].append(v)
             pts = [[d, _r(statistics.fmean(v))] for d, v in sorted(per_day.items())]  # one point a day; table keeps all
             if len(pts) >= 2:
-                spec = _simple_line(cid, title, sub_ + ("; daily average when weighed more than once" if len(every) > len(pts) else ""),
+                spec = _simple_line(cid, title, _with_phone(sub_, weights) + ("; daily average when weighed more than once" if len(every) > len(pts) else ""),
                                     name, unit, pts, ["Day", f"{name} ({unit})"])
                 spec["table"]["rows"] = every
                 charts.append(_zoned(spec, metric))
@@ -460,12 +469,12 @@ def body_tab(session: Session, today: date | None = None) -> list[dict]:
     if vo2 or rhr or hrv:
         section("Heart and fitness")
     if vo2:
-        charts.append(_zoned(_simple_line("vo2max", "VO2 max", "Garmin estimate, ml/kg/min", "VO2 max", "ml/kg/min", vo2, ["Day", "VO2 max"]), "vo2max"))
+        charts.append(_zoned(_simple_line("vo2max", "VO2 max", _with_phone("Garmin estimate, ml/kg/min", fit), "VO2 max", "ml/kg/min", vo2, ["Day", "VO2 max"]), "vo2max"))
     if rhr:
-        charts.append(_zoned(_simple_line("resting-hr", "Resting heart rate", "Oura lowest overnight heart rate, weekly mean, bpm",
+        charts.append(_zoned(_simple_line("resting-hr", "Resting heart rate", _with_phone("Oura lowest overnight heart rate, weekly mean, bpm", nights),
                                           "Resting HR", "bpm", rhr, ["Week of", "bpm"]), "lowest_hr"))
     if hrv:
-        charts.append(_zoned(_simple_line("hrv", "Heart rate variability", "Oura overnight average HRV (RMSSD), weekly mean, ms",
+        charts.append(_zoned(_simple_line("hrv", "Heart rate variability", _with_phone("Oura overnight average HRV (RMSSD), weekly mean, ms", nights),
                                           "HRV", "ms", hrv, ["Week of", "ms"]), "hrv"))
 
     sleep = _weekly_mean([(as_day(n), n.get("sleep_hours")) for n in nights])
@@ -480,19 +489,19 @@ def body_tab(session: Session, today: date | None = None) -> list[dict]:
     if sleep or stages or oxygen:
         section("Sleep")
     if sleep:
-        charts.append(_zoned(_simple_line("sleep", "Sleep", "Oura total sleep per night, weekly mean, hours", "Sleep", "h", sleep,
+        charts.append(_zoned(_simple_line("sleep", "Sleep", _with_phone("Oura total sleep per night, weekly mean, hours", nights), "Sleep", "h", sleep,
                                           ["Week of", "Hours"]), "sleep_hours"))
     if stages:
         for key, cid, title, metric in (("deep_pct", "deep-sleep", "Deep sleep", "deep_pct"), ("rem_pct", "rem-sleep", "REM sleep", "rem_pct")):
             pts = _weekly_mean([(date.fromisoformat(n["day"]), n[key]) for n in stages])
-            spec = _simple_line(cid, title, "Oura estimate, share of total sleep, weekly mean, %", title, "%", pts, ["Week of", "%"])
+            spec = _simple_line(cid, title, _with_phone("Oura estimate, share of total sleep, weekly mean, %", stages), title, "%", pts, ["Week of", "%"])
             minutes = key.replace("_pct", "_min")
             spec["table"] = {"columns": ["Night", "% of sleep", "Minutes"], "rows": [[n["day"], n[key], n[minutes]] for n in stages]}
             charts.append(_zoned(spec, metric))
     if oxygen:
         pts = _weekly_mean([(date.fromisoformat(o["day"]), o["spo2_avg_pct"]) for o in oxygen])
         if pts:
-            spec = _simple_line("spo2", "Overnight blood oxygen", "Oura nightly average SpO2, weekly mean, %", "SpO2", "%", pts, ["Week of", "%"])
+            spec = _simple_line("spo2", "Overnight blood oxygen", _with_phone("Oura nightly average SpO2, weekly mean, %", oxygen), "SpO2", "%", pts, ["Week of", "%"])
             spec["table"] = {"columns": ["Night", "Average SpO2 %", "Breathing disturbance index"],
                              "rows": [[o["day"], o["spo2_avg_pct"], o["breathing_disturbance_index"]] for o in oxygen]}
             charts.append(_zoned(spec, "spo2"))
@@ -507,7 +516,7 @@ def body_tab(session: Session, today: date | None = None) -> list[dict]:
         section("Activity")
     if step_days:
         pts = _weekly_mean([(date.fromisoformat(d["day"]), d["steps"]) for d in step_days])
-        spec = _simple_line("steps", "Daily steps", "Garmin, average steps per day each week", "Steps", "steps", pts, ["Week of", "Steps per day"])
+        spec = _simple_line("steps", "Daily steps", _with_phone("Garmin, average steps per day each week", step_days), "Steps", "steps", pts, ["Week of", "Steps per day"])
         spec["y"]["min"] = 0
         charts.append(_zoned(spec, "steps"))
     if intensity:
