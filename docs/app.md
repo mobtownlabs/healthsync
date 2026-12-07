@@ -12,7 +12,7 @@ The app is in its first version. It is not in the App Store or Google Play yet.
 ## What it does
 
 - **Home.** How your recent days compare with the weeks before, as tiles with a change, a zone and a small trend line. Below them, your connections with their status lights, recent uploads, recent doses and the readout. Pull down to refresh.
-- **Charts and Meals.** The chart data and your meals with their glucose response, as tables for now. Drawn charts come in a later version.
+- **Charts and Meals.** The same charts as the website. Charts has tabs for Glucose, Body and fitness, and Labs. Meals shows the meal charts, then every meal with its glucose response. Press and drag on a chart to read its values, and tap **Show the numbers** for the table.
 - **Doses.** Log a dose and see the ones you logged. A second dose of the same medication within 6 hours counts as the same dose, and the app says so.
 - **Connections.** Status lights for Oura, Garmin, Garmin blood pressure and Claude. Connect Oura, save your Garmin key, and sign in to Garmin Connect with its one-time code.
 - **Profile.** Your details, password and Anthropic API key. Export everything as a zip, or delete your account.

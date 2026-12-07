@@ -4,7 +4,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { unwrap } from '@/api/client';
 import { useApi } from '@/api/useApi';
 import { useAuth } from '@/auth/AuthProvider';
-import { AppText, Card, EmptyState, ErrorBanner, Notice, Screen } from '@/components/ui';
+import { ChartHeading, ChartList, type AnySpec } from '@/charts';
+import { AppText, Card, EmptyState, ErrorBanner, Screen } from '@/components/ui';
 import { formatDateTime, formatNumber } from '@/lib/format';
 import { radius, space, useTheme } from '@/theme';
 
@@ -19,7 +20,10 @@ type Meal = {
   carbs_g?: number | null;
 };
 
-/** Meals with their glucose response, as a list. The meal charts arrive in hs-kuc.5. */
+/**
+ * The meals charts (rise by food, before and after, carbs, weekly trends), drawn from the same
+ * specs as the website's Meals tab, then every meal with its glucose response.
+ */
 export default function MealsScreen() {
   const { api } = useAuth();
   const theme = useTheme();
@@ -28,6 +32,9 @@ export default function MealsScreen() {
     () => unwrap(api.GET('/api/v1/meals', { params: { query: { sort } } })) as Promise<Meal[]>,
     sort,
   );
+  const charts = useApi((a) =>
+    unwrap(a.GET('/api/v1/charts/{tab}', { params: { path: { tab: 'meals' } } })),
+  );
 
   return (
     <Screen
@@ -35,9 +42,18 @@ export default function MealsScreen() {
       subtitle="Each logged meal with the glucose before it and its peak within 2 hours."
       loading={loading && !data}
       refreshing={refreshing}
-      onRefresh={() => reload({ refreshing: true })}
+      onRefresh={() => {
+        void charts.reload();
+        return reload({ refreshing: true });
+      }}
     >
-      <Notice message="Meal charts, with rises by food and trends by week, are coming in the next release." />
+      {charts.error ? <ErrorBanner message={charts.error} onRetry={() => charts.reload()} /> : null}
+      {charts.data?.specs.length ? (
+        <>
+          <ChartList specs={charts.data.specs as AnySpec[]} />
+          <ChartHeading title="Every meal" />
+        </>
+      ) : null}
       <View style={styles.sort} accessibilityRole="radiogroup" accessibilityLabel="Sort meals">
         {(
           [

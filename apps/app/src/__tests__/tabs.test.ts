@@ -52,6 +52,7 @@ describe('hrefForLink', () => {
       params: { tab: 'glucose' },
     });
     expect(hrefForLink('charts')).toBe('/charts');
+    expect(hrefForLink('charts/meals')).toBe('/meals');
     expect(hrefForLink('doses')).toBe('/doses');
     expect(hrefForLink('uploads')).toBe('/upload');
   });

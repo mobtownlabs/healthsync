@@ -59,6 +59,8 @@ export function hrefForLink(link: string | null | undefined): Href | null {
   const [section, sub] = link.split('/');
   switch (section) {
     case 'charts':
+      // The meals charts are on the Meals screen.
+      if (sub === 'meals') return '/meals';
       return sub ? { pathname: '/charts', params: { tab: sub } } : '/charts';
     case 'meals':
       return '/meals';

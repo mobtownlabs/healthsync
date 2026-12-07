@@ -1,0 +1,517 @@
+[
+  {
+    "type": "heading",
+    "id": "labs-0",
+    "title": "Glucose and insulin"
+  },
+  {
+    "type": "line",
+    "id": "lab-hemoglobin-a1c",
+    "title": "Hemoglobin A1c",
+    "subtitle": "4 results, Mar 2025 to Sep 2026, %; lab reference <5.7",
+    "x": {
+      "kind": "date"
+    },
+    "y": {
+      "unit": "%"
+    },
+    "series": [
+      {
+        "name": "Hemoglobin A1c",
+        "role": "primary",
+        "points": [
+          ["2025-03-10", 5.9],
+          ["2025-09-15", 5.8],
+          ["2026-03-02", 5.6],
+          ["2026-09-08", 5.5]
+        ],
+        "markers": true
+      }
+    ],
+    "refs": [],
+    "zones": [
+      {
+        "label": "Normal",
+        "max": 5.7,
+        "level": "good"
+      },
+      {
+        "label": "Prediabetes",
+        "min": 5.7,
+        "max": 6.5,
+        "level": "warning"
+      },
+      {
+        "label": "Diabetes",
+        "min": 6.5,
+        "level": "critical"
+      }
+    ],
+    "zone_source": "ADA Standards of Care in Diabetes, 2026",
+    "zone_url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12690183/",
+    "zone_note": "Diagnosis needs a confirming test; also used by the CDC and NIDDK",
+    "table": {
+      "columns": ["Collected", "Result", "Units", "Reference", "Flag"],
+      "rows": [
+        ["2025-03-10", "5.9", "%", "<5.7", ""],
+        ["2025-09-15", "5.8", "%", "<5.7", ""],
+        ["2026-03-02", "5.6", "%", "<5.7", ""],
+        ["2026-09-08", "5.5", "%", "<5.7", ""]
+      ]
+    }
+  },
+  {
+    "type": "line",
+    "id": "lab-glucose",
+    "title": "Glucose",
+    "subtitle": "4 results, Mar 2025 to Sep 2026, mg/dL; lab reference 65-99",
+    "x": {
+      "kind": "date"
+    },
+    "y": {
+      "unit": "mg/dL"
+    },
+    "series": [
+      {
+        "name": "Glucose",
+        "role": "primary",
+        "points": [
+          ["2025-03-10", 104.0],
+          ["2025-09-15", 99.0],
+          ["2026-03-02", 96.0],
+          ["2026-09-08", 94.0]
+        ],
+        "markers": true
+      }
+    ],
+    "refs": [],
+    "zones": [
+      {
+        "label": "Normal fasting",
+        "max": 100,
+        "level": "good"
+      },
+      {
+        "label": "Prediabetes (fasting)",
+        "min": 100,
+        "max": 126,
+        "level": "warning"
+      },
+      {
+        "label": "Diabetes (fasting)",
+        "min": 126,
+        "level": "critical"
+      }
+    ],
+    "zone_source": "ADA Standards of Care in Diabetes, 2026",
+    "zone_url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12690183/",
+    "zone_note": "Fasting thresholds (8 hours without calories); a non-fasting draw reads higher",
+    "table": {
+      "columns": ["Collected", "Result", "Units", "Reference", "Flag"],
+      "rows": [
+        ["2025-03-10", "104", "mg/dL", "65-99", ""],
+        ["2025-09-15", "99", "mg/dL", "65-99", ""],
+        ["2026-03-02", "96", "mg/dL", "65-99", ""],
+        ["2026-09-08", "94", "mg/dL", "65-99", ""]
+      ]
+    }
+  },
+  {
+    "type": "heading",
+    "id": "labs-3",
+    "title": "Lipids"
+  },
+  {
+    "type": "line",
+    "id": "lab-ldl-cholesterol",
+    "title": "LDL cholesterol",
+    "subtitle": "4 results, Mar 2025 to Sep 2026, mg/dL; lab reference <100",
+    "x": {
+      "kind": "date"
+    },
+    "y": {
+      "unit": "mg/dL"
+    },
+    "series": [
+      {
+        "name": "LDL cholesterol",
+        "role": "primary",
+        "points": [
+          ["2025-03-10", 131.0],
+          ["2025-09-15", 118.0],
+          ["2026-03-02", 104.0],
+          ["2026-09-08", 97.0]
+        ],
+        "markers": true
+      }
+    ],
+    "refs": [],
+    "zones": [
+      {
+        "label": "Optimal",
+        "max": 100,
+        "level": "good"
+      },
+      {
+        "label": "Near optimal",
+        "min": 100,
+        "max": 130,
+        "level": "warning"
+      },
+      {
+        "label": "Borderline high",
+        "min": 130,
+        "max": 160,
+        "level": "warning"
+      },
+      {
+        "label": "High",
+        "min": 160,
+        "max": 190,
+        "level": "serious"
+      },
+      {
+        "label": "Very high",
+        "min": 190,
+        "level": "critical"
+      }
+    ],
+    "zone_source": "NCEP Adult Treatment Panel III (NHLBI)",
+    "zone_url": "https://www.nhlbi.nih.gov/files/docs/guidelines/atglance.pdf",
+    "zone_note": "Screening bands for adults; the 2026 ACC/AHA guideline sets lower goals (70 or 55) for higher-risk people",
+    "table": {
+      "columns": ["Collected", "Result", "Units", "Reference", "Flag"],
+      "rows": [
+        ["2025-03-10", "131", "mg/dL", "<100", "H"],
+        ["2025-09-15", "118", "mg/dL", "<100", ""],
+        ["2026-03-02", "104", "mg/dL", "<100", ""],
+        ["2026-09-08", "97", "mg/dL", "<100", ""]
+      ]
+    }
+  },
+  {
+    "type": "line",
+    "id": "lab-hdl-cholesterol",
+    "title": "HDL cholesterol",
+    "subtitle": "4 results, Mar 2025 to Sep 2026, mg/dL; lab reference >=50",
+    "x": {
+      "kind": "date"
+    },
+    "y": {
+      "unit": "mg/dL"
+    },
+    "series": [
+      {
+        "name": "HDL cholesterol",
+        "role": "primary",
+        "points": [
+          ["2025-03-10", 52.0],
+          ["2025-09-15", 55.0],
+          ["2026-03-02", 54.0],
+          ["2026-09-08", 58.0]
+        ],
+        "markers": true
+      }
+    ],
+    "refs": [],
+    "zones": [
+      {
+        "label": "Low",
+        "max": 50,
+        "level": "serious"
+      },
+      {
+        "label": "Normal",
+        "min": 50,
+        "max": 60,
+        "level": "good"
+      },
+      {
+        "label": "High, protective",
+        "min": 60,
+        "level": "good"
+      }
+    ],
+    "zone_source": "National Lipid Association 2015; MedlinePlus; CDC",
+    "zone_url": "https://medlineplus.gov/lab-tests/cholesterol-levels/",
+    "zone_note": "There is no treatment target for raising HDL",
+    "table": {
+      "columns": ["Collected", "Result", "Units", "Reference", "Flag"],
+      "rows": [
+        ["2025-03-10", "52", "mg/dL", ">=50", ""],
+        ["2025-09-15", "55", "mg/dL", ">=50", ""],
+        ["2026-03-02", "54", "mg/dL", ">=50", ""],
+        ["2026-09-08", "58", "mg/dL", ">=50", ""]
+      ]
+    }
+  },
+  {
+    "type": "line",
+    "id": "lab-total-cholesterol",
+    "title": "Total cholesterol",
+    "subtitle": "4 results, Mar 2025 to Sep 2026, mg/dL; lab reference <200",
+    "x": {
+      "kind": "date"
+    },
+    "y": {
+      "unit": "mg/dL"
+    },
+    "series": [
+      {
+        "name": "Total cholesterol",
+        "role": "primary",
+        "points": [
+          ["2025-03-10", 214.0],
+          ["2025-09-15", 201.0],
+          ["2026-03-02", 188.0],
+          ["2026-09-08", 180.0]
+        ],
+        "markers": true
+      }
+    ],
+    "refs": [],
+    "zones": [
+      {
+        "label": "Desirable",
+        "max": 200,
+        "level": "good"
+      },
+      {
+        "label": "Borderline high",
+        "min": 200,
+        "max": 240,
+        "level": "warning"
+      },
+      {
+        "label": "High",
+        "min": 240,
+        "level": "serious"
+      }
+    ],
+    "zone_source": "NCEP Adult Treatment Panel III (NHLBI)",
+    "zone_url": "https://www.nhlbi.nih.gov/files/docs/guidelines/atglance.pdf",
+    "zone_note": "",
+    "table": {
+      "columns": ["Collected", "Result", "Units", "Reference", "Flag"],
+      "rows": [
+        ["2025-03-10", "214", "mg/dL", "<200", ""],
+        ["2025-09-15", "201", "mg/dL", "<200", ""],
+        ["2026-03-02", "188", "mg/dL", "<200", ""],
+        ["2026-09-08", "180", "mg/dL", "<200", ""]
+      ]
+    }
+  },
+  {
+    "type": "line",
+    "id": "lab-non-hdl-cholesterol",
+    "title": "Non-HDL cholesterol",
+    "subtitle": "4 results, Mar 2025 to Sep 2026, mg/dL; lab reference <130; hollow points are calculated as total minus HDL",
+    "x": {
+      "kind": "date"
+    },
+    "y": {
+      "unit": "mg/dL"
+    },
+    "series": [
+      {
+        "name": "Non-HDL cholesterol",
+        "role": "primary",
+        "points": [
+          ["2025-03-10", 162.0, "calc"],
+          ["2025-09-15", 146.0, "calc"],
+          ["2026-03-02", 134.0, "calc"],
+          ["2026-09-08", 122.0]
+        ],
+        "markers": true
+      }
+    ],
+    "refs": [],
+    "zones": [
+      {
+        "label": "Desirable",
+        "max": 130,
+        "level": "good"
+      },
+      {
+        "label": "Above desirable",
+        "min": 130,
+        "max": 160,
+        "level": "warning"
+      },
+      {
+        "label": "Borderline high",
+        "min": 160,
+        "max": 190,
+        "level": "warning"
+      },
+      {
+        "label": "High",
+        "min": 190,
+        "max": 220,
+        "level": "serious"
+      },
+      {
+        "label": "Very high",
+        "min": 220,
+        "level": "critical"
+      }
+    ],
+    "zone_source": "National Lipid Association recommendations, 2015",
+    "zone_url": "https://www.lipid.org/",
+    "zone_note": "Total cholesterol minus HDL; the 2026 ACC/AHA goals are 130, 100 or 85 depending on risk",
+    "table": {
+      "columns": ["Collected", "Result", "Units", "Reference", "Flag"],
+      "rows": [
+        ["2025-03-10", "162", "mg/dL", "", "calculated"],
+        ["2025-09-15", "146", "mg/dL", "", "calculated"],
+        ["2026-03-02", "134", "mg/dL", "", "calculated"],
+        ["2026-09-08", "122", "mg/dL", "<130", ""]
+      ]
+    }
+  },
+  {
+    "type": "heading",
+    "id": "labs-8",
+    "title": "Vitamins and minerals"
+  },
+  {
+    "type": "line",
+    "id": "lab-vitamin-d-25-oh",
+    "title": "Vitamin D, 25-OH",
+    "subtitle": "3 results, Mar 2025 to Mar 2026, ng/mL; lab reference 30-100",
+    "x": {
+      "kind": "date"
+    },
+    "y": {
+      "unit": "ng/mL"
+    },
+    "series": [
+      {
+        "name": "Vitamin D, 25-OH",
+        "role": "primary",
+        "points": [
+          ["2025-03-10", 24.0],
+          ["2025-09-15", 33.0],
+          ["2026-03-02", 38.0]
+        ],
+        "markers": true
+      }
+    ],
+    "refs": [],
+    "zones": [
+      {
+        "label": "Deficient",
+        "max": 12,
+        "level": "serious"
+      },
+      {
+        "label": "Inadequate",
+        "min": 12,
+        "max": 20,
+        "level": "warning"
+      },
+      {
+        "label": "Adequate",
+        "min": 20,
+        "max": 50,
+        "level": "good"
+      },
+      {
+        "label": "High",
+        "min": 50,
+        "max": 60,
+        "level": "warning"
+      },
+      {
+        "label": "Very high",
+        "min": 60,
+        "level": "serious"
+      }
+    ],
+    "zone_source": "NIH Office of Dietary Supplements (Food and Nutrition Board)",
+    "zone_url": "https://ods.od.nih.gov/factsheets/VitaminD-HealthProfessional/",
+    "zone_note": "The Endocrine Society (2024) no longer endorses a 30 ng/mL target",
+    "table": {
+      "columns": ["Collected", "Result", "Units", "Reference", "Flag"],
+      "rows": [
+        ["2025-03-10", "24", "ng/mL", "30-100", ""],
+        ["2025-09-15", "33", "ng/mL", "30-100", ""],
+        ["2026-03-02", "38", "ng/mL", "30-100", ""]
+      ]
+    }
+  },
+  {
+    "type": "heading",
+    "id": "labs-10",
+    "title": "Other"
+  },
+  {
+    "type": "line",
+    "id": "lab-potassium",
+    "title": "Potassium",
+    "subtitle": "4 results, Mar 2025 to Sep 2026, mmol/L; lab reference 3.5-5.3",
+    "x": {
+      "kind": "date"
+    },
+    "y": {
+      "unit": "mmol/L"
+    },
+    "series": [
+      {
+        "name": "Potassium",
+        "role": "primary",
+        "points": [
+          ["2025-03-10", 4.1],
+          ["2025-09-15", 4.4],
+          ["2026-03-02", 4.0],
+          ["2026-09-08", 4.3]
+        ],
+        "markers": true
+      }
+    ],
+    "refs": [
+      {
+        "y": 3.5,
+        "label": "low end 3.5"
+      },
+      {
+        "y": 5.3,
+        "label": "high end 5.3"
+      }
+    ],
+    "zones": [],
+    "zone_source": "",
+    "zone_url": "",
+    "zone_note": "",
+    "table": {
+      "columns": ["Collected", "Result", "Units", "Reference", "Flag"],
+      "rows": [
+        ["2025-03-10", "4.1", "mmol/L", "3.5-5.3", ""],
+        ["2025-09-15", "4.4", "mmol/L", "3.5-5.3", ""],
+        ["2026-03-02", "4", "mmol/L", "3.5-5.3", ""],
+        ["2026-09-08", "4.3", "mmol/L", "3.5-5.3", ""]
+      ]
+    }
+  },
+  {
+    "type": "table",
+    "id": "labs-once",
+    "title": "Measured once",
+    "subtitle": "Tests with a single result so far; each gets a chart once it is measured again",
+    "table": {
+      "columns": ["Test", "Collected", "Result", "Units", "Zone", "Lab reference", "Flag"],
+      "rows": [
+        [
+          "TSH",
+          "2026-09-08",
+          "1.9",
+          "mIU/L",
+          "Normal (AACE/ATA hypothyroidism guideline, 2012)",
+          "0.45-4.5",
+          ""
+        ],
+        ["Urine color", "2026-03-02", "Yellow", "", "", "", ""]
+      ]
+    }
+  }
+]

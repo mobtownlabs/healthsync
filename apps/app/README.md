@@ -17,6 +17,7 @@ src/screens/            the screens themselves
 src/api/                generated types (schema.ts), the typed client, useApi
 src/auth/               OAuth sign-in with PKCE, token storage, refresh and sign-out
 src/components/ui/      the design system (Card, StatusLight, Tile, SectionHeader, Button, ...)
+src/charts/             draws the server's chart specs as SVG, like the website's charts.js
 src/navigation/tabs.ts  which tabs show, and the rule that only owners and admins see Admin
 src/theme/              light and dark palettes from the website, type sizes, spacing
 ```
@@ -100,12 +101,23 @@ npm run api:types
 
 Commit both files. `npm run api:check` (and CI) fails when they disagree.
 
+## Charts
+
+The Charts screen (Glucose, Body and fitness, Labs) and the top of the Meals screen draw the chart specs from `GET /api/v1/charts/{tab}`, the same ones `src/healthsync/charts.py` builds for the website. `src/charts/` is a port of the website's `charts.js` to react-native-svg: line charts (zones, bands, shaded spans, reference lines, calculated points, end labels), horizontal bars, dumbbells, scatter plots with a trend line, tiles, section headings and tables. Each card has its source line and a "Show the numbers" table. Press and drag on a chart for a crosshair and tooltip; on the web, hovering works too. Colours come from `charts.css`, with separate light and dark steps.
+
+The tests render fixtures in `src/charts/__fixtures__/`, which are `charts.build` output for made-up data. After changing `charts.py`, regenerate them from the repository root.
+
+```bash
+python -m tests.app_chart_fixtures
+```
+
+`tests/test_app_chart_fixtures.py` fails when the committed fixtures and `charts.build` differ in shape.
+
 ## Sign-in
 
 OAuth 2.1, authorization code with PKCE (S256), as the public client `healthsync-app`. The settings come from `GET /api/v1/auth/config`. Tokens are kept in the keychain or keystore (expo-secure-store) on phones, and in memory plus sessionStorage on the web. Refresh tokens rotate, so a refresh runs once at a time and its tokens are saved before use. A request that gets 401 refreshes once and retries; if that fails the app signs out. Sign-out calls `POST /api/v1/auth/revoke`.
 
 ## Left for later tasks
 
-- Charts drawn as SVG (hs-kuc.5). The Charts and Meals screens show the same data as tables for now.
 - Uploading from the app (hs-kuc.10). The Upload screen lists the history and links to the website.
 - Apple Health and Health Connect, notifications and store release are separate tasks.
