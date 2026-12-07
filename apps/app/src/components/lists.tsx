@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import type { Dose, SyncSource, UploadRecord } from '@/api/types';
 import { AppText, Card, StatusLight } from '@/components/ui';
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
+import { isRepeatMessage } from '@/lib/upload';
 import { space, useTheme } from '@/theme';
 
 function Row({ children }: { children: React.ReactNode }) {
@@ -72,7 +73,13 @@ export function UploadList({
           </View>
           <StatusLight
             level={u.status === 'ok' ? 'ok' : 'error'}
-            label={u.status === 'ok' ? 'Imported' : 'Failed'}
+            label={
+              u.status !== 'ok'
+                ? 'Failed'
+                : isRepeatMessage(u.summary)
+                  ? 'Already imported'
+                  : 'Imported'
+            }
           />
         </Row>
       ))}
