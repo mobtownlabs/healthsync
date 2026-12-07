@@ -88,9 +88,12 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     typedRoutes: false,
     reactCompiler: true,
   },
+  // The Expo (EAS) project builds run under, owned by the company's Expo account.
+  owner: 'green-mountain-systems-ai-inc',
   extra: {
     ...config.extra,
     apiUrl,
     publisher: 'Green Mountain Systems AI Inc.',
+    eas: { projectId: '9cd85117-94ff-46a1-ade0-a2e2de9aaf1c' },
   },
 });
