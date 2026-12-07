@@ -1122,11 +1122,14 @@ def _readout_bp(session: Session, start: date, end: date) -> dict:
     }
 
 
-SLEEP_KEYS = ("sleep_hours", "sleep_score", "readiness_score", "hrv_ms_oura", "hrv_ms_garmin", "lowest_overnight_hr_bpm",
+SLEEP_KEYS = ("sleep_hours", "sleep_score", "readiness_score", "hrv_ms_oura", "hrv_ms_phone", "hrv_ms_garmin", "lowest_overnight_hr_bpm",
               "resting_hr_bpm_garmin")
 
 
 def _sleep_averages(session: Session, start: date, end: date) -> dict:
+    """Averages over the nights in the period. Each night comes from one source (SOURCE_PRIORITY),
+    so sleep hours and heart rate may mix Oura and phone nights; `sources` names them. HRV stays split
+    by source: hrv_ms_oura is Oura only, hrv_ms_phone is phone RMSSD (Health Connect) only."""
     nights = sleep_recovery(session, start, end)
     daily = activity(session, start, end)
     garmin_hrv = [f["hrv_last_night_ms"] for f in fitness(session, start, end) if f.get("hrv_last_night_ms") is not None]
@@ -1135,10 +1138,12 @@ def _sleep_averages(session: Session, start: date, end: date) -> dict:
         "sleep_hours": _mean((n.get("sleep_hours") for n in nights), 2),
         "sleep_score": _mean(n.get("sleep_score") for n in nights),
         "readiness_score": _mean(n.get("readiness_score") for n in nights),
-        "hrv_ms_oura": _mean(n.get("avg_hrv_ms") for n in nights),
+        "hrv_ms_oura": _mean(n.get("avg_hrv_ms") for n in nights if n.get("source") == "oura"),
+        "hrv_ms_phone": _mean(n.get("avg_hrv_ms") for n in nights if n.get("source") in PHONE),
         "hrv_ms_garmin": _mean(garmin_hrv),
         "lowest_overnight_hr_bpm": _mean(n.get("lowest_hr_bpm") for n in nights),
         "resting_hr_bpm_garmin": _mean(d.get("resting_hr_bpm") for d in daily),
+        "sources": sorted({n["source"] for n in nights if n.get("source")}),
     }
 
 

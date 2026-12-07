@@ -11,12 +11,14 @@ blood pressure into `blood_pressure` (through vitals), following the duplicate r
 db/dedupe.py: phone readings fill gaps, and Clarity uploads and cuff readings win. The daily
 series in queries.py pick one source per day (queries.SOURCE_PRIORITY).
 
-Each batch is logged in `uploads` (kind apple_health_app or health_connect_app) and marks the
-platform's row in `sync_state`, which drives its status light.
+Batches are logged in `uploads` (kind apple_health_app or health_connect_app), one row per platform
+and local day with the day's running counts, and every batch marks the platform's row in
+`sync_state`, which drives its status light.
 """
 
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -329,7 +331,6 @@ def mark_synced(session, platform: str) -> None:
 def ingest(session, platform: str, samples: list[dict], app_version: str = "", size_bytes: int | None = None,
            now: datetime | None = None) -> dict:
     """Check, convert and store a batch from one platform, then log it. See the module docstring."""
-    from healthsync import queries
     from healthsync.db.models import PhoneSample
     from healthsync.db.upsert import insert_ignore
     from healthsync.tenancy import current_profile
@@ -372,17 +373,76 @@ def ingest(session, platform: str, samples: list[dict], app_version: str = "", s
               "rejected": rejected, "stored_by_type": by_type, "glucose_readings_added": glucose_added,
               "blood_pressure_added": bp_added}
     if samples:
-        summary = f"{len(new)} samples stored, {result['duplicates']} already stored, {len(rejected)} rejected"
-        if glucose_added or bp_added:
-            summary += f" ({glucose_added} glucose readings and {bp_added} blood pressure readings added)"
-        queries.record_upload(
-            session, kind=LOG_KINDS[platform], filename="", size_bytes=size_bytes,
-            status="failed" if rejected and not rows else "ok",
-            summary=summary + (f". App {app_version}." if app_version else "."),
-            error="; ".join(f"sample {r['index']} ({r['type']}): {r['reason']}" for r in rejected[:10]),
-        )
+        _log_batch(session, platform, tz, now, result, bool(rows), app_version, size_bytes)
     session.flush()
     return result
+
+
+# ---------------------------------------------------------------- the upload log, one row a day
+
+
+_COUNTS = re.compile(r"(\d+) batch(?:es)? today\. (\d+) samples stored(?: \(([^)]*)\))?, (\d+) already stored, (\d+) rejected\. "
+                     r"(\d+) glucose readings and (\d+) blood pressure readings added\.")
+
+
+def day_totals(summary: str) -> dict:
+    """The running counts kept in a day's log summary (written by _summary)."""
+    m = _COUNTS.match(summary or "")
+    if not m:
+        return {"batches": 0, "stored": 0, "by_type": {}, "duplicates": 0, "rejected": 0, "glucose": 0, "bp": 0}
+    by_type = {}
+    for part in filter(None, (m.group(3) or "").split(", ")):
+        name, _, n = part.rpartition(" ")
+        by_type[name] = int(n)
+    return {"batches": int(m.group(1)), "stored": int(m.group(2)), "by_type": by_type, "duplicates": int(m.group(4)),
+            "rejected": int(m.group(5)), "glucose": int(m.group(6)), "bp": int(m.group(7))}
+
+
+def _summary(t: dict, app_version: str) -> str:
+    types = ", ".join(f"{k} {v}" for k, v in sorted(t["by_type"].items()))
+    return (f"{t['batches']} {'batch' if t['batches'] == 1 else 'batches'} today. {t['stored']} samples stored"
+            f"{f' ({types})' if types else ''}, {t['duplicates']} already stored, {t['rejected']} rejected. "
+            f"{t['glucose']} glucose readings and {t['bp']} blood pressure readings added."
+            + (f" App {app_version}." if app_version else ""))
+
+
+def _log_batch(session, platform: str, tz: ZoneInfo, now: datetime | None, result: dict, any_valid: bool,
+               app_version: str, size_bytes: int | None) -> None:
+    """Keep one upload log row per platform and local day. The day's first batch creates it, and later
+    batches add their counts to it and move its time forward, so hourly batches never crowd out real
+    uploads. sync_state is marked on every batch elsewhere."""
+    from healthsync.db.models import Upload
+
+    local_now = now.replace(tzinfo=tz) if now else datetime.now(tz)
+    row = session.scalars(select(Upload).where(Upload.kind == LOG_KINDS[platform]).order_by(Upload.id.desc()).limit(1)).first()
+    if row is not None:
+        last = row.uploaded_at
+        if last is None:
+            row = None
+        else:
+            last = last if last.tzinfo else last.replace(tzinfo=timezone.utc)
+            if last.astimezone(tz).date() != local_now.date():
+                row = None
+    t = day_totals(row.summary if row is not None else "")
+    t["batches"] += 1
+    t["stored"] += result["stored"]
+    t["duplicates"] += result["duplicates"]
+    t["rejected"] += len(result["rejected"])
+    t["glucose"] += result["glucose_readings_added"]
+    t["bp"] += result["blood_pressure_added"]
+    for k, v in result["stored_by_type"].items():
+        t["by_type"][k] = t["by_type"].get(k, 0) + v
+    if row is None:
+        row = Upload(kind=LOG_KINDS[platform], filename="", size_bytes=0, status="failed", summary="", error="")
+        session.add(row)
+    row.uploaded_at = local_now.astimezone(timezone.utc)
+    row.size_bytes = (row.size_bytes or 0) + (size_bytes or 0)
+    row.summary = _summary(t, app_version)
+    errors = "; ".join(f"sample {r['index']} ({r['type']}): {r['reason']}" for r in result["rejected"][:10])
+    if errors:
+        row.error = errors[:2000]  # the latest batch's reasons
+    # Failed only while every sample sent today was rejected.
+    row.status = "ok" if t["stored"] or t["duplicates"] or any_valid else "failed"
 
 
 def latest_day(session, platform: str) -> date | None:

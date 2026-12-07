@@ -283,7 +283,8 @@ input,button{{font:inherit;width:100%;padding:10px;margin-top:8px;box-sizing:bor
         take to a doctor's appointment, such as an endocrinology visit. Each section is compared with
         the same-length period before it: glucose (stats, weekly trend, highest and lowest hours,
         coverage), meals (largest and gentlest glucose rises, weekly trends), weight and body
-        composition, blood pressure with AHA/ACC categories, sleep and recovery, activity, medication
+        composition, blood pressure with AHA/ACC categories, sleep and recovery (HRV split by source,
+        hrv_ms_oura and hrv_ms_phone, with `sources` naming where the nights came from), activity, medication
         doses with gaps and dose changes, the latest labs with the previous result and guideline zone,
         data gaps and caveats. Sections with no data have has_data false.
         Present it as a concise, factual summary a clinician can scan: lead with what changed, list

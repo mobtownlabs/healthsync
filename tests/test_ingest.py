@@ -119,7 +119,7 @@ def test_one_users_token_never_reaches_another(web, two_users):  # noqa: F811
         assert {p.external_id for p in s.scalars(select(PhoneSample))} == {"shared-id"}
     with tenancy.as_user(other), session_scope() as s:
         assert [r["steps"] for r in queries.steps(s, DAY, DAY)] == [6234]
-        assert s.scalars(select(Upload.kind)).all() == ["apple_health_app", "apple_health_app"]
+        assert s.scalars(select(Upload.kind)).all() == ["apple_health_app"]  # two batches, one day, one log row
     mine = web.get("/api/v1/connections", headers=_h(_token(1)["access"])).json
     assert "apple_health" in mine["status"]
 
@@ -293,3 +293,45 @@ def test_website_shows_the_phone_connection(web):
     assert "Health Connect" in page and "Apple Health" not in page
     home = web.get("/").data.decode()
     assert "Health Connect" in home
+
+
+def test_one_upload_log_row_per_platform_and_day(db):
+    day1 = datetime.combine(DAY, datetime.min.time()).replace(hour=9)
+    with session_scope() as s:
+        ingest.ingest(s, "apple_health", [sample("heart_rate", "a", at("08:00"), value=60, unit="bpm"),
+                                          sample("bogus", "x", at("08:00"))], now=day1)
+    with session_scope() as s:
+        ingest.ingest(s, "apple_health", [sample("heart_rate", "a", at("08:00"), value=60, unit="bpm"),
+                                          sample("steps", "b", at("09:00"), end=at("09:10"), value=50, unit="count")],
+                      app_version="1.0.1", now=day1 + timedelta(hours=3))
+        ingest.ingest(s, "health_connect", [sample("heart_rate", "c", at("08:00"), value=61, unit="bpm")], now=day1)
+    with session_scope() as s:
+        rows = s.scalars(select(Upload).where(Upload.kind == "apple_health_app")).all()
+        assert len(rows) == 1
+        t = ingest.day_totals(rows[0].summary)
+        assert t == {"batches": 2, "stored": 2, "by_type": {"heart_rate": 1, "steps": 1}, "duplicates": 1, "rejected": 1,
+                     "glucose": 0, "bp": 0}
+        assert rows[0].summary.endswith("App 1.0.1.") and rows[0].status == "ok"
+        assert len(s.scalars(select(Upload)).all()) == 2  # Health Connect keeps its own row
+    with session_scope() as s:  # the next local day starts a new row
+        ingest.ingest(s, "apple_health", [sample("heart_rate", "d", at("08:00", DAY + timedelta(days=1)), value=62, unit="bpm")],
+                      now=day1 + timedelta(days=1))
+    with session_scope() as s:
+        rows = s.scalars(select(Upload).where(Upload.kind == "apple_health_app").order_by(Upload.id)).all()
+        assert [ingest.day_totals(r.summary)["stored"] for r in rows] == [2, 1]
+        assert s.scalars(select(SyncState.source).order_by(SyncState.source)).all() == ["apple_health", "health_connect"]
+
+
+def test_readout_keeps_hrv_sources_apart(db):
+    night2 = DAY + timedelta(days=1)
+    with session_scope() as s:
+        upsert_raw(s, [{"source": "oura", "kind": "sleep", "record_id": "s1", "day": DAY,
+                        "payload": {"type": "long_sleep", "total_sleep_duration": 7 * 3600, "average_hrv": 40}}])
+        ingest.ingest(s, "health_connect", [
+            sample("sleep", "sl", at("23:00", DAY), end=at("06:00", night2)),
+            sample("hrv_rmssd", "hv", at("02:00", night2), value=60, unit="ms"),
+        ])
+    with session_scope() as s:
+        sl = queries.visit_readout(s, DAY, night2)["sleep"]["current"]
+    assert (sl["hrv_ms_oura"], sl["hrv_ms_phone"]) == (40.0, 60.0)
+    assert sl["sources"] == ["health_connect", "oura"] and sl["nights"] == 2

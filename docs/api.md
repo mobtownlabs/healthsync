@@ -264,7 +264,7 @@ A batch holds at most 2,000 samples and 5 MB. A larger batch is refused whole (`
  "glucose_readings_added": 1, "blood_pressure_added": 0}
 ```
 
-`duplicates` counts samples already stored (or repeated in the batch). They change nothing, so the app can re-send a batch whose answer it never got. A stored sample is never updated by a later copy with the same id. Each batch with samples is recorded in the upload log (`apple_health_app` or `health_connect_app`), and every batch, empty ones included, marks the platform as synced.
+`duplicates` counts samples already stored (or repeated in the batch). They change nothing, so the app can re-send a batch whose answer it never got. A stored sample is never updated by a later copy with the same id. The upload log (`apple_health_app` or `health_connect_app`) keeps one row per platform and day in the person's time zone. The day's first batch with samples creates it, and later batches add their counts (batches, samples stored by type, duplicates, rejected) and move its time forward, so hourly batches never push real uploads off the list. Every batch, empty ones included, marks the platform as synced.
 
 ### Status light
 
