@@ -4,10 +4,9 @@ import { createApiClient, unwrap, type ApiClient } from '@/api/client';
 import type { Me } from '@/api/types';
 import { apiBaseUrl } from '@/config';
 
-import { persistentBackend } from './backend';
+import { appApiClient, appSession } from './appSession';
 import { Session, type SessionState } from './session';
 import { signIn as runSignIn, type SignInResult } from './signIn';
-import { TokenStore } from './tokenStore';
 
 type AuthContextValue = {
   state: SessionState;
@@ -22,8 +21,9 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+/** The app's shared session (see appSession.ts). */
 export function createSession(): Session {
-  return new Session(new TokenStore(persistentBackend()), apiBaseUrl());
+  return appSession();
 }
 
 export function AuthProvider({
@@ -37,7 +37,9 @@ export function AuthProvider({
   api?: ApiClient;
 }) {
   const [session] = useState(() => given ?? createSession());
-  const [api] = useState(() => givenApi ?? createApiClient(apiBaseUrl(), session));
+  const [api] = useState(
+    () => givenApi ?? (given ? createApiClient(apiBaseUrl(), session) : appApiClient()),
+  );
   const [state, setState] = useState<SessionState>(session.getState());
   const [me, setMe] = useState<Me | null>(null);
 

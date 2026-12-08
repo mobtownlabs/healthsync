@@ -14,7 +14,7 @@ The app is in its first version. It is not in the App Store or Google Play yet.
 - **Home.** How your recent days compare with the weeks before, as tiles with a change, a zone and a small trend line. Below them, your connections with their status lights, recent uploads, recent doses and the readout. Pull down to refresh.
 - **Charts and Meals.** The same charts as the website. Charts has tabs for Glucose, Body and fitness, and Labs. Meals shows the meal charts, then every meal with its glucose response. Press and drag on a chart to read its values, and tap **Show the numbers** for the table.
 - **Doses.** Log a dose and see the ones you logged. A second dose of the same medication within 6 hours counts as the same dose, and the app says so.
-- **Connections.** Status lights for Oura, Garmin, Garmin blood pressure and Claude. Connect Oura, save your Garmin key, and sign in to Garmin Connect with its one-time code.
+- **Connections.** Status lights for Oura, Garmin, Garmin blood pressure, Health Connect and Claude. Connect Oura, save your Garmin key, sign in to Garmin Connect with its one-time code, and on Android connect Health Connect.
 - **Profile.** Your details, password and Anthropic API key. Export everything as a zip, or delete your account.
 - **Admin.** For owners and admins only. People with their roles, invites and the account log.
 - **Readout.** The visit readout for a clinician.
@@ -25,6 +25,42 @@ On a phone, Home, Charts, Meals and Doses are tabs and everything else is under 
 ### Sending a file from another app
 
 On iPhone, open the CSV or PDF in Files, Mail or Drive, tap Share and choose healthsync. On Android, choose healthsync from Open with or Share. The app opens on the Upload screen with the file ready. Check it is the right file and tap Upload; nothing is sent until you do. On the web, choose the file or drag it onto the upload area.
+
+## Health Connect on Android
+
+On an Android phone the app can read Health Connect, where apps such as Fitbit, Samsung Health, Google Fit, scales and glucose apps share their data. It only reads. It never writes, changes or deletes anything in Health Connect.
+
+### Connecting
+
+Open Connections and tap **Connect Health Connect**. The app says what it will do, then Health Connect asks which types healthsync may read. Every type is optional. Also allow **past data** (so the first sync can go back 90 days instead of 30) and **background access** (so it syncs without being opened). If Health Connect is missing or out of date, the card offers to install or update it from Google Play.
+
+The first sync sends the last 30 days, or 90 with past data allowed. After that the app sends only what is new, when you open it and about every 3 hours in the background. The card shows the types allowed, the last sync and how many records were new, and has **Sync now**. The status light comes from your server, green while batches keep arriving.
+
+**Disconnect** stops syncing on this phone and forgets where it had got to. Data already sent stays on your server (delete it from Profile if you want). To take back the permissions as well, remove healthsync in Health Connect's settings.
+
+### What is read and why
+
+| Data | Why |
+|---|---|
+| Steps | Daily step counts for the activity charts and the home page |
+| Distance | The distance of each workout |
+| Active calories | Daily active energy, and the energy of each workout |
+| Total calories | The energy of a workout when the recording app gives no active calories |
+| Heart rate | Your lowest and average heart rate overnight. Dense heart rate is reduced to one value per 5 minutes before it is sent |
+| Resting heart rate | Resting heart rate trends |
+| Heart rate variability | HRV (RMSSD) trends, a recovery measure |
+| Sleep | Sleep time and stages |
+| Exercise | Workouts, with their type, length, energy and distance |
+| Weight, body fat, lean body mass | Body composition trends |
+| Blood pressure | Readings for the charts and the visit readout |
+| Blood glucose | Meter or CGM readings for the glucose charts and meal responses. Dexcom Stelo writes to Health Connect about 3 hours late, and a later Clarity upload never doubles them |
+| Blood oxygen, respiratory rate | Overnight trends |
+| VO2 max | Cardio fitness trends |
+| Nutrition | Energy, carbohydrate, protein and fat you log, beside your glucose |
+
+The app also shows this list on its own screen, which Health Connect opens from its permission dialog and from Android's privacy settings. When your server has the same measure from Oura, Garmin or Clarity, those come first and Health Connect fills the gaps, as described in [App API](api.md#which-source-wins).
+
+Edits and deletions made in Health Connect after a record was sent are not passed on yet.
 
 ## Signing in
 

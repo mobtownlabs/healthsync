@@ -4,17 +4,17 @@ Everything Google Play Console asks for, ready to paste. Keep this file in step 
 
 ## App details
 
-| Field | Value |
-|---|---|
-| App name | healthsync |
-| Default language | English (United States) |
-| App or game | App |
-| Free or paid | Free |
-| Category | Health & Fitness |
-| Tags | Health, Fitness tracking, Nutrition, Diabetes (only if offered) |
-| Contact email | support@greenmountainsystems.ai |
-| Website | https://mobtownlabs.github.io/healthsync/ |
-| Privacy policy URL | https://mobtownlabs.github.io/healthsync/privacy-policy.html |
+| Field              | Value                                                           |
+| ------------------ | --------------------------------------------------------------- |
+| App name           | healthsync                                                      |
+| Default language   | English (United States)                                         |
+| App or game        | App                                                             |
+| Free or paid       | Free                                                            |
+| Category           | Health & Fitness                                                |
+| Tags               | Health, Fitness tracking, Nutrition, Diabetes (only if offered) |
+| Contact email      | support@greenmountainsystems.ai                                 |
+| Website            | https://mobtownlabs.github.io/healthsync/                       |
+| Privacy policy URL | https://mobtownlabs.github.io/healthsync/privacy-policy.html    |
 
 ## Short description (80 characters or fewer)
 
@@ -47,10 +47,10 @@ healthsync is not a medical device and does not give medical advice, diagnosis o
 
 ## Graphics
 
-| Asset | Requirement | File |
-|---|---|---|
-| App icon | 512 x 512 PNG | `store/graphics/icon-512.png` |
-| Feature graphic | 1024 x 500 PNG or JPEG | `store/graphics/feature-graphic.png` |
+| Asset             | Requirement                     | File                                                                                                                                                                    |
+| ----------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| App icon          | 512 x 512 PNG                   | `store/graphics/icon-512.png`                                                                                                                                           |
+| Feature graphic   | 1024 x 500 PNG or JPEG          | `store/graphics/feature-graphic.png`                                                                                                                                    |
 | Phone screenshots | 2 to 8, 9:16, made-up data only | `store/graphics/phone-1-home.png`, `phone-2-glucose-chart.png`, `phone-3-weight-chart.png`, `phone-4-meals.png` (1080 x 1920, from the reviewer account's made-up data) |
 
 ## App access (login required)
@@ -85,23 +85,55 @@ Data is encrypted in transit: Yes (HTTPS only).
 Users can ask for their data to be deleted: Yes (Profile, Delete account; or privacy@greenmountainsystems.ai).
 Data is shared with third parties: No. (Meal descriptions go to Anthropic only with the user's own API key, at the user's direction; Google treats user-initiated transfers and service providers acting for the developer as not "sharing". Recheck this if that changes.)
 
-| Data type | Collected | Shared | Required or optional | Purposes |
-|---|---|---|---|---|
-| Personal info: Name | Yes | No | Optional | App functionality, Account management |
-| Personal info: Email address | Yes | No | Required | Account management, App functionality |
-| Health and fitness: Health info | Yes | No | Required | App functionality |
-| Health and fitness: Fitness info | Yes | No | Optional | App functionality |
-| Files and docs | Yes (Clarity and lab files the user uploads) | No | Optional | App functionality |
-| App activity, location, contacts, messages, photos, audio, financial info, device IDs | No | | | |
+| Data type                                                                             | Collected                                    | Shared | Required or optional | Purposes                              |
+| ------------------------------------------------------------------------------------- | -------------------------------------------- | ------ | -------------------- | ------------------------------------- |
+| Personal info: Name                                                                   | Yes                                          | No     | Optional             | App functionality, Account management |
+| Personal info: Email address                                                          | Yes                                          | No     | Required             | Account management, App functionality |
+| Health and fitness: Health info                                                       | Yes                                          | No     | Required             | App functionality                     |
+| Health and fitness: Fitness info                                                      | Yes                                          | No     | Optional             | App functionality                     |
+| Files and docs                                                                        | Yes (Clarity and lab files the user uploads) | No     | Optional             | App functionality                     |
+| App activity, location, contacts, messages, photos, audio, financial info, device IDs | No                                           |        |                      |                                       |
 
-When the camera meal logging ships, add Photos (optional, app functionality). When Health Connect reading ships, the health and fitness rows already cover it; update the Health Connect declaration.
+From version 0.2.0 the Android app reads Health Connect, read only. The Health info and Fitness info rows cover it (collected, not shared, optional, App functionality); Health Connect data is never used for advertising, sold or shared. Health info now also includes glucose, blood pressure, nutrition and body measurements read from Health Connect, and Fitness info includes steps, workouts, heart rate, sleep and VO2 max. When the camera meal logging ships, add Photos (optional, app functionality).
 
 ## Health apps declaration
 
 - The app's health features: activity and fitness tracking; nutrition and weight management; sleep; medical: disease management and monitoring (glucose, blood pressure and lab results the user records)
 - Regulated medical device: No. The app is not cleared or approved by the FDA or any other regulator, and says so in the app, the listing and the Terms
 - Provides medical advice, diagnosis or treatment: No
-- Health Connect: not used by this version. Before the release that reads Health Connect, complete the Health Connect permissions declaration with a reason for each data type read
+- Health Connect: read only, from version 0.2.0. See the Health Connect declaration below
+
+## Health Connect declaration
+
+Play Console, App content, Health apps, Health Connect permissions. Complete it before the first release that reads Health Connect; approval can take a week, and access reaches Health Connect's servers about a week after that. Keep this list in step with `src/health/catalog.ts` and the manifest permissions in `app.config.ts`.
+
+- Access type: read only. healthsync writes nothing to Health Connect
+- Core purpose: healthsync gathers a person's own health and fitness data into their private healthsync account, shows trends against healthy ranges, prepares a readout for their clinician and lets them ask Claude about it
+- Privacy policy: https://mobtownlabs.github.io/healthsync/privacy-policy.html, also shown in the app on the screen Health Connect opens from its permission dialog (`/health-connect/privacy`)
+- Data use: shown to the person in the app and sent to their own healthsync account over HTTPS. Not sold, not used for advertising, not shared with third parties
+
+| Permission                       | Reason                                                                                         |
+| -------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `READ_STEPS`                     | Shows daily step counts on the activity charts and the home page                               |
+| `READ_DISTANCE`                  | Adds the distance to each workout the person recorded                                          |
+| `READ_ACTIVE_CALORIES_BURNED`    | Shows daily active energy on the activity charts and adds energy to each workout               |
+| `READ_TOTAL_CALORIES_BURNED`     | Adds energy to a workout when the recording app gave no active calories                        |
+| `READ_HEART_RATE`                | Works out the lowest and average overnight heart rate, a recovery measure on the sleep charts  |
+| `READ_RESTING_HEART_RATE`        | Shows resting heart rate trends on the charts and the home page                                |
+| `READ_HEART_RATE_VARIABILITY`    | Shows heart rate variability (RMSSD) trends, a recovery measure                                |
+| `READ_SLEEP`                     | Shows sleep time and sleep stages on the sleep charts and the home page                        |
+| `READ_EXERCISE`                  | Lists the person's workouts with their type and length on the fitness charts                   |
+| `READ_WEIGHT`                    | Shows weight trends on the body charts                                                         |
+| `READ_BODY_FAT`                  | Shows body fat trends on the body charts                                                       |
+| `READ_LEAN_BODY_MASS`            | Shows lean mass trends on the body charts                                                      |
+| `READ_BLOOD_PRESSURE`            | Shows blood pressure readings on the charts and in the clinician readout                       |
+| `READ_BLOOD_GLUCOSE`             | Shows meter or CGM glucose readings on the glucose charts and beside the meals the person logs |
+| `READ_OXYGEN_SATURATION`         | Shows overnight blood oxygen trends                                                            |
+| `READ_RESPIRATORY_RATE`          | Shows overnight breathing rate trends                                                          |
+| `READ_VO2_MAX`                   | Shows cardio fitness (VO2 max) trends on the fitness charts                                    |
+| `READ_NUTRITION`                 | Shows logged energy, carbohydrate, protein and fat beside the person's glucose responses       |
+| `READ_HEALTH_DATA_HISTORY`       | Fills the charts with up to 90 days from before the person connected, once, on the first sync  |
+| `READ_HEALTH_DATA_IN_BACKGROUND` | Syncs about every 3 hours so the charts and Claude are current without opening the app         |
 
 ## Other declarations
 

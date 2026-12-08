@@ -1,5 +1,31 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
+// Health Connect, read only: each data type healthsync reads, past data for the first backfill
+// and background reading for the sync every 3 hours. Keep in step with src/health/catalog.ts
+// (a test checks). Expo reads this file without the app's TypeScript, so the list is written out.
+const HEALTH_CONNECT_PERMISSIONS = [
+  'STEPS',
+  'DISTANCE',
+  'ACTIVE_CALORIES_BURNED',
+  'TOTAL_CALORIES_BURNED',
+  'HEART_RATE',
+  'RESTING_HEART_RATE',
+  'HEART_RATE_VARIABILITY',
+  'SLEEP',
+  'EXERCISE',
+  'WEIGHT',
+  'BODY_FAT',
+  'LEAN_BODY_MASS',
+  'BLOOD_PRESSURE',
+  'BLOOD_GLUCOSE',
+  'OXYGEN_SATURATION',
+  'RESPIRATORY_RATE',
+  'VO2_MAX',
+  'NUTRITION',
+  'HEALTH_DATA_HISTORY',
+  'HEALTH_DATA_IN_BACKGROUND',
+].map((name) => `android.permission.health.READ_${name}`);
+
 // The server the app talks to. Set EXPO_PUBLIC_API_URL for your own server (see README.md).
 // Real hostnames never go in this file, because the repository is public.
 const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? '';
@@ -12,7 +38,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'healthsync',
   slug: 'healthsync',
-  version: '0.1.0',
+  version: '0.2.0',
   orientation: 'default',
   icon: './assets/images/icon.png',
   // healthsync://auth/callback (sign-in) and healthsync://oura/callback (connecting Oura) depend on it.
@@ -42,6 +68,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     package: 'ai.greenmountainsystems.healthsync',
+    permissions: HEALTH_CONNECT_PERMISSIONS,
     adaptiveIcon: {
       backgroundColor: '#ffffff',
       foregroundImage: './assets/images/android-icon-foreground.png',
@@ -72,8 +99,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-router',
     'expo-secure-store',
     'expo-web-browser',
+    // Health Connect. Adds the privacy rationale intent filter (ACTION_SHOW_PERMISSIONS_RATIONALE)
+    // and the Android 14 VIEW_PERMISSION_USAGE activity alias, both to MainActivity.
+    'react-native-health-connect',
+    // Health Connect needs Android 8 (API 26) or later.
+    ['expo-build-properties', { android: { minSdkVersion: 26 } }],
     // Android Share sends the file in a way Linking cannot see; this hands it over as Open with.
-    './plugins/with-shared-files',
+    // It also sends Health Connect's privacy links to the in-app explanation screen.
+    './plugins/with-incoming-intents',
     [
       'expo-splash-screen',
       {
