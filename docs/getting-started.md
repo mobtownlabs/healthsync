@@ -72,6 +72,8 @@ Without the connector, download the lab prompt from the Upload page, give it to 
 
 Log a dose on the **Doses** page or ask Claude ("log my 5 mg dose from this morning"). Doses of the same drug within six hours count as one, so logging twice by mistake is harmless.
 
+To see when the next dose is due, add a schedule on the **Doses** page: every day, every few days, or once a week on a weekday, at a time in your time zone. Each schedule gets a countdown card with the time since your last dose, the next due time and a **Log dose now** button, and the home page shows the next dose. The next due time counts from the dose you last logged, so a dose taken a day late moves the next one too. Once you have logged at least three regular doses, the page suggests a schedule. The healthsync app can remind you on your phone, and Claude can tell you when your next dose is due.
+
 Blood pressure from a clinic visit can go in through Claude too ("add my blood pressure from today's appointment, 128 over 82").
 
 ## Your data

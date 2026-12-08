@@ -1483,8 +1483,9 @@ def home_highlights(session: Session, today: date | None = None) -> dict:
 
 def dashboard(session: Session, now: datetime | None = None) -> dict:
     """What the home page shows: each automatic source with its traffic light, glucose freshness
-    and the latest 7 days of readings, recent uploads and doses, and the sync schedule."""
-    from healthsync import timefmt
+    and the latest 7 days of readings, recent uploads and doses, the next scheduled dose, and the
+    sync schedule."""
+    from healthsync import schedules, timefmt
 
     status = sync_status(session)
     for r in status:
@@ -1507,6 +1508,7 @@ def dashboard(session: Session, now: datetime | None = None) -> dict:
         "highlights": home_highlights(session, (now or datetime.now()).date()),
         "recent_uploads": upload_history(session, 10),
         "recent_doses": list(reversed(doses(session, date.today() - timedelta(days=60), date.today())[-5:])),
+        "next_dose": schedules.next_dose(session),
         "schedule": timefmt.schedule_text(),
         "next_sync": timefmt.next_sync(),
     }

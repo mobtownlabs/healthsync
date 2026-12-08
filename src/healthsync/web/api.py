@@ -28,7 +28,7 @@ from flask import Blueprint, Response, after_this_request, current_app, jsonify,
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from healthsync import accounts, charts, connections, ingest, legal, queries, tenancy, uploads
+from healthsync import accounts, charts, connections, ingest, legal, queries, schedules, tenancy, uploads
 from healthsync.db.models import session_scope
 from healthsync.labs import MAX_ROWS as MAX_LAB_ROWS
 from healthsync.labs import LabRow
@@ -404,6 +404,21 @@ class Dose(BaseModel):
     source: str | None
 
 
+DoseState = Literal["ok", "due", "overdue"]
+
+
+class NextDose(BaseModel):
+    id: int
+    drug: str
+    next_due: str = Field(description="Local time, YYYY-MM-DDTHH:MM")
+    next_due_at: str = Field(description="The same moment with its UTC offset, for counting down")
+    next_due_text: str = Field(description="For example 'Sunday 8:00 am' or 'tomorrow 8:00 am'")
+    state: DoseState = Field(description="ok, due (from an hour before to two hours after) or overdue")
+    seconds_until_next: int = Field(description="Negative once the due time has passed")
+    last_dose: str | None
+    summary: str = Field(description="For example 'Next dose in 2 days 20 hours, Sunday 8:00 am'")
+
+
 class GlucoseWeek(BaseModel):
     model_config = ConfigDict(extra="allow")
     start: str
@@ -464,6 +479,7 @@ class Dashboard(BaseModel):
     highlights: Highlights = Field(description="Key measures against the person's own recent baseline, for the home screen")
     recent_uploads: list[UploadRecord]
     recent_doses: list[Dose] = Field(description="Up to 5 doses from the last 60 days, newest first")
+    next_dose: NextDose | None = Field(None, description="The active schedule due soonest (or most overdue), or null with none")
     schedule: str
     next_sync: str
 
@@ -533,6 +549,100 @@ class DoseLogged(BaseModel):
     ts: str
     dose_mg: float | None
     message: str
+
+
+Pattern = Literal["daily", "every_n_days", "weekly"]
+TIME_OF_DAY = r"^\d{1,2}:\d{2}$"
+
+
+class ScheduleFields(Strict):
+    pattern: Pattern | None = Field(None, description="daily, every_n_days or weekly")
+    every_n_days: int | None = Field(None, ge=1, le=90, description="For every_n_days")
+    weekday: int | None = Field(None, ge=0, le=6, description="For weekly. 0 is Monday, 6 is Sunday")
+    time_of_day: str | None = Field(None, pattern=TIME_OF_DAY, description="Local time, HH:MM")
+    dose_mg: float | None = Field(None, ge=0)
+    notes: str | None = Field(None, max_length=500)
+    active: bool | None = None
+    remind_before: list[int] | None = Field(None, max_length=4,
+                                            description="Heads-up reminders, minutes before the due time, such as [60, 720]")
+    overdue_after_hours: float | None = Field(None, gt=0, le=72,
+                                              description="One nudge this many hours after the due time; null for none")
+    show_name: bool | None = Field(None, description="Show the drug's name in notification text. Off by default")
+
+
+class ScheduleIn(ScheduleFields):
+    drug: str = Field(max_length=64)
+    pattern: Pattern
+    time_of_day: str = Field(pattern=TIME_OF_DAY, description="Local time, HH:MM")
+    remind_before: list[int] = Field([60], max_length=4, description="Heads-up reminders, minutes before the due time")
+    overdue_after_hours: float | None = Field(4, gt=0, le=72,
+                                              description="One nudge this many hours after the due time; null for none")
+    show_name: bool = Field(False, description="Show the drug's name in notification text")
+    active: bool = True
+    notes: str = Field("", max_length=500)
+
+
+class SchedulePatch(ScheduleFields):
+    drug: str | None = Field(None, max_length=64)
+
+
+class Schedule(BaseModel):
+    id: int
+    drug: str
+    pattern: Pattern
+    every_n_days: int | None
+    weekday: int | None = Field(description="0 is Monday, 6 is Sunday")
+    time_of_day: str
+    dose_mg: float | None
+    notes: str
+    active: bool
+    remind_before: list[int]
+    overdue_after_hours: float | None
+    show_name: bool
+    description: str = Field(description="For example 'Every Sunday at 8:00 am'")
+
+
+class Reminder(BaseModel):
+    kind: Literal["heads_up", "due", "overdue"]
+    at: str = Field(description="When to notify, ISO time with its UTC offset")
+    due: str = Field(description="The due time it is for, local YYYY-MM-DDTHH:MM")
+    minutes_before: int | None
+    title: str
+    body: str = Field(description="Names the drug only when the schedule's show_name is true")
+
+
+class ScheduleStatus(Schedule):
+    last_dose: str | None = Field(description="Local time of the latest dose, or null")
+    last_dose_mg: float | None
+    next_due: str = Field(description="Local time, YYYY-MM-DDTHH:MM")
+    next_due_at: str = Field(description="The same moment with its UTC offset, for counting down")
+    next_due_text: str
+    state: DoseState
+    seconds_since_last: int | None
+    seconds_until_next: int = Field(description="Negative once the due time has passed")
+    progress: float | None = Field(description="0 to 1, how far from the last dose to the next; null with no dose yet")
+    since_text: str
+    summary: str
+    reminders: list[Reminder] = Field(description="Notifications to schedule on the phone, soonest first, up to 7 days ahead")
+
+
+class DoseStatus(BaseModel):
+    now: str
+    timezone: str
+    schedules: list[ScheduleStatus] = Field(description="Active schedules, soonest due first")
+
+
+class ScheduleSuggestion(BaseModel):
+    drug: str
+    pattern: Pattern
+    every_n_days: int | None
+    weekday: int | None
+    time_of_day: str
+    dose_mg: float | None
+    based_on_doses: int
+    median_interval_days: float
+    description: str
+    scheduled: bool = Field(description="True when the drug already has a schedule")
 
 
 class LabsQuery(Strict):
@@ -1000,6 +1110,69 @@ def log_dose(uid, session, body: DoseIn):
             return queries.log_dose(s, body.drug, body.when.replace(tzinfo=None), body.dose_mg, body.note, "app")
     except ValueError as exc:
         raise ApiError(400, "invalid", str(exc)) from None
+
+
+@endpoint("GET", "/doses/status", summary="Countdown and reminders for each scheduled drug", tag="Doses",
+          response=DoseStatus)
+def dose_status(uid, session):
+    """For each active schedule, the last dose, when the next is due, the state (ok, due or overdue), seconds since and
+    until, and the reminders to schedule on the phone. The next due time counts from the last logged dose."""
+    with session_scope() as s:
+        return schedules.status(s)
+
+
+@endpoint("GET", "/schedules", summary="Medication schedules", tag="Doses", response=list[Schedule])
+def list_schedules(uid, session):
+    with session_scope() as s:
+        return schedules.list_schedules(s)
+
+
+@endpoint("GET", "/schedules/suggestions", summary="Schedules suggested from dose history", tag="Doses",
+          response=list[ScheduleSuggestion])
+def schedule_suggestions(uid, session):
+    """A drug is suggested once it has at least 3 doses whose gaps are regular: daily, every N days or weekly, at the
+    usual time of day and dose."""
+    with session_scope() as s:
+        return schedules.suggestions(s)
+
+
+def _schedule_id(value: str) -> int:
+    if not value.isdigit():
+        raise ApiError(404, "not_found", "No such schedule.")
+    return int(value)
+
+
+def _schedule_call(fn, *args, **fields):
+    try:
+        with session_scope() as s:
+            result = fn(s, *args, **fields)
+    except schedules.ScheduleError as exc:
+        raise ApiError(400, "invalid", str(exc)) from None
+    if not result:
+        raise ApiError(404, "not_found", "No such schedule.")
+    return result
+
+
+@endpoint("POST", "/schedules", summary="Add a medication schedule", tag="Doses", body=ScheduleIn, response=Schedule,
+          status=201)
+def create_schedule(uid, session, body: ScheduleIn):
+    """One schedule per drug. The name is stored the way doses are, so brand and generic names match."""
+    return _schedule_call(schedules.create, **body.model_dump())
+
+
+@endpoint("PATCH", "/schedules/{schedule_id}", summary="Change a medication schedule", tag="Doses", body=SchedulePatch,
+          response=Schedule, errors=[404])
+def update_schedule(schedule_id: str, uid, session, body: SchedulePatch):
+    """Send only the fields to change. overdue_after_hours null turns the overdue reminder off."""
+    return _schedule_call(schedules.update, _schedule_id(schedule_id), **body.model_dump(exclude_unset=True))
+
+
+@endpoint("DELETE", "/schedules/{schedule_id}", summary="Delete a medication schedule", tag="Doses", response=Message,
+          errors=[404])
+def delete_schedule(schedule_id: str, uid, session):
+    """Logged doses are kept."""
+    _schedule_call(schedules.delete, _schedule_id(schedule_id))
+    return {"message": "Schedule deleted. Logged doses are kept."}
 
 
 @endpoint("GET", "/labs", summary="Lab results", tag="Labs", query=LabsQuery, response=list[LabResultRow])

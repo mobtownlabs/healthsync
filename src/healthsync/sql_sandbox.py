@@ -20,6 +20,7 @@ TABLES = [
     "glucose_readings",
     "health_events",
     "medication_doses",
+    "medication_schedules",
     "lab_results",
     "blood_pressure",
     "raw_records",

@@ -39,6 +39,7 @@ Read-only tools are marked so Claude can use them without asking each time. Tool
 | `body_and_fitness` | Weight, body fat, VO2 max and HRV |
 | `blood_pressure` | Blood pressure readings |
 | `medication_doses` | Logged doses |
+| `dose_schedule` | Each medication schedule with the last dose, the next due time and whether it is due or overdue, for "when is my next dose?" |
 | `lab_results` | Lab results, with reference ranges and flags |
 | `visit_readout` | The last 90 days (or any number of days) in one summary for a doctor's visit, compared with the period before. The same readout prints from the Readout page on the website |
 | `sync_status` | When each source last synced, and any problem |

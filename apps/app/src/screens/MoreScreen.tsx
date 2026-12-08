@@ -4,6 +4,7 @@ import Constants from 'expo-constants';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { useAuth } from '@/auth/AuthProvider';
+import { ReminderPermission } from '@/components/doses/ReminderPermission';
 import { AppText, Button, Card, Screen, SectionHeader } from '@/components/ui';
 import { PUBLISHER } from '@/config';
 import { canSeeAdmin } from '@/navigation/tabs';
@@ -81,6 +82,8 @@ export default function MoreScreen() {
           </Pressable>
         ))}
       </View>
+      <SectionHeader title="Notifications" />
+      <ReminderPermission compact />
       <SectionHeader title="About" />
       <Card>
         <AppText variant="small">

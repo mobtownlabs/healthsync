@@ -118,9 +118,27 @@ All paths start with `/api/v1`. The OpenAPI document has every field.
 | `POST /blood-pressure` | Add readings, with `dry_run` |
 | `GET /doses` | Logged doses, newest first |
 | `POST /doses` | Log a dose. A second dose of the same drug within 6 hours comes back with `duplicate: true` |
+| `GET /doses/status` | For each active schedule, the last dose, next due time, state, seconds since and until, and the reminder plan |
+| `GET /schedules` | Medication schedules, paused ones included |
+| `POST /schedules` | Add a schedule (one per drug) |
+| `PATCH /schedules/{id}` | Change a schedule. Send only the fields to change |
+| `DELETE /schedules/{id}` | Delete a schedule. Logged doses are kept |
+| `GET /schedules/suggestions` | Schedules suggested from the dose history |
 | `GET /labs?analyte=` | Lab results |
 | `POST /labs` | Add lab results, with `dry_run` |
 | `GET /labs/guide` | The lab extraction prompt, as Markdown |
+
+### Dose schedules and reminders
+
+A schedule repeats `daily`, `every_n_days` (with `every_n_days`) or `weekly` (with `weekday`, 0 is Monday and 6 is Sunday), at `time_of_day` (`HH:MM`) in the person's time zone. The drug name is stored the way doses are, so a brand and its generic match, and there is one schedule per drug.
+
+The next due time counts from the last logged dose. A dose counts for the scheduled time nearest to it, so for a Sunday schedule a dose on Saturday or Monday both count for that Sunday, and the next is due a week later. A dose more than half a period away counts for the other side, so a weekly dose taken on Thursday makes the Sunday after next due. With no dose yet, the next scheduled time is due. Times are worked out on the wall clock, then placed in the time zone, so 8:00 stays 8:00 across a daylight saving change; `seconds_until_next` and `seconds_since_last` are real elapsed time. A time that a spring-forward change skips moves to the time it reads after the change.
+
+`state` is `ok`, `due` from an hour before the due time until two hours after, then `overdue`. A missed dose stays due at its missed time (it does not skip ahead).
+
+Each status row has `reminders`, the notifications for the app to schedule: one per heads-up in `remind_before` (minutes before), one at the due time and one nudge `overdue_after_hours` after it (null for none). Later doses within 7 days are included as if taken on time, without overdue nudges, so a daily reminder keeps working when the app is not opened for a few days. `at` carries its UTC offset. `title` is "Dose reminder" and `body` names the drug only when `show_name` is true ("Your dose is due in 1 hour." or "Your examplemed dose is due."). The app cancels only its own dose notifications (identifiers starting `dose-`) and schedules the plan again whenever it opens, a dose is logged or a schedule changes.
+
+`GET /schedules/suggestions` suggests a schedule for a drug with at least 3 doses whose gaps are regular (each within 25 percent of the median gap): daily, weekly on the most common weekday, or every N days, at the usual time of day and the most common dose. `scheduled` says whether the drug already has a schedule. `GET /dashboard` has `next_dose`, the active schedule due soonest, or null.
 
 Date ranges take `start` and `end` (`YYYY-MM-DD`). Without them each endpoint uses the same default period as the matching Claude tool.
 

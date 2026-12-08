@@ -6,6 +6,7 @@ import { Platform, useWindowDimensions } from 'react-native';
 
 import { useAuth } from '@/auth/AuthProvider';
 import { useIncomingFile } from '@/lib/incomingFile';
+import { useDoseReminders } from '@/notifications/useDoseReminders';
 import {
   TAB_ROUTES,
   SIDEBAR_WIDTH,
@@ -37,6 +38,8 @@ export default function TabLayout() {
   const shown = new Set(visibleTabs(me, wide));
   const incoming = useIncomingFile();
   const shownFile = useRef<string | null>(null);
+  // Dose reminders follow the server's schedules each time the app opens (local notifications).
+  useDoseReminders();
 
   // A file sent from another app waits on the Upload screen, also when the person had to sign in
   // first. It is only uploaded once they confirm there.

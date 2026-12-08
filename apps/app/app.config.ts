@@ -74,6 +74,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-web-browser',
     // Android Share sends the file in a way Linking cannot see; this hands it over as Open with.
     './plugins/with-shared-files',
+    // Local dose reminders (src/notifications). No push service is used.
+    'expo-notifications',
     [
       'expo-splash-screen',
       {
