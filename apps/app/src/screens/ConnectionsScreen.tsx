@@ -19,6 +19,7 @@ import {
   type Feedback,
 } from '@/components/ui';
 import { apiBaseUrl, OURA_RETURN_URL } from '@/config';
+import { HealthConnectCard } from '@/screens/HealthConnectCard';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { space } from '@/theme';
 
@@ -71,6 +72,7 @@ export default function ConnectionsScreen() {
           <OuraCard data={data} api={api} onChange={reload} />
           <GarminCard data={data} api={api} onChange={reload} />
           <GarminBpCard data={data} api={api} onChange={reload} />
+          <HealthConnectCard data={data} onChange={reload} />
           <Card>
             <View style={styles.head}>
               <AppText variant="subheading">Claude</AppText>

@@ -1,0 +1,53 @@
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { AppState, Platform } from 'react-native';
+
+import {
+  ensureBackgroundSync,
+  getHealthConnectState,
+  getLiveState,
+  subscribeHealthConnect,
+  syncHealthConnect,
+  type HealthConnectState,
+} from './service';
+
+/** Whether a sync is running, and a number that changes whenever the state may have. */
+export function useHealthConnectLive() {
+  return useSyncExternalStore(subscribeHealthConnect, getLiveState, getLiveState);
+}
+
+/** Health Connect's state for the Connections card, reloaded after every sync or change. */
+export function useHealthConnectState(): {
+  state: HealthConnectState | null;
+  running: boolean;
+  reload: () => Promise<void>;
+} {
+  const live = useHealthConnectLive();
+  const [state, setState] = useState<HealthConnectState | null>(null);
+  const reload = useCallback(async () => {
+    setState(await getHealthConnectState());
+  }, []);
+  useEffect(() => {
+    let current = true;
+    void getHealthConnectState().then((s) => current && setState(s));
+    return () => {
+      current = false;
+    };
+  }, [live.version]);
+  return { state, running: live.running, reload };
+}
+
+/**
+ * While signed in on Android: sync when the app opens and each time it comes back to the
+ * foreground (at most every 15 minutes), and keep the background task registered.
+ */
+export function useHealthConnectAutoSync(signedIn: boolean) {
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !signedIn) return;
+    void ensureBackgroundSync();
+    void syncHealthConnect('open');
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void syncHealthConnect('open');
+    });
+    return () => sub.remove();
+  }, [signedIn]);
+}

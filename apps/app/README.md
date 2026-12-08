@@ -23,7 +23,8 @@ src/navigation/tabs.ts  which tabs show, and the rule that only owners and admin
 src/theme/              light and dark palettes from the website, type sizes, spacing
 src/lib/upload.ts       POST /api/v1/uploads with progress
 src/lib/incomingFile.ts the file another app sent, waiting for the person to confirm it
-plugins/                config plugin that hands Android Share to the app like Open with
+src/health/             Health Connect (Android): what is read, mapping, batching, cursors, sync, background
+plugins/                config plugin that hands Android Share, and Health Connect's privacy links, to the app
 ```
 
 ## Run it
@@ -128,11 +129,54 @@ The Upload screen sends a Clarity CSV or PDF, or a lab results CSV, to `POST /ap
 Other apps can send a CSV or PDF to healthsync. The file opens the Upload screen and waits there; nothing is uploaded until the person taps Upload.
 
 - **iOS.** `ios.infoPlist` in `app.config.ts` declares CSV (`public.comma-separated-values-text`) and PDF (`com.adobe.pdf`) document types, with `LSSupportsOpeningDocumentsInPlace` false. Files, Mail and Drive then offer healthsync in their share sheet or Open in menu. iOS copies the file into the app's `Documents/Inbox`, and the app deletes that copy once it is uploaded or put aside.
-- **Android.** `android.intentFilters` takes `ACTION_VIEW` (Open with) and `ACTION_SEND` (Share) for `text/csv`, `text/comma-separated-values` and `application/pdf`. Open with puts the file's `content://` address in the intent's data, which Expo Router passes to `src/app/+native-intent.tsx`. Share puts it in `EXTRA_STREAM`, which React Native's Linking never reads, so `plugins/with-shared-files.js` turns a shared file into the same view intent in `MainActivity`.
+- **Android.** `android.intentFilters` takes `ACTION_VIEW` (Open with) and `ACTION_SEND` (Share) for `text/csv`, `text/comma-separated-values` and `application/pdf`. Open with puts the file's `content://` address in the intent's data, which Expo Router passes to `src/app/+native-intent.tsx`. Share puts it in `EXTRA_STREAM`, which React Native's Linking never reads, so `plugins/with-incoming-intents.js` turns a shared file into the same view intent in `MainActivity`.
 - **Web.** Choose file opens the browser's file picker, and a file can be dragged onto the upload area.
 
 These need a development build (`npx expo run:ios` or `run:android`, or an EAS build), because Expo Go cannot declare document types or intent filters. After changing them, run `npx expo prebuild --clean` or rebuild.
 
+## Health Connect (Android)
+
+The app reads Health Connect on Android and sends new records to `POST /api/v1/ingest` (see "Sending phone health data" in [`docs/api.md`](../../docs/api.md)). It only reads; it never writes to Health Connect. On iPhone and the web the feature is hidden, and the Connections screen shows the Health Connect light only once an Android phone has sent data, with a note that connecting happens on the phone.
+
+### How it fits together
+
+| File                                          | What it does                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/health/catalog.ts`                       | The data types read, their Android permissions and the reason for each. The explanation screen, the Connections card and `store/google-play.md` follow it. `app.config.ts` writes the same permissions out (Expo reads it without the app's TypeScript) and a test checks they match                                                                                                                                                      |
+| `src/health/mapping.ts`                       | One Health Connect record to ingest samples. Times keep the record's zone offset. Heart rate becomes one mean per 5 minute slot, with ids like `{record id}:{slot}`                                                                                                                                                                                                                                                                       |
+| `src/health/batch.ts`                         | Batches of at most 1,000 samples and 4 MB, inside the server's 2,000 and 5 MB                                                                                                                                                                                                                                                                                                                                                             |
+| `src/health/engine.ts`                        | One run. Per type, the first run reads the last 30 days (90 when past data is allowed), later runs ask Health Connect for changes since a stored token, and an expired token reads again from a day before the last sync. A type's cursor moves only after all its batches were accepted, so a failed run is simply sent again (the server ignores ids it has). A run with nothing new sends one empty batch, which keeps the light green |
+| `src/health/storage.ts`                       | The on/off switch, a cursor per type and the last run's report, in secure storage                                                                                                                                                                                                                                                                                                                                                         |
+| `src/health/service.ts`                       | Connect, disconnect, Sync now, the checks before a run (connected, signed in, Health Connect available, permissions) and one run at a time                                                                                                                                                                                                                                                                                                |
+| `src/health/native.android.ts`                | react-native-health-connect. `native.ts` stands in on iPhone and the web                                                                                                                                                                                                                                                                                                                                                                  |
+| `src/health/background.android.ts`, `task.ts` | The background task, about every 3 hours, with expo-background-task                                                                                                                                                                                                                                                                                                                                                                       |
+| `src/screens/HealthConnectCard.tsx`           | The card on Connections                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `src/screens/HealthConnectPrivacyScreen.tsx`  | `/health-connect/privacy`, why each type is read, with the Privacy Policy                                                                                                                                                                                                                                                                                                                                                                 |
+
+Syncs run when the app opens or returns to the foreground (at most every 15 minutes), from Sync now, and in the background about every 3 hours. Android's WorkManager runs the background task only with a network connection and holds it back in Doze and battery saver; a run that fails or is skipped waits for the next one. Background runs need Health Connect's background access permission; without it, syncing happens only while the app is open.
+
+Health Connect's permission dialog links to the app's privacy screen through `androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE` (Android 13 and earlier) and the `ViewPermissionUsageActivity` alias for `VIEW_PERMISSION_USAGE` (Android 14 and later). The react-native-health-connect config plugin adds both to the manifest, and `plugins/with-incoming-intents.js` turns either intent into `healthsync://health-connect/privacy`.
+
+Not handled yet. Edits and deletions in Health Connect are not sent (the server keeps the first copy of a record and has no delete), deleted records are only counted in the run's report. react-native-health-connect 5.0 never reports the past data (history) permission as granted, so the app asks Health Connect for 90 days and Health Connect returns 30 when it was not allowed. A workout's distance and energy come from the records present when it is first sent.
+
+### Trying it on a phone
+
+Health Connect needs a development or preview build (not Expo Go) on Android 9 or later, with Health Connect installed (built in from Android 14; from Google Play before that). There is no Health Connect on emulators without Google Play.
+
+```bash
+npx eas-cli@latest build --profile development --platform android
+# or, with Android Studio installed
+npx expo run:android
+```
+
+1. Put some data in Health Connect. Connect an app that writes to it (Fitbit, Samsung Health, Google Fit, a scale or CGM app), or use the Health Connect Toolbox app to add test records.
+2. Sign in, open More, then Connections, and tap Connect Health Connect, then Continue. Health Connect lists every type; allow what you want, and turn on "Access past data" and "Access data in the background" if offered.
+3. The first sync starts at once. The card shows which types are allowed, the last sync and its counts, and the light turns green once the server has the batch.
+4. To check the background task, leave the phone with a network connection for about 3 hours (Android picks the moment) and look at the last sync time on the card. In a debug build, `BackgroundTask.triggerTaskWorkerForTestingAsync()` from expo-background-task runs it at once.
+5. Disconnect stops syncing and forgets the cursors. To take back the permissions too, remove healthsync in Health Connect's settings (the card has a button).
+
+Until Google approves the Health Connect declaration (see `store/google-play.md`), a build from Google Play cannot read Health Connect; development and internal builds can.
+
 ## Left for later tasks
 
-- Apple Health and Health Connect, notifications and store release are separate tasks.
+- Apple Health, notifications and store release are separate tasks.
