@@ -75,6 +75,33 @@ async function renderDoses(status = STATUS) {
 }
 
 describe('DosesScreen', () => {
+  // The made-up reminders are in December 2026, and past ones are never scheduled, so the clock
+  // is fixed before them. Only Date is faked; timers stay real.
+  beforeAll(() => {
+    jest.useFakeTimers({
+      now: new Date(STATUS.now),
+      doNotFake: [
+        'hrtime',
+        'nextTick',
+        'performance',
+        'queueMicrotask',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'requestIdleCallback',
+        'cancelIdleCallback',
+        'setImmediate',
+        'clearImmediate',
+        'setInterval',
+        'clearInterval',
+        'setTimeout',
+        'clearTimeout',
+      ],
+    });
+  });
+  afterAll(() => {
+    jest.useRealTimers();
+  });
+
   it('shows a countdown card per schedule with its state in words', async () => {
     await renderDoses();
     expect(await screen.findByText('Next dose in 2 days 20 hours, Sunday 8:00 am')).toBeTruthy();

@@ -6,6 +6,9 @@ import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AuthProvider, useAuth } from '@/auth/AuthProvider';
+import { useHealthConnectAutoSync } from '@/health/hooks';
+// Defines the Health Connect background sync (Android). It must load with the bundle.
+import '@/health/task';
 import { useTheme } from '@/theme';
 
 // On web, sign-in runs in a popup that returns to /auth/callback. This hands the result back to
@@ -31,6 +34,8 @@ function Navigation() {
   useEffect(() => {
     if (state !== 'loading') void SplashScreen.hideAsync().catch(() => undefined);
   }, [state]);
+
+  useHealthConnectAutoSync(state === 'signedIn');
 
   const base = theme.scheme === 'dark' ? DarkTheme : DefaultTheme;
   const navTheme = {
@@ -61,6 +66,14 @@ function Navigation() {
         <Stack.Screen
           name="legal/[doc]"
           options={{ headerShown: true, title: 'healthsync', headerBackTitle: 'Back' }}
+        />
+        <Stack.Screen
+          name="health-connect/privacy"
+          options={{
+            headerShown: true,
+            title: 'Health Connect and your privacy',
+            headerBackTitle: 'Back',
+          }}
         />
         <Stack.Screen name="auth/callback" />
         <Stack.Screen name="oura/callback" />
