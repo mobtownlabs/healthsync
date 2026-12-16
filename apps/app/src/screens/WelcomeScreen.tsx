@@ -8,12 +8,14 @@ import { brand, space } from '@/theme';
 
 function Logo() {
   return (
-    <Svg width={56} height={56} viewBox="0 0 100 100" accessibilityElementsHidden aria-hidden>
-      <Path
-        fill={brand}
-        d="M33.5 10a5 5 0 0 1 5-5h23a5 5 0 0 1 5 5v23.5H90a5 5 0 0 1 5 5v23a5 5 0 0 1-5 5H66.5V90a5 5 0 0 1-5 5h-23a5 5 0 0 1-5-5V66.5H10a5 5 0 0 1-5-5v-23a5 5 0 0 1 5-5h23.5z"
-      />
-    </Svg>
+    <View aria-hidden>
+      <Svg width={56} height={56} viewBox="0 0 100 100">
+        <Path
+          fill={brand}
+          d="M33.5 10a5 5 0 0 1 5-5h23a5 5 0 0 1 5 5v23.5H90a5 5 0 0 1 5 5v23a5 5 0 0 1-5 5H66.5V90a5 5 0 0 1-5 5h-23a5 5 0 0 1-5-5V66.5H10a5 5 0 0 1-5-5v-23a5 5 0 0 1 5-5h23.5z"
+        />
+      </Svg>
+    </View>
   );
 }
 

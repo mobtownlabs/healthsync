@@ -4,6 +4,7 @@ export { Button } from './Button';
 export { Card } from './Card';
 export { ChoiceChips } from './ChoiceChips';
 export { DataTable, columnsFor, formatCell, type Column } from './DataTable';
+export { DateTimeField } from './DateTimeField';
 export { Footer } from './Footer';
 export { Screen } from './Screen';
 export { SectionHeader } from './SectionHeader';

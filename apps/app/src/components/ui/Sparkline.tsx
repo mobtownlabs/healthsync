@@ -1,3 +1,4 @@
+import { View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 import { useTheme } from '@/theme';
@@ -50,30 +51,26 @@ export function Sparkline({
   const span = Math.max(...values) - min || 1;
   const step = points.length > 1 ? (width - 4) / (points.length - 1) : 0;
   return (
-    <Svg
-      width={width}
-      height={height}
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      aria-hidden
-      testID="sparkline"
-    >
-      <Path
-        d={d}
-        stroke={theme.series}
-        strokeWidth={1.75}
-        fill="none"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-      {typeof last === 'number' ? (
-        <Circle
-          cx={2 + lastIndex * step}
-          cy={2 + (height - 4) * (1 - (last - min) / span)}
-          r={2.5}
-          fill={theme.series}
+    // Hidden on the View, not the Svg: on the web an Svg passes native props on to the DOM.
+    <View aria-hidden testID="sparkline">
+      <Svg width={width} height={height}>
+        <Path
+          d={d}
+          stroke={theme.series}
+          strokeWidth={1.75}
+          fill="none"
+          strokeLinejoin="round"
+          strokeLinecap="round"
         />
-      ) : null}
-    </Svg>
+        {typeof last === 'number' ? (
+          <Circle
+            cx={2 + lastIndex * step}
+            cy={2 + (height - 4) * (1 - (last - min) / span)}
+            r={2.5}
+            fill={theme.series}
+          />
+        ) : null}
+      </Svg>
+    </View>
   );
 }

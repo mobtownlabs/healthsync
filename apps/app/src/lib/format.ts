@@ -33,6 +33,16 @@ export function localNowIso(now = new Date()): string {
   );
 }
 
+/**
+ * The Date whose clock on this device reads the same as a local ISO time, for a date picker.
+ * An empty or unreadable value gives `fallback`.
+ */
+export function dateFromLocalIso(iso: string, fallback = new Date()): Date {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso);
+  if (!m) return fallback;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
+}
+
 export function formatBytes(bytes: number | null | undefined): string {
   if (!bytes) return '';
   if (bytes < 1024) return `${bytes} B`;
