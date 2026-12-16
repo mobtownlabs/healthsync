@@ -13,6 +13,7 @@ import {
   AppText,
   Button,
   Card,
+  DateTimeField,
   EmptyState,
   ErrorBanner,
   Notice,
@@ -79,11 +80,15 @@ export default function DosesScreen() {
       setResult({ ok: false, message: 'The dose must be a number of milligrams.' });
       return;
     }
+    if (!when) {
+      setResult({ ok: false, message: 'Choose the date and time of the dose.' });
+      return;
+    }
     setSaving(true);
     try {
       const res = await unwrap(
         api.POST('/api/v1/doses', {
-          body: { drug: drug.trim(), when: when.trim(), dose_mg: mg, note: note.trim() },
+          body: { drug: drug.trim(), when, dose_mg: mg, note: note.trim() },
         }),
       );
       // A second dose of the same drug within 6 hours is not stored, and the message says so.
@@ -287,13 +292,7 @@ export default function DosesScreen() {
           onChangeText={setDoseMg}
           keyboardType="decimal-pad"
         />
-        <TextField
-          label="When"
-          value={when}
-          onChangeText={setWhen}
-          hint="Local time, such as 2026-12-05T08:00."
-          autoCapitalize="none"
-        />
+        <DateTimeField label="When" value={when} onChange={setWhen} />
         <TextField label="Note (optional)" value={note} onChangeText={setNote} />
         <AppText variant="caption" tone="secondary">
           A second dose of the same medication within 6 hours counts as the same dose.

@@ -1,0 +1,539 @@
+{
+  "period": {
+    "start": "2026-07-03",
+    "end": "2026-09-30",
+    "days": 90,
+    "prior_start": "2026-04-04",
+    "prior_end": "2026-07-02"
+  },
+  "profile": {
+    "age": 46,
+    "sex": "female",
+    "height_cm": 170.0,
+    "medications": ["ExampleMed", "OtherMed"],
+    "timezone": "UTC"
+  },
+  "glucose": {
+    "has_data": true,
+    "current": {
+      "start": "2026-07-03",
+      "end": "2026-09-30",
+      "readings": 2880,
+      "mean_mg_dl": 111.9,
+      "gmi_pct": 5.99,
+      "sd_mg_dl": 12.4,
+      "cv_pct": 11.1,
+      "time_70_140_pct": 97.8,
+      "time_70_145_pct": 97.8,
+      "time_above_180_pct": 1.2,
+      "time_below_70_pct": 0.0,
+      "max_mg_dl": 230.0,
+      "min_mg_dl": 110.0,
+      "overnight_median_mg_dl": 110.0
+    },
+    "prior": {
+      "start": "2026-04-04",
+      "end": "2026-07-02",
+      "readings": 240,
+      "mean_mg_dl": 100.0,
+      "gmi_pct": 5.7,
+      "sd_mg_dl": 0.0,
+      "cv_pct": 0.0,
+      "time_70_140_pct": 100.0,
+      "time_70_145_pct": 100.0,
+      "time_above_180_pct": 0.0,
+      "time_below_70_pct": 0.0,
+      "max_mg_dl": 100.0,
+      "min_mg_dl": 100.0,
+      "overnight_median_mg_dl": 100.0
+    },
+    "change": {
+      "mean_mg_dl": 11.9,
+      "gmi_pct": 0.29,
+      "sd_mg_dl": 12.4,
+      "cv_pct": 11.1,
+      "time_70_140_pct": -2.2,
+      "time_70_145_pct": -2.2,
+      "time_above_180_pct": 1.2,
+      "time_below_70_pct": 0.0,
+      "overnight_median_mg_dl": 10.0
+    },
+    "weekly": [
+      {
+        "period_start": "2026-08-30",
+        "readings": 480,
+        "mean_mg_dl": 112.2,
+        "gmi_pct": 5.99,
+        "cv_pct": 7.7,
+        "time_70_140_pct": 97.1,
+        "time_above_180_pct": 0.0,
+        "time_below_70_pct": 0.0,
+        "overnight_median_mg_dl": 110.0
+      },
+      {
+        "period_start": "2026-09-06",
+        "readings": 672,
+        "mean_mg_dl": 116.6,
+        "gmi_pct": 6.1,
+        "cv_pct": 20.6,
+        "time_70_140_pct": 92.7,
+        "time_above_180_pct": 5.2,
+        "time_below_70_pct": 0.0,
+        "overnight_median_mg_dl": 110.0
+      },
+      {
+        "period_start": "2026-09-13",
+        "readings": 672,
+        "mean_mg_dl": 110.0,
+        "gmi_pct": 5.94,
+        "cv_pct": 0.0,
+        "time_70_140_pct": 100.0,
+        "time_above_180_pct": 0.0,
+        "time_below_70_pct": 0.0,
+        "overnight_median_mg_dl": 110.0
+      },
+      {
+        "period_start": "2026-09-20",
+        "readings": 672,
+        "mean_mg_dl": 110.0,
+        "gmi_pct": 5.94,
+        "cv_pct": 0.0,
+        "time_70_140_pct": 100.0,
+        "time_above_180_pct": 0.0,
+        "time_below_70_pct": 0.0,
+        "overnight_median_mg_dl": 110.0
+      },
+      {
+        "period_start": "2026-09-27",
+        "readings": 384,
+        "mean_mg_dl": 110.0,
+        "gmi_pct": 5.94,
+        "cv_pct": 0.0,
+        "time_70_140_pct": 100.0,
+        "time_above_180_pct": 0.0,
+        "time_below_70_pct": 0.0,
+        "overnight_median_mg_dl": 110.0
+      }
+    ],
+    "highest_hours": [
+      {
+        "hour": 9,
+        "mean": 136.0,
+        "median": 110.0
+      },
+      {
+        "hour": 8,
+        "mean": 129.5,
+        "median": 110.0
+      },
+      {
+        "hour": 23,
+        "mean": 110.0,
+        "median": 110.0
+      }
+    ],
+    "lowest_hours": [
+      {
+        "hour": 0,
+        "mean": 110.0,
+        "median": 110.0
+      },
+      {
+        "hour": 1,
+        "mean": 110.0,
+        "median": 110.0
+      },
+      {
+        "hour": 2,
+        "mean": 110.0,
+        "median": 110.0
+      }
+    ],
+    "coverage": {
+      "days_with_readings": 30,
+      "days_in_period": 90,
+      "pct": 33
+    }
+  },
+  "meals": {
+    "has_data": true,
+    "meals_logged": 12,
+    "days_logged": 12,
+    "meals_with_glucose": 12,
+    "median_rise_mg_dl": 65.0,
+    "pct_peak_over_140": 75,
+    "largest_rises": [
+      {
+        "date": "2026-09-12",
+        "time": "08:00",
+        "description": "Test breakfast 12",
+        "carbs_g": 120.0,
+        "carbs_logged": true,
+        "pre_mg_dl": 110.0,
+        "peak_mg_dl": 230.0,
+        "rise_mg_dl": 120.0,
+        "minutes_to_peak": 15
+      },
+      {
+        "date": "2026-09-11",
+        "time": "08:00",
+        "description": "Test breakfast 11",
+        "carbs_g": 110.0,
+        "carbs_logged": true,
+        "pre_mg_dl": 110.0,
+        "peak_mg_dl": 220.0,
+        "rise_mg_dl": 110.0,
+        "minutes_to_peak": 15
+      },
+      {
+        "date": "2026-09-10",
+        "time": "08:00",
+        "description": "Test breakfast 10",
+        "carbs_g": 100.0,
+        "carbs_logged": true,
+        "pre_mg_dl": 110.0,
+        "peak_mg_dl": 210.0,
+        "rise_mg_dl": 100.0,
+        "minutes_to_peak": 15
+      },
+      {
+        "date": "2026-09-09",
+        "time": "08:00",
+        "description": "Test breakfast 9",
+        "carbs_g": 90.0,
+        "carbs_logged": true,
+        "pre_mg_dl": 110.0,
+        "peak_mg_dl": 200.0,
+        "rise_mg_dl": 90.0,
+        "minutes_to_peak": 15
+      },
+      {
+        "date": "2026-09-08",
+        "time": "08:00",
+        "description": "Test breakfast 8",
+        "carbs_g": 80.0,
+        "carbs_logged": true,
+        "pre_mg_dl": 110.0,
+        "peak_mg_dl": 190.0,
+        "rise_mg_dl": 80.0,
+        "minutes_to_peak": 15
+      },
+      {
+        "date": "2026-09-07",
+        "time": "08:00",
+        "description": "Test breakfast 7",
+        "carbs_g": 70.0,
+        "carbs_logged": true,
+        "pre_mg_dl": 110.0,
+        "peak_mg_dl": 180.0,
+        "rise_mg_dl": 70.0,
+        "minutes_to_peak": 15
+      },
+      {
+        "date": "2026-09-06",
+        "time": "08:00",
+        "description": "Test breakfast 6",
+        "carbs_g": 60.0,
+        "carbs_logged": true,
+        "pre_mg_dl": 110.0,
+        "peak_mg_dl": 170.0,
+        "rise_mg_dl": 60.0,
+        "minutes_to_peak": 15
+      },
+      {
+        "date": "2026-09-05",
+        "time": "08:00",
+        "description": "Test breakfast 5",
+        "carbs_g": 50.0,
+        "carbs_logged": true,
+        "pre_mg_dl": 110.0,
+        "peak_mg_dl": 160.0,
+        "rise_mg_dl": 50.0,
+        "minutes_to_peak": 15
+      },
+      {
+        "date": "2026-09-04",
+        "time": "08:00",
+        "description": "Test breakfast 4",
+        "carbs_g": 40.0,
+        "carbs_logged": true,
+        "pre_mg_dl": 110.0,
+        "peak_mg_dl": 150.0,
+        "rise_mg_dl": 40.0,
+        "minutes_to_peak": 15
+      },
+      {
+        "date": "2026-09-03",
+        "time": "08:00",
+        "description": "Test breakfast 3",
+        "carbs_g": 30.0,
+        "carbs_logged": true,
+        "pre_mg_dl": 110.0,
+        "peak_mg_dl": 140.0,
+        "rise_mg_dl": 30.0,
+        "minutes_to_peak": 15
+      }
+    ],
+    "gentlest": [
+      {
+        "date": "2026-09-01",
+        "time": "08:00",
+        "description": "Test breakfast 1",
+        "carbs_g": 10.0,
+        "carbs_logged": true,
+        "pre_mg_dl": 110.0,
+        "peak_mg_dl": 120.0,
+        "rise_mg_dl": 10.0,
+        "minutes_to_peak": 15
+      },
+      {
+        "date": "2026-09-02",
+        "time": "08:00",
+        "description": "Test breakfast 2",
+        "carbs_g": 20.0,
+        "carbs_logged": true,
+        "pre_mg_dl": 110.0,
+        "peak_mg_dl": 130.0,
+        "rise_mg_dl": 20.0,
+        "minutes_to_peak": 15
+      }
+    ],
+    "weekly": [
+      {
+        "period_start": "2026-08-30",
+        "meals_logged": 5,
+        "days_logged": 5,
+        "meals_per_logged_day": 1.0,
+        "kcal_per_logged_day": null,
+        "kcal_per_meal": null,
+        "carbs_g_per_logged_day": 30.0,
+        "carbs_g_per_meal": 30.0,
+        "protein_g_per_logged_day": null,
+        "fat_g_per_logged_day": null,
+        "fiber_g_per_logged_day": null,
+        "carb_share_of_kcal_pct": null,
+        "meals_with_glucose": 5,
+        "median_rise_mg_dl": 30.0,
+        "pct_meals_peak_over_140": 40
+      },
+      {
+        "period_start": "2026-09-06",
+        "meals_logged": 7,
+        "days_logged": 7,
+        "meals_per_logged_day": 1.0,
+        "kcal_per_logged_day": null,
+        "kcal_per_meal": null,
+        "carbs_g_per_logged_day": 90.0,
+        "carbs_g_per_meal": 90.0,
+        "protein_g_per_logged_day": null,
+        "fat_g_per_logged_day": null,
+        "fiber_g_per_logged_day": null,
+        "carb_share_of_kcal_pct": null,
+        "meals_with_glucose": 7,
+        "median_rise_mg_dl": 90.0,
+        "pct_meals_peak_over_140": 100
+      }
+    ],
+    "note": "Intake figures come only from meals logged in the glucose app, so they are per logged day and undercount days when meals went unlogged; compare meals_per_logged_day before reading a drop in calories as eating less, and prefer the per-meal figures when logging was uneven. Calories, protein, fat and fiber are estimated from the meal descriptions; carbs use the logged count when there is one, otherwise the estimate. Glucose response uses meals with readings before and after: median rise to the 2-hour peak, and the share of meals peaking above 140 mg/dL."
+  },
+  "weight": {
+    "has_data": true,
+    "weigh_ins": 4,
+    "first": {
+      "day": "2026-07-10",
+      "weight_lb": 176.4,
+      "bmi": null,
+      "body_fat_pct": 25.0,
+      "muscle_mass_lb": null,
+      "body_water_pct": null
+    },
+    "latest": {
+      "day": "2026-09-08",
+      "weight_lb": 169.8,
+      "bmi": null,
+      "body_fat_pct": 22.0,
+      "muscle_mass_lb": null,
+      "body_water_pct": null
+    },
+    "change": {
+      "weight_lb": -6.6,
+      "body_fat_pct": -3.0
+    },
+    "weekly": [
+      {
+        "week_start": "2026-07-05",
+        "weight_lb": 176.4,
+        "n": 1
+      },
+      {
+        "week_start": "2026-07-26",
+        "weight_lb": 174.2,
+        "n": 1
+      },
+      {
+        "week_start": "2026-08-16",
+        "weight_lb": 172.0,
+        "n": 1
+      },
+      {
+        "week_start": "2026-09-06",
+        "weight_lb": 169.8,
+        "n": 1
+      }
+    ]
+  },
+  "blood_pressure": {
+    "has_data": true,
+    "readings": 4,
+    "first": "2026-08-01",
+    "last": "2026-08-04",
+    "avg_systolic": 132.0,
+    "avg_diastolic": 82.8,
+    "avg_pulse": 60.0,
+    "avg_category": "Stage 1 hypertension",
+    "categories": [
+      {
+        "category": "Normal",
+        "readings": 1
+      },
+      {
+        "category": "Elevated",
+        "readings": 1
+      },
+      {
+        "category": "Stage 1 hypertension",
+        "readings": 1
+      },
+      {
+        "category": "Stage 2 hypertension",
+        "readings": 1
+      }
+    ],
+    "above_180_or_120": 0,
+    "sources": ["manual"],
+    "source": "2025 AHA/ACC high blood pressure guideline (categories unchanged from 2017); AHA; NHLBI for low",
+    "url": "https://www.heart.org/en/health-topics/high-blood-pressure/understanding-blood-pressure-readings"
+  },
+  "sleep": {
+    "has_data": true,
+    "current": {
+      "nights": 10,
+      "sleep_hours": 7.5,
+      "sleep_score": null,
+      "readiness_score": null,
+      "hrv_ms_oura": 40.0,
+      "hrv_ms_phone": null,
+      "hrv_ms_garmin": null,
+      "lowest_overnight_hr_bpm": 52.0,
+      "resting_hr_bpm_garmin": 58.0,
+      "sources": ["oura"]
+    },
+    "prior": {
+      "nights": 10,
+      "sleep_hours": 7.0,
+      "sleep_score": null,
+      "readiness_score": null,
+      "hrv_ms_oura": 30.0,
+      "hrv_ms_phone": null,
+      "hrv_ms_garmin": null,
+      "lowest_overnight_hr_bpm": 56.0,
+      "resting_hr_bpm_garmin": null,
+      "sources": ["oura"]
+    },
+    "change": {
+      "sleep_hours": 0.5,
+      "hrv_ms_oura": 10.0,
+      "lowest_overnight_hr_bpm": -4.0
+    }
+  },
+  "activity": {
+    "has_data": true,
+    "current": {
+      "days_with_steps": 7,
+      "avg_steps": 8000.0,
+      "intensity_minutes_per_week": 16,
+      "days_with_intensity_minutes": 7,
+      "workouts": 0,
+      "workout_minutes": 0,
+      "workouts_by_type": [],
+      "vo2max_latest": null
+    },
+    "prior": {
+      "avg_steps": null,
+      "intensity_minutes_per_week": null,
+      "workouts": 0
+    },
+    "change": {
+      "workouts": 0
+    }
+  },
+  "medications": {
+    "has_data": true,
+    "drugs": [
+      {
+        "drug": "examplemed",
+        "doses": 6,
+        "first": "2026-07-06T00:00",
+        "last": "2026-09-07T00:00",
+        "usual_interval_days": 7,
+        "dose_mg_changes": [
+          {
+            "date": "2026-07-06",
+            "dose_mg": 2.5
+          },
+          {
+            "date": "2026-07-27",
+            "dose_mg": 5.0
+          }
+        ],
+        "gaps": [
+          {
+            "from": "2026-07-27",
+            "to": "2026-08-31",
+            "days": 35
+          }
+        ]
+      }
+    ],
+    "listed_without_doses": ["OtherMed"]
+  },
+  "labs": {
+    "has_data": true,
+    "in_period": 1,
+    "results": [
+      {
+        "analyte": "Hemoglobin A1c",
+        "category": "Glucose and insulin",
+        "latest": "5.6",
+        "latest_date": "2026-09-01",
+        "in_period": true,
+        "units": "%",
+        "flag": "",
+        "ref_range": "<5.7",
+        "zone": "Normal (ADA Standards of Care in Diabetes, 2026)",
+        "previous": "5.9",
+        "previous_date": "2026-01-10",
+        "previous_units": "%",
+        "direction": "down",
+        "results": 2
+      }
+    ]
+  },
+  "data_gaps": [
+    {
+      "source": "CGM glucose",
+      "issue": "Readings on 30 of 90 days in this period."
+    },
+    {
+      "source": "Oura ring",
+      "issue": "The last sync failed. Reconnect Oura on the Connections page."
+    }
+  ],
+  "notes": [
+    "Ranges and zone labels are general context from published guidelines and studies, not a diagnosis.",
+    "Meal calories and macronutrients are estimated from short meal descriptions. A logged carb count is used when there is one.",
+    "Intake and meal figures cover logged meals only, so days with unlogged meals undercount.",
+    "Glucose comes from an over-the-counter CGM. Readings can differ from a lab draw.",
+    "Sleep, heart rate and HRV figures are wearable estimates and are best read as trends."
+  ]
+}

@@ -85,15 +85,12 @@ export function Plot({
   }
   return (
     <View style={{ width, height }} testID={testID}>
-      <Svg
-        width={width}
-        height={height}
-        accessibilityRole="image"
-        accessibilityLabel={label}
-        aria-label={label}
-      >
-        <G fontFamily={CHART_FONT}>{children}</G>
-      </Svg>
+      {/* Labelled on a View: on the web an Svg passes native accessibility props to the DOM. */}
+      <View accessible accessibilityRole="image" accessibilityLabel={label}>
+        <Svg width={width} height={height}>
+          <G fontFamily={CHART_FONT}>{children}</G>
+        </Svg>
+      </View>
       {overlay ? (
         <Svg width={width} height={height} style={StyleSheet.absoluteFill} pointerEvents="none">
           {overlay}
