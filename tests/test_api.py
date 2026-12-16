@@ -482,3 +482,65 @@ def test_openapi_committed_matches_code(web):
     served = web.get("/api/v1/openapi.json")
     assert served.status_code == 200 and served.json["openapi"] == "3.1.0"
     assert "/api/v1/me" in served.json["paths"] and served.json["paths"]["/api/v1/me"]["get"]["security"]
+
+
+def test_schedules_crud_status_and_dashboard(web, two_users):
+    h = _h(_token(1)["access"])
+    assert web.get("/api/v1/dashboard", headers=h).json["next_dose"] is None
+    assert web.get("/api/v1/doses/status", headers=h).json["schedules"] == []
+    body = {"drug": "ExampleMed", "pattern": "weekly", "weekday": 6, "time_of_day": "08:00", "dose_mg": 2.5,
+            "remind_before": [720, 60]}
+    r = web.post("/api/v1/schedules", headers=h, json=body)
+    assert r.status_code == 201, r.json
+    sid = r.json["id"]
+    assert r.json["drug"] == "examplemed" and r.json["show_name"] is False and r.json["overdue_after_hours"] == 4
+    assert r.json["description"] == "Every Sunday at 8:00 am"
+    dup = web.post("/api/v1/schedules", headers=h, json=body)
+    assert dup.status_code == 400 and "already has a schedule" in dup.json["error"]["message"]
+    assert web.post("/api/v1/schedules", headers=h, json={**body, "drug": "x", "pattern": "hourly"}).status_code == 400
+    assert web.post("/api/v1/schedules", headers=h, json={**body, "drug": "x", "time_of_day": "8am"}).status_code == 400
+    no_day = web.post("/api/v1/schedules", headers=h, json={"drug": "x", "pattern": "weekly", "time_of_day": "08:00"})
+    assert no_day.status_code == 400 and "weekday" in no_day.json["error"]["message"]
+
+    status = web.get("/api/v1/doses/status", headers=h).json
+    row = status["schedules"][0]
+    assert row["drug"] == "examplemed" and row["last_dose"] and row["state"] in ("ok", "due", "overdue")
+    assert row["since_text"].startswith("Last dose 1 day") and row["reminders"]
+    assert all("examplemed" not in r["body"] for r in row["reminders"])
+    nd = web.get("/api/v1/dashboard", headers=h).json["next_dose"]
+    assert nd["id"] == sid and nd["next_due"] == row["next_due"]
+
+    p = web.patch(f"/api/v1/schedules/{sid}", headers=h, json={"pattern": "every_n_days", "every_n_days": 3,
+                                                               "show_name": True, "overdue_after_hours": None})
+    assert p.status_code == 200 and p.json["weekday"] is None and p.json["overdue_after_hours"] is None
+    named = web.get("/api/v1/doses/status", headers=h).json["schedules"][0]["reminders"]
+    assert any("examplemed" in r["body"] for r in named) and all(r["kind"] != "overdue" for r in named)
+    assert web.patch("/api/v1/schedules/999", headers=h, json={"active": False}).status_code == 404
+    assert web.patch(f"/api/v1/schedules/{sid}", headers=h, json={"bogus": 1}).status_code == 400
+    assert web.patch(f"/api/v1/schedules/{sid}", headers=h, json={"active": False}).json["active"] is False
+    assert web.get("/api/v1/doses/status", headers=h).json["schedules"] == []
+    assert web.get("/api/v1/schedules", headers=h).json[0]["id"] == sid
+
+    # Another person sees, changes and deletes none of it.
+    other = _h(_token(two_users)["access"])
+    assert web.get("/api/v1/schedules", headers=other).json == []
+    assert web.patch(f"/api/v1/schedules/{sid}", headers=other, json={"active": True}).status_code == 404
+    assert web.delete(f"/api/v1/schedules/{sid}", headers=other).status_code == 404
+    mine = web.post("/api/v1/schedules", headers=other, json=body)
+    assert mine.status_code == 201  # the same drug name is fine for another person
+
+    assert web.delete(f"/api/v1/schedules/{sid}", headers=h).status_code == 200
+    assert web.get("/api/v1/schedules", headers=h).json == []
+    assert web.delete(f"/api/v1/schedules/{sid}", headers=h).status_code == 404
+    assert web.get("/api/v1/doses?drug=examplemed", headers=h).json  # doses are kept
+
+
+def test_schedule_suggestions(web, db):
+    h = _h(_token(1)["access"])
+    start = datetime.now().replace(hour=21, minute=0, second=0, microsecond=0) - timedelta(days=30)
+    with session_scope() as s:
+        for i in range(4):
+            s.add(MedicationDose(drug="examplemed", ts=start + timedelta(days=7 * i), dose_mg=1.0, source="test"))
+    out = web.get("/api/v1/schedules/suggestions", headers=h).json
+    assert out[0]["drug"] == "examplemed" and out[0]["pattern"] == "weekly" and out[0]["time_of_day"] == "21:00"
+    assert out[0]["weekday"] == start.weekday() and out[0]["scheduled"] is False

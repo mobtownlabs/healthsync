@@ -2186,6 +2186,321 @@
         }
       }
     },
+    "/api/v1/doses/status": {
+      "get": {
+        "operationId": "dose_status",
+        "summary": "Countdown and reminders for each scheduled drug",
+        "tags": [
+          "Doses"
+        ],
+        "description": "For each active schedule, the last dose, when the next is due, the state (ok, due or overdue), seconds since and until, and the reminders to schedule on the phone. The next due time counts from the last logged dose.",
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DoseStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/schedules": {
+      "get": {
+        "operationId": "list_schedules",
+        "summary": "Medication schedules",
+        "tags": [
+          "Doses"
+        ],
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Schedule"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "create_schedule",
+        "summary": "Add a medication schedule",
+        "tags": [
+          "Doses"
+        ],
+        "description": "One schedule per drug. The name is stored the way doses are, so brand and generic names match.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleIn"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schedule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid; message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/schedules/suggestions": {
+      "get": {
+        "operationId": "schedule_suggestions",
+        "summary": "Schedules suggested from dose history",
+        "tags": [
+          "Doses"
+        ],
+        "description": "A drug is suggested once it has at least 3 doses whose gaps are regular: daily, every N days or weekly, at the usual time of day and dose.",
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ScheduleSuggestion"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/schedules/{schedule_id}": {
+      "patch": {
+        "operationId": "update_schedule",
+        "summary": "Change a medication schedule",
+        "tags": [
+          "Doses"
+        ],
+        "description": "Send only the fields to change. overdue_after_hours null turns the overdue reminder off.",
+        "parameters": [
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SchedulePatch"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schedule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid; message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_schedule",
+        "summary": "Delete a medication schedule",
+        "tags": [
+          "Doses"
+        ],
+        "description": "Logged doses are kept.",
+        "parameters": [
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/labs": {
       "get": {
         "operationId": "lab_results",
@@ -4177,6 +4492,18 @@
             "title": "Recent Doses",
             "type": "array"
           },
+          "next_dose": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NextDose"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The active schedule due soonest (or most overdue), or null with none"
+          },
           "schedule": {
             "title": "Schedule",
             "type": "string"
@@ -4409,6 +4736,33 @@
           "message"
         ],
         "title": "DoseLogged",
+        "type": "object"
+      },
+      "DoseStatus": {
+        "properties": {
+          "now": {
+            "title": "Now",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "schedules": {
+            "description": "Active schedules, soonest due first",
+            "items": {
+              "$ref": "#/components/schemas/ScheduleStatus"
+            },
+            "title": "Schedules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "now",
+          "timezone",
+          "schedules"
+        ],
+        "title": "DoseStatus",
         "type": "object"
       },
       "EmailIn": {
@@ -5457,6 +5811,77 @@
         "title": "NewPassword",
         "type": "object"
       },
+      "NextDose": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "drug": {
+            "title": "Drug",
+            "type": "string"
+          },
+          "next_due": {
+            "description": "Local time, YYYY-MM-DDTHH:MM",
+            "title": "Next Due",
+            "type": "string"
+          },
+          "next_due_at": {
+            "description": "The same moment with its UTC offset, for counting down",
+            "title": "Next Due At",
+            "type": "string"
+          },
+          "next_due_text": {
+            "description": "For example 'Sunday 8:00 am' or 'tomorrow 8:00 am'",
+            "title": "Next Due Text",
+            "type": "string"
+          },
+          "state": {
+            "description": "ok, due (from an hour before to two hours after) or overdue",
+            "enum": [
+              "ok",
+              "due",
+              "overdue"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "seconds_until_next": {
+            "description": "Negative once the due time has passed",
+            "title": "Seconds Until Next",
+            "type": "integer"
+          },
+          "last_dose": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Dose"
+          },
+          "summary": {
+            "description": "For example 'Next dose in 2 days 20 hours, Sunday 8:00 am'",
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "drug",
+          "next_due",
+          "next_due_at",
+          "next_due_text",
+          "state",
+          "seconds_until_next",
+          "last_dose",
+          "summary"
+        ],
+        "title": "NextDose",
+        "type": "object"
+      },
       "OuraFinish": {
         "additionalProperties": false,
         "properties": {
@@ -5645,6 +6070,59 @@
         "title": "Rejected",
         "type": "object"
       },
+      "Reminder": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "heads_up",
+              "due",
+              "overdue"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "at": {
+            "description": "When to notify, ISO time with its UTC offset",
+            "title": "At",
+            "type": "string"
+          },
+          "due": {
+            "description": "The due time it is for, local YYYY-MM-DDTHH:MM",
+            "title": "Due",
+            "type": "string"
+          },
+          "minutes_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes Before"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "body": {
+            "description": "Names the drug only when the schedule's show_name is true",
+            "title": "Body",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "at",
+          "due",
+          "minutes_before",
+          "title",
+          "body"
+        ],
+        "title": "Reminder",
+        "type": "object"
+      },
       "ResetInfo": {
         "properties": {
           "email": {
@@ -5828,6 +6306,699 @@
           "start"
         ],
         "title": "Sample",
+        "type": "object"
+      },
+      "Schedule": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "drug": {
+            "title": "Drug",
+            "type": "string"
+          },
+          "pattern": {
+            "enum": [
+              "daily",
+              "every_n_days",
+              "weekly"
+            ],
+            "title": "Pattern",
+            "type": "string"
+          },
+          "every_n_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Every N Days"
+          },
+          "weekday": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0 is Monday, 6 is Sunday",
+            "title": "Weekday"
+          },
+          "time_of_day": {
+            "title": "Time Of Day",
+            "type": "string"
+          },
+          "dose_mg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dose Mg"
+          },
+          "notes": {
+            "title": "Notes",
+            "type": "string"
+          },
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "remind_before": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Remind Before",
+            "type": "array"
+          },
+          "overdue_after_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overdue After Hours"
+          },
+          "show_name": {
+            "title": "Show Name",
+            "type": "boolean"
+          },
+          "description": {
+            "description": "For example 'Every Sunday at 8:00 am'",
+            "title": "Description",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "drug",
+          "pattern",
+          "every_n_days",
+          "weekday",
+          "time_of_day",
+          "dose_mg",
+          "notes",
+          "active",
+          "remind_before",
+          "overdue_after_hours",
+          "show_name",
+          "description"
+        ],
+        "title": "Schedule",
+        "type": "object"
+      },
+      "ScheduleIn": {
+        "additionalProperties": false,
+        "properties": {
+          "pattern": {
+            "enum": [
+              "daily",
+              "every_n_days",
+              "weekly"
+            ],
+            "title": "Pattern",
+            "type": "string"
+          },
+          "every_n_days": {
+            "anyOf": [
+              {
+                "maximum": 90,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "For every_n_days",
+            "title": "Every N Days"
+          },
+          "weekday": {
+            "anyOf": [
+              {
+                "maximum": 6,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "For weekly. 0 is Monday, 6 is Sunday",
+            "title": "Weekday"
+          },
+          "time_of_day": {
+            "description": "Local time, HH:MM",
+            "pattern": "^\\d{1,2}:\\d{2}$",
+            "title": "Time Of Day",
+            "type": "string"
+          },
+          "dose_mg": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dose Mg"
+          },
+          "notes": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Notes",
+            "type": "string"
+          },
+          "active": {
+            "default": true,
+            "title": "Active",
+            "type": "boolean"
+          },
+          "remind_before": {
+            "default": [
+              60
+            ],
+            "description": "Heads-up reminders, minutes before the due time",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 4,
+            "title": "Remind Before",
+            "type": "array"
+          },
+          "overdue_after_hours": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 72,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 4,
+            "description": "One nudge this many hours after the due time; null for none",
+            "title": "Overdue After Hours"
+          },
+          "show_name": {
+            "default": false,
+            "description": "Show the drug's name in notification text",
+            "title": "Show Name",
+            "type": "boolean"
+          },
+          "drug": {
+            "maxLength": 64,
+            "title": "Drug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pattern",
+          "time_of_day",
+          "drug"
+        ],
+        "title": "ScheduleIn",
+        "type": "object"
+      },
+      "SchedulePatch": {
+        "additionalProperties": false,
+        "properties": {
+          "pattern": {
+            "anyOf": [
+              {
+                "enum": [
+                  "daily",
+                  "every_n_days",
+                  "weekly"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "daily, every_n_days or weekly",
+            "title": "Pattern"
+          },
+          "every_n_days": {
+            "anyOf": [
+              {
+                "maximum": 90,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "For every_n_days",
+            "title": "Every N Days"
+          },
+          "weekday": {
+            "anyOf": [
+              {
+                "maximum": 6,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "For weekly. 0 is Monday, 6 is Sunday",
+            "title": "Weekday"
+          },
+          "time_of_day": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{1,2}:\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Local time, HH:MM",
+            "title": "Time Of Day"
+          },
+          "dose_mg": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dose Mg"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Notes"
+          },
+          "active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Active"
+          },
+          "remind_before": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Heads-up reminders, minutes before the due time, such as [60, 720]",
+            "title": "Remind Before"
+          },
+          "overdue_after_hours": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 72,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "One nudge this many hours after the due time; null for none",
+            "title": "Overdue After Hours"
+          },
+          "show_name": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Show the drug's name in notification text. Off by default",
+            "title": "Show Name"
+          },
+          "drug": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Drug"
+          }
+        },
+        "title": "SchedulePatch",
+        "type": "object"
+      },
+      "ScheduleStatus": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "drug": {
+            "title": "Drug",
+            "type": "string"
+          },
+          "pattern": {
+            "enum": [
+              "daily",
+              "every_n_days",
+              "weekly"
+            ],
+            "title": "Pattern",
+            "type": "string"
+          },
+          "every_n_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Every N Days"
+          },
+          "weekday": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0 is Monday, 6 is Sunday",
+            "title": "Weekday"
+          },
+          "time_of_day": {
+            "title": "Time Of Day",
+            "type": "string"
+          },
+          "dose_mg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dose Mg"
+          },
+          "notes": {
+            "title": "Notes",
+            "type": "string"
+          },
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "remind_before": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Remind Before",
+            "type": "array"
+          },
+          "overdue_after_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overdue After Hours"
+          },
+          "show_name": {
+            "title": "Show Name",
+            "type": "boolean"
+          },
+          "description": {
+            "description": "For example 'Every Sunday at 8:00 am'",
+            "title": "Description",
+            "type": "string"
+          },
+          "last_dose": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Local time of the latest dose, or null",
+            "title": "Last Dose"
+          },
+          "last_dose_mg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Dose Mg"
+          },
+          "next_due": {
+            "description": "Local time, YYYY-MM-DDTHH:MM",
+            "title": "Next Due",
+            "type": "string"
+          },
+          "next_due_at": {
+            "description": "The same moment with its UTC offset, for counting down",
+            "title": "Next Due At",
+            "type": "string"
+          },
+          "next_due_text": {
+            "title": "Next Due Text",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "due",
+              "overdue"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "seconds_since_last": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds Since Last"
+          },
+          "seconds_until_next": {
+            "description": "Negative once the due time has passed",
+            "title": "Seconds Until Next",
+            "type": "integer"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0 to 1, how far from the last dose to the next; null with no dose yet",
+            "title": "Progress"
+          },
+          "since_text": {
+            "title": "Since Text",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "reminders": {
+            "description": "Notifications to schedule on the phone, soonest first, up to 7 days ahead",
+            "items": {
+              "$ref": "#/components/schemas/Reminder"
+            },
+            "title": "Reminders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "drug",
+          "pattern",
+          "every_n_days",
+          "weekday",
+          "time_of_day",
+          "dose_mg",
+          "notes",
+          "active",
+          "remind_before",
+          "overdue_after_hours",
+          "show_name",
+          "description",
+          "last_dose",
+          "last_dose_mg",
+          "next_due",
+          "next_due_at",
+          "next_due_text",
+          "state",
+          "seconds_since_last",
+          "seconds_until_next",
+          "progress",
+          "since_text",
+          "summary",
+          "reminders"
+        ],
+        "title": "ScheduleStatus",
+        "type": "object"
+      },
+      "ScheduleSuggestion": {
+        "properties": {
+          "drug": {
+            "title": "Drug",
+            "type": "string"
+          },
+          "pattern": {
+            "enum": [
+              "daily",
+              "every_n_days",
+              "weekly"
+            ],
+            "title": "Pattern",
+            "type": "string"
+          },
+          "every_n_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Every N Days"
+          },
+          "weekday": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekday"
+          },
+          "time_of_day": {
+            "title": "Time Of Day",
+            "type": "string"
+          },
+          "dose_mg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dose Mg"
+          },
+          "based_on_doses": {
+            "title": "Based On Doses",
+            "type": "integer"
+          },
+          "median_interval_days": {
+            "title": "Median Interval Days",
+            "type": "number"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "scheduled": {
+            "description": "True when the drug already has a schedule",
+            "title": "Scheduled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "drug",
+          "pattern",
+          "every_n_days",
+          "weekday",
+          "time_of_day",
+          "dose_mg",
+          "based_on_doses",
+          "median_interval_days",
+          "description",
+          "scheduled"
+        ],
+        "title": "ScheduleSuggestion",
         "type": "object"
       },
       "SignUp": {

@@ -573,6 +573,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/doses/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Countdown and reminders for each scheduled drug
+         * @description For each active schedule, the last dose, when the next is due, the state (ok, due or overdue), seconds since and until, and the reminders to schedule on the phone. The next due time counts from the last logged dose.
+         */
+        get: operations["dose_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Medication schedules */
+        get: operations["list_schedules"];
+        put?: never;
+        /**
+         * Add a medication schedule
+         * @description One schedule per drug. The name is stored the way doses are, so brand and generic names match.
+         */
+        post: operations["create_schedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedules/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Schedules suggested from dose history
+         * @description A drug is suggested once it has at least 3 doses whose gaps are regular: daily, every N days or weekly, at the usual time of day and dose.
+         */
+        get: operations["schedule_suggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedules/{schedule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a medication schedule
+         * @description Logged doses are kept.
+         */
+        delete: operations["delete_schedule"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a medication schedule
+         * @description Send only the fields to change. overdue_after_hours null turns the overdue reminder off.
+         */
+        patch: operations["update_schedule"];
+        trace?: never;
+    };
     "/api/v1/labs": {
         parameters: {
             query?: never;
@@ -1231,6 +1316,11 @@ export interface components {
              * @description Up to 5 doses from the last 60 days, newest first
              */
             recent_doses: components["schemas"]["Dose"][];
+            /**
+             * @description The active schedule due soonest (or most overdue), or null with none
+             * @default null
+             */
+            next_dose: components["schemas"]["NextDose"] | null;
             /** Schedule */
             schedule: string;
             /** Next Sync */
@@ -1319,6 +1409,18 @@ export interface components {
             dose_mg: number | null;
             /** Message */
             message: string;
+        };
+        /** DoseStatus */
+        DoseStatus: {
+            /** Now */
+            now: string;
+            /** Timezone */
+            timezone: string;
+            /**
+             * Schedules
+             * @description Active schedules, soonest due first
+             */
+            schedules: components["schemas"]["ScheduleStatus"][];
         };
         /** EmailIn */
         EmailIn: {
@@ -1780,6 +1882,46 @@ export interface components {
             /** Password Again */
             password_again: string;
         };
+        /** NextDose */
+        NextDose: {
+            /** Id */
+            id: number;
+            /** Drug */
+            drug: string;
+            /**
+             * Next Due
+             * @description Local time, YYYY-MM-DDTHH:MM
+             */
+            next_due: string;
+            /**
+             * Next Due At
+             * @description The same moment with its UTC offset, for counting down
+             */
+            next_due_at: string;
+            /**
+             * Next Due Text
+             * @description For example 'Sunday 8:00 am' or 'tomorrow 8:00 am'
+             */
+            next_due_text: string;
+            /**
+             * State
+             * @description ok, due (from an hour before to two hours after) or overdue
+             * @enum {string}
+             */
+            state: "ok" | "due" | "overdue";
+            /**
+             * Seconds Until Next
+             * @description Negative once the due time has passed
+             */
+            seconds_until_next: number;
+            /** Last Dose */
+            last_dose: string | null;
+            /**
+             * Summary
+             * @description For example 'Next dose in 2 days 20 hours, Sunday 8:00 am'
+             */
+            summary: string;
+        };
         /** OuraFinish */
         OuraFinish: {
             /** Code */
@@ -1863,6 +2005,33 @@ export interface components {
             row: number;
             /** Reason */
             reason: string;
+        };
+        /** Reminder */
+        Reminder: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "heads_up" | "due" | "overdue";
+            /**
+             * At
+             * @description When to notify, ISO time with its UTC offset
+             */
+            at: string;
+            /**
+             * Due
+             * @description The due time it is for, local YYYY-MM-DDTHH:MM
+             */
+            due: string;
+            /** Minutes Before */
+            minutes_before: number | null;
+            /** Title */
+            title: string;
+            /**
+             * Body
+             * @description Names the drug only when the schedule's show_name is true
+             */
+            body: string;
         };
         /** ResetInfo */
         ResetInfo: {
@@ -1954,6 +2123,283 @@ export interface components {
              * @default
              */
             device: string;
+        };
+        /** Schedule */
+        Schedule: {
+            /** Id */
+            id: number;
+            /** Drug */
+            drug: string;
+            /**
+             * Pattern
+             * @enum {string}
+             */
+            pattern: "daily" | "every_n_days" | "weekly";
+            /** Every N Days */
+            every_n_days: number | null;
+            /**
+             * Weekday
+             * @description 0 is Monday, 6 is Sunday
+             */
+            weekday: number | null;
+            /** Time Of Day */
+            time_of_day: string;
+            /** Dose Mg */
+            dose_mg: number | null;
+            /** Notes */
+            notes: string;
+            /** Active */
+            active: boolean;
+            /** Remind Before */
+            remind_before: number[];
+            /** Overdue After Hours */
+            overdue_after_hours: number | null;
+            /** Show Name */
+            show_name: boolean;
+            /**
+             * Description
+             * @description For example 'Every Sunday at 8:00 am'
+             */
+            description: string;
+        };
+        /** ScheduleIn */
+        ScheduleIn: {
+            /**
+             * Pattern
+             * @enum {string}
+             */
+            pattern: "daily" | "every_n_days" | "weekly";
+            /**
+             * Every N Days
+             * @description For every_n_days
+             * @default null
+             */
+            every_n_days: number | null;
+            /**
+             * Weekday
+             * @description For weekly. 0 is Monday, 6 is Sunday
+             * @default null
+             */
+            weekday: number | null;
+            /**
+             * Time Of Day
+             * @description Local time, HH:MM
+             */
+            time_of_day: string;
+            /**
+             * Dose Mg
+             * @default null
+             */
+            dose_mg: number | null;
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+            /**
+             * Active
+             * @default true
+             */
+            active: boolean;
+            /**
+             * Remind Before
+             * @description Heads-up reminders, minutes before the due time
+             * @default [
+             *       60
+             *     ]
+             */
+            remind_before: number[];
+            /**
+             * Overdue After Hours
+             * @description One nudge this many hours after the due time; null for none
+             * @default 4
+             */
+            overdue_after_hours: number | null;
+            /**
+             * Show Name
+             * @description Show the drug's name in notification text
+             * @default false
+             */
+            show_name: boolean;
+            /** Drug */
+            drug: string;
+        };
+        /** SchedulePatch */
+        SchedulePatch: {
+            /**
+             * Pattern
+             * @description daily, every_n_days or weekly
+             * @default null
+             */
+            pattern: ("daily" | "every_n_days" | "weekly") | null;
+            /**
+             * Every N Days
+             * @description For every_n_days
+             * @default null
+             */
+            every_n_days: number | null;
+            /**
+             * Weekday
+             * @description For weekly. 0 is Monday, 6 is Sunday
+             * @default null
+             */
+            weekday: number | null;
+            /**
+             * Time Of Day
+             * @description Local time, HH:MM
+             * @default null
+             */
+            time_of_day: string | null;
+            /**
+             * Dose Mg
+             * @default null
+             */
+            dose_mg: number | null;
+            /**
+             * Notes
+             * @default null
+             */
+            notes: string | null;
+            /**
+             * Active
+             * @default null
+             */
+            active: boolean | null;
+            /**
+             * Remind Before
+             * @description Heads-up reminders, minutes before the due time, such as [60, 720]
+             * @default null
+             */
+            remind_before: number[] | null;
+            /**
+             * Overdue After Hours
+             * @description One nudge this many hours after the due time; null for none
+             * @default null
+             */
+            overdue_after_hours: number | null;
+            /**
+             * Show Name
+             * @description Show the drug's name in notification text. Off by default
+             * @default null
+             */
+            show_name: boolean | null;
+            /**
+             * Drug
+             * @default null
+             */
+            drug: string | null;
+        };
+        /** ScheduleStatus */
+        ScheduleStatus: {
+            /** Id */
+            id: number;
+            /** Drug */
+            drug: string;
+            /**
+             * Pattern
+             * @enum {string}
+             */
+            pattern: "daily" | "every_n_days" | "weekly";
+            /** Every N Days */
+            every_n_days: number | null;
+            /**
+             * Weekday
+             * @description 0 is Monday, 6 is Sunday
+             */
+            weekday: number | null;
+            /** Time Of Day */
+            time_of_day: string;
+            /** Dose Mg */
+            dose_mg: number | null;
+            /** Notes */
+            notes: string;
+            /** Active */
+            active: boolean;
+            /** Remind Before */
+            remind_before: number[];
+            /** Overdue After Hours */
+            overdue_after_hours: number | null;
+            /** Show Name */
+            show_name: boolean;
+            /**
+             * Description
+             * @description For example 'Every Sunday at 8:00 am'
+             */
+            description: string;
+            /**
+             * Last Dose
+             * @description Local time of the latest dose, or null
+             */
+            last_dose: string | null;
+            /** Last Dose Mg */
+            last_dose_mg: number | null;
+            /**
+             * Next Due
+             * @description Local time, YYYY-MM-DDTHH:MM
+             */
+            next_due: string;
+            /**
+             * Next Due At
+             * @description The same moment with its UTC offset, for counting down
+             */
+            next_due_at: string;
+            /** Next Due Text */
+            next_due_text: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "due" | "overdue";
+            /** Seconds Since Last */
+            seconds_since_last: number | null;
+            /**
+             * Seconds Until Next
+             * @description Negative once the due time has passed
+             */
+            seconds_until_next: number;
+            /**
+             * Progress
+             * @description 0 to 1, how far from the last dose to the next; null with no dose yet
+             */
+            progress: number | null;
+            /** Since Text */
+            since_text: string;
+            /** Summary */
+            summary: string;
+            /**
+             * Reminders
+             * @description Notifications to schedule on the phone, soonest first, up to 7 days ahead
+             */
+            reminders: components["schemas"]["Reminder"][];
+        };
+        /** ScheduleSuggestion */
+        ScheduleSuggestion: {
+            /** Drug */
+            drug: string;
+            /**
+             * Pattern
+             * @enum {string}
+             */
+            pattern: "daily" | "every_n_days" | "weekly";
+            /** Every N Days */
+            every_n_days: number | null;
+            /** Weekday */
+            weekday: number | null;
+            /** Time Of Day */
+            time_of_day: string;
+            /** Dose Mg */
+            dose_mg: number | null;
+            /** Based On Doses */
+            based_on_doses: number;
+            /** Median Interval Days */
+            median_interval_days: number;
+            /** Description */
+            description: string;
+            /**
+             * Scheduled
+             * @description True when the drug already has a schedule
+             */
+            scheduled: boolean;
         };
         /** SignUp */
         SignUp: {
@@ -3340,6 +3786,228 @@ export interface operations {
             };
             /** @description Missing, expired or wrong access token */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dose_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DoseStatus"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_schedules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Schedule"][];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_schedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Schedule"];
+                };
+            };
+            /** @description The request is not valid; message says why */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    schedule_suggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleSuggestion"][];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_schedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                schedule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_schedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                schedule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SchedulePatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Schedule"];
+                };
+            };
+            /** @description The request is not valid; message says why */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

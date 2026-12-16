@@ -1,8 +1,8 @@
 import { router } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { unwrap } from '@/api/client';
-import type { DashboardWithHighlights, Highlights } from '@/api/types';
+import type { DashboardWithHighlights, Highlights, NextDose } from '@/api/types';
 import { useApi } from '@/api/useApi';
 import { useAuth } from '@/auth/AuthProvider';
 import { DoseList, SyncCards, UploadList } from '@/components/lists';
@@ -17,8 +17,9 @@ import {
   StatusLight,
   Tile,
 } from '@/components/ui';
+import { STATE_LEVEL, STATE_WORDS } from '@/lib/countdown';
 import { formatDateTime, formatNumber } from '@/lib/format';
-import { space } from '@/theme';
+import { space, useTheme } from '@/theme';
 
 import { HighlightTile } from './HighlightTile';
 
@@ -46,6 +47,8 @@ export default function HomeScreen() {
           ) : (
             <GlucoseFallback glucose={data.glucose} />
           )}
+
+          {data.next_dose ? <NextDoseLine dose={data.next_dose} /> : null}
 
           <View style={styles.actions}>
             <Button
@@ -105,6 +108,30 @@ export default function HomeScreen() {
   );
 }
 
+/** One line: the schedule due soonest, leading to the Doses screen. */
+function NextDoseLine({ dose }: { dose: NextDose }) {
+  const theme = useTheme();
+  const when = `${dose.drug}, ${dose.next_due_text}${dose.state === 'ok' ? '' : `, ${STATE_WORDS[dose.state].toLowerCase()}`}`;
+  return (
+    <Pressable
+      onPress={() => router.push('/doses')}
+      accessibilityRole="link"
+      accessibilityLabel={`Next dose, ${when}`}
+      testID="next-dose"
+      style={({ pressed }) => [
+        styles.nextDose,
+        { borderColor: theme.border },
+        pressed && { opacity: 0.7 },
+      ]}
+    >
+      <StatusLight level={STATE_LEVEL[dose.state]} label="Next dose" />
+      <AppText tone="link" style={styles.grow}>
+        {when}
+      </AppText>
+    </Pressable>
+  );
+}
+
 function HighlightsSection({ highlights }: { highlights: Highlights }) {
   return (
     <View style={styles.section} testID="highlights">
@@ -156,5 +183,16 @@ function GlucoseFallback({ glucose }: { glucose: DashboardWithHighlights['glucos
 const styles = StyleSheet.create({
   section: { gap: space.sm },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
+  nextDose: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    flexWrap: 'wrap',
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: space.md,
+    minHeight: 48,
+  },
+  grow: { flexShrink: 1 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },
 });

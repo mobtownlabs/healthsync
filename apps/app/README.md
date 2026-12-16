@@ -134,6 +134,12 @@ Other apps can send a CSV or PDF to healthsync. The file opens the Upload screen
 
 These need a development build (`npx expo run:ios` or `run:android`, or an EAS build), because Expo Go cannot declare document types or intent filters. After changing them, run `npx expo prebuild --clean` or rebuild.
 
+## Dose reminders
+
+`src/notifications/` schedules local notifications with expo-notifications (the `expo-notifications` plugin is in `app.config.ts`). No push token is requested and no push service is used. `reminders.ts` turns the reminder plan in `GET /api/v1/doses/status` into dated notifications with identifiers starting `dose-`, cancels only those, and schedules them again. `useDoseReminders` in the tabs layout does this when the app starts and each time it comes to the front, and opens Doses when a reminder is tapped; the Doses screen does it after logging a dose or changing a schedule. On Android the notifications go to the channel "Dose reminders". Permission is asked only after the Doses screen explains why, and More shows its state with a link to the system settings. `notifier.web.ts` stands in on the web, where reminders are not available.
+
+The countdown text ("Last dose 3 days 4 hours ago", "Next dose in 2 days 20 hours, Sunday 8:00 am") is worked out in `src/lib/countdown.ts` from the seconds the server sent plus the time gone by, so it never depends on the phone's time zone.
+
 ## Health Connect (Android)
 
 The app reads Health Connect on Android and sends new records to `POST /api/v1/ingest` (see "Sending phone health data" in [`docs/api.md`](../../docs/api.md)). It only reads; it never writes to Health Connect. On iPhone and the web the feature is hidden, and the Connections screen shows the Health Connect light only once an Android phone has sent data, with a note that connecting happens on the phone.
@@ -179,4 +185,4 @@ Until Google approves the Health Connect declaration (see `store/google-play.md`
 
 ## Left for later tasks
 
-- Apple Health, notifications and store release are separate tasks.
+- Apple Health, push notifications from the server and store release are separate tasks.

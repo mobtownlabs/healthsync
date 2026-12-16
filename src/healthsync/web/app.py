@@ -24,7 +24,7 @@ from flask import (
 )
 from markupsafe import Markup
 
-from healthsync import accounts, legal, queries, tenancy, uploads
+from healthsync import accounts, legal, queries, schedules, tenancy, uploads
 from healthsync import connections as conn
 from healthsync.config import get_settings
 from healthsync.db.models import session_scope
@@ -64,9 +64,15 @@ button.link{background:none;border:none;color:#2463b4;padding:0;cursor:pointer;t
 .tile:hover{border-color:#257de0}.tile-label{font-size:14px;color:#666}.tile-value{font-size:24px;font-weight:600}
 .tile-asof{font-size:12px;color:#888}.trend{font-size:13px}.trend.better{color:#08801b}.trend.worse{color:#b62f30}.trend.steady{color:#666}
 .spark polyline{fill:none;stroke:#257de0;stroke-width:2;stroke-linejoin:round}.spark circle{fill:#257de0}
+.dose-card .countdown{font-size:18px;font-weight:600;margin:6px 0 2px}
+.meter{height:10px;border-radius:5px;background:#ebebeb;overflow:hidden;margin:8px 0 4px}
+.meter span{display:block;height:100%;background:#257de0}.meter.due span{background:#fbb315}.meter.overdue span{background:#dc3c3d}
+.editor label{display:inline-block;margin:4px 12px 4px 0}.editor fieldset{border:1px solid #ddd;border-radius:8px;margin:8px 0}
+.next-dose{margin:12px 0}
 ul.plain{list-style:none;padding:0;margin:8px 0}ul.plain li{margin:6px 0}.card-head a{font-size:14px}
 @media (prefers-color-scheme:dark){.tile{border-color:#383838}.tile-label,.trend.steady{color:#a8a8a8}.tile-asof{color:#8a8a8a}
 .trend.better{color:#3cc552}.trend.worse{color:#f06a6b}.spark polyline{stroke:#338ced}.spark circle{fill:#338ced}}
+@media (prefers-color-scheme:dark){.meter{background:#2c2c2c}.meter span{background:#338ced}.editor fieldset{border-color:#383838}}
 @media (prefers-color-scheme:dark){.card{border-color:#383838}.muted,summary{color:#a8a8a8}.problem{background:#3a2020}button.link{background:none;border:none;color:#7fb4f5}}
 </style></head><body>
 {% if signed_in %}<nav><a href="{{ url_for('home') }}">Home</a><a href="{{ url_for('upload') }}">Upload</a>
@@ -174,6 +180,8 @@ def sparkline(points, width: int = 132, height: int = 34) -> Markup:
 
 
 HOME = """<h1>Home</h1>
+{% if next_dose %}<p class=next-dose><span class="light {{ dose_light[next_dose.state] }}">Next dose</span>
+<a href="{{ url_for('dose') }}">{{ next_dose.drug }}, {{ next_dose.next_due_text }}{% if next_dose.state != 'ok' %}, {{ dose_word[next_dose.state]|lower }}{% endif %}</a></p>{% endif %}
 <section class="card summary"><p class=big>{{ h.summary.text }}</p>
 <p class=muted>Each measure compares your latest {{ h.window.recent_days }} days with the {{ h.window.baseline_days // 7 }} weeks before
 (blood pressure uses 30 days against the 90 before). Select a measure to see its chart.</p></section>
@@ -220,6 +228,118 @@ HOME = """<h1>Home</h1>
 <p>The Readout puts your last 30, 90 or 180 days on one printable page: glucose, meals, weight, blood pressure, sleep,
 activity, doses and labs, each compared with the period before.</p></section>
 </div>"""
+
+
+DOSE_LIGHT = {"ok": "ok", "due": "stale", "overdue": "error"}
+DOSE_WORD = {"ok": "On track", "due": "Due now", "overdue": "Overdue"}
+HEADS_UP_CHOICES = [(15, "15 minutes"), (60, "1 hour"), (180, "3 hours"), (720, "12 hours"), (1440, "1 day")]
+OVERDUE_CHOICES = [("", "No overdue reminder"), ("1", "1 hour after"), ("2", "2 hours after"), ("4", "4 hours after"),
+                   ("8", "8 hours after"), ("12", "12 hours after"), ("24", "1 day after")]
+
+# The schedule form, for a new schedule (s is none), a suggestion or an existing one.
+NEW_SCHEDULE = {"id": None, "drug": "", "pattern": "daily", "every_n_days": None, "weekday": None, "time_of_day": "08:00",
+                "dose_mg": None, "remind_before": [60], "overdue_after_hours": 4, "show_name": False, "active": True, "notes": ""}
+
+# The schedule form, for a new schedule (NEW_SCHEDULE) or an existing one.
+SCHEDULE_FORM = """{% macro schedule_form(s) %}
+<form method=post action="{{ url_for('dose_schedule') }}" class=editor><input type=hidden name=csrf value="{{ csrf }}">
+{% if s.id %}<input type=hidden name=id value="{{ s.id }}"><input type=hidden name=has_active value=1>{% endif %}
+<label>Medication<br><input name=drug value="{{ s.drug }}" list=meds required size=20></label>
+<label>Repeats<br><select name=pattern>{% for v, t in (('daily', 'Every day'), ('every_n_days', 'Every N days'), ('weekly', 'Every week')) %}
+<option value={{ v }}{% if s.pattern == v %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+<label>Every N days<br><input name=every_n_days type=number min=1 max=90 size=4 value="{{ s.every_n_days or '' }}"></label>
+<label>Weekday<br><select name=weekday><option value="">Choose</option>{% for d in weekdays %}
+<option value={{ loop.index0 }}{% if s.weekday == loop.index0 %} selected{% endif %}>{{ d }}</option>{% endfor %}</select></label>
+<label>Time<br><input type=time name=time_of_day value="{{ s.time_of_day }}" required></label>
+<label>Dose<br><input name=dose_mg size=6 inputmode=decimal value="{{ s.dose_mg if s.dose_mg is not none else '' }}" placeholder="mg"> mg</label>
+<fieldset><legend>Reminders on your phone</legend>
+{% for m, t in heads_up %}<label><input type=checkbox name=remind_before value={{ m }}{% if m in s.remind_before %} checked{% endif %}> {{ t }} before</label>{% endfor %}
+<br><label>Overdue <select name=overdue_after_hours>{% for v, t in overdue_choices %}
+<option value="{{ v }}"{% if (v == '' and s.overdue_after_hours is none) or (v and s.overdue_after_hours is not none and v|float == s.overdue_after_hours) %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+<label><input type=checkbox name=show_name{% if s.show_name %} checked{% endif %}> Show the medication name in notifications</label>
+{% if s.id %}<label><input type=checkbox name=active{% if s.active %} checked{% endif %}> Active</label>{% endif %}
+</fieldset>
+<label>Notes<br><input name=notes size=40 value="{{ s.notes }}" placeholder="Optional"></label><br>
+<button>{{ 'Save schedule' if s.id else 'Add schedule' }}</button></form>
+{% endmacro %}"""
+
+DOSES = SCHEDULE_FORM + """<h1>Doses</h1>
+{% set active = status.schedules|selectattr('active')|list %}
+{% if active %}<div class=cards>{% for r in active %}
+<section class="card dose-card" data-until="{{ r.seconds_until_next }}" data-since="{{ r.seconds_since_last if r.seconds_since_last is not none else '' }}"
+ data-when="{{ r.next_due_text }}">
+<div class=card-head><h2>{{ r.drug }}{{ ', ' ~ r.dose_mg ~ ' mg' if r.dose_mg else '' }}</h2>
+<span class="light {{ dose_light[r.state] }}">{{ dose_word[r.state] }}</span></div>
+<p class=muted>{{ r.description }}</p>
+<p class=countdown><span class=until>{{ r.summary }}</span></p>
+<p><span class=since>{{ r.since_text }}</span>{% if r.last_dose %} <span class=muted>({{ r.last_dose|wall(false) }})</span>{% endif %}</p>
+{% if r.progress is not none %}<div class="meter {{ r.state }}" role=progressbar aria-valuemin=0 aria-valuemax=100
+ aria-valuenow="{{ (r.progress * 100)|round|int }}" aria-label="Time from the last dose to the next"><span style="width:{{ (r.progress * 100)|round(1) }}%"></span></div>
+<p class=muted>{{ (r.progress * 100)|round|int }}% of the time from the last dose to the next has passed.</p>{% endif %}
+<form method=post action="{{ url_for('dose') }}" class=row><input type=hidden name=csrf value="{{ csrf }}">
+<input type=hidden name=drug value="{{ r.drug }}"><input type=hidden name=dose_mg value="{{ r.dose_mg if r.dose_mg is not none else '' }}">
+<button>Log dose now</button></form>
+<details><summary>Change schedule</summary>{{ schedule_form(r) }}
+<form method=post action="{{ url_for('dose_schedule_delete', schedule_id=r.id) }}"><input type=hidden name=csrf value="{{ csrf }}">
+<button class=link>Delete this schedule</button></form></details>
+</section>{% endfor %}</div>
+<p class=muted>Due shows from an hour before until two hours after the time, then overdue. The next time counts from the last dose you logged.</p>
+{% endif %}
+
+{% for r in status.schedules if not r.active %}<p class=muted>{{ r.drug }}, {{ r.description|lower }}, is paused.
+<details><summary>Change schedule</summary>{{ schedule_form(r) }}</details></p>{% endfor %}
+
+{% for g in suggested %}<section class=card><div class=card-head><h2>Suggested for {{ g.drug }}</h2></div>
+<p>{{ g.description }}{{ ', ' ~ g.dose_mg ~ ' mg' if g.dose_mg else '' }}, from your last {{ g.based_on_doses }} doses.</p>
+<form method=post action="{{ url_for('dose_schedule') }}"><input type=hidden name=csrf value="{{ csrf }}">
+<input type=hidden name=drug value="{{ g.drug }}"><input type=hidden name=pattern value="{{ g.pattern }}">
+<input type=hidden name=time_of_day value="{{ g.time_of_day }}"><input type=hidden name=every_n_days value="{{ g.every_n_days or '' }}">
+<input type=hidden name=weekday value="{{ g.weekday if g.weekday is not none else '' }}"><input type=hidden name=dose_mg value="{{ g.dose_mg or '' }}">
+<input type=hidden name=remind_before value=60><input type=hidden name=overdue_after_hours value=4>
+<button>Use suggested schedule</button></form></section>{% endfor %}
+
+<details{% if not status.schedules %} open{% endif %}><summary>Add a schedule</summary>
+<p class=muted>A schedule shows a countdown here and on the home page, and lets the healthsync app remind you on your phone.</p>
+{{ schedule_form(new_schedule) }}</details>
+
+<h2>Log a dose</h2><form method=post><input type=hidden name=csrf value="{{ csrf }}">
+<p><label>Medication<br><input name=drug list=meds value="{{ meds[0] if meds else '' }}" placeholder="Medication" size=28 required></label>
+<datalist id=meds>{% for m in meds %}<option value="{{ m }}">{% endfor %}</datalist></p>
+<p><label>Dose<br><input name=dose_mg size=6 inputmode=decimal placeholder="mg"> mg</label></p>
+<p><label>When<br><input type=datetime-local name=when value="{{ now }}" required></label></p>
+<p><label>Note<br><input name=note placeholder="Optional" size=40></label></p>
+<button>Log dose</button></form>
+<p><small>Brand and generic names are saved under one name. A second dose of the same drug within 6 hours is not added twice.</small></p>
+<h2>Logged doses</h2>
+{% if rows %}<table><tr><th>When</th><th>Drug</th><th>Dose</th><th>Note</th><th>From</th></tr>
+{% for d in rows %}<tr><td>{{ d.ts|wall(false) }}</td><td>{{ d.drug }}</td>
+<td>{{ d.dose_mg ~ ' mg' if d.dose_mg else '' }}</td><td>{{ d.note }}</td><td>{{ d.source }}</td></tr>{% endfor %}</table>
+{% else %}<p>No doses logged yet.</p>{% endif %}
+<script>
+(function () {
+  // Ticks the countdown text once a minute. The server's numbers are the truth; reload for a new state.
+  var start = Date.now();
+  function unit(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
+  function words(sec) {
+    sec = Math.abs(Math.floor(sec));
+    var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+    if (d) return unit(d, 'day') + (h ? ' ' + unit(h, 'hour') : '');
+    if (h) return unit(h, 'hour') + (m ? ' ' + unit(m, 'minute') : '');
+    return m ? unit(m, 'minute') : 'less than a minute';
+  }
+  function tick() {
+    var gone = (Date.now() - start) / 1000;
+    document.querySelectorAll('.dose-card').forEach(function (c) {
+      var until = Number(c.dataset.until) - gone, when = c.dataset.when, u = c.querySelector('.until');
+      if (until > 0) u.textContent = 'Next dose in ' + words(until) + ', ' + when;
+      else if (until > -7200) u.textContent = 'Due now, since ' + when;
+      else u.textContent = 'Overdue by ' + words(-until) + ', due ' + when;
+      if (c.dataset.since !== '') c.querySelector('.since').textContent = 'Last dose ' + words(Number(c.dataset.since) + gone) + ' ago';
+    });
+  }
+  setInterval(tick, 30000);
+})();
+</script>"""
 
 
 def create_app() -> Flask:
@@ -435,6 +555,9 @@ def create_app() -> Flask:
             kinds=log_kinds,
             schedule=d["schedule"],
             next_sync=d["next_sync"],
+            next_dose=d["next_dose"],
+            dose_light=DOSE_LIGHT,
+            dose_word=DOSE_WORD,
         )
 
     @app.route("/upload", methods=["GET", "POST"])
@@ -509,7 +632,8 @@ def create_app() -> Flask:
     def dose():
         if request.method == "POST":
             try:
-                ts = datetime.fromisoformat(request.form["when"])
+                when = request.form.get("when") or timefmt.now_local().strftime("%Y-%m-%dT%H:%M")
+                ts = datetime.fromisoformat(when)
                 mg = float(request.form["dose_mg"]) if request.form.get("dose_mg") else None
                 with session_scope() as s:
                     result = queries.log_dose(s, request.form["drug"], ts, mg, request.form.get("note", ""), "web")
@@ -519,26 +643,68 @@ def create_app() -> Flask:
             return redirect(url_for("dose"))
         with session_scope() as s:
             rows = list(reversed(queries.doses(s)))[:40]
+            status = schedules.status(s, include_inactive=True)
+            suggested = [x for x in schedules.suggestions(s) if not x["scheduled"]]
         meds = tenancy.current_profile().medication_list
         return render(
-            """<h1>Doses</h1><form method=post><input type=hidden name=csrf value="{{ csrf }}">
-            <p><label>Medication<br><input name=drug list=meds value="{{ meds[0] if meds else '' }}" placeholder="Medication" size=28 required></label>
-            <datalist id=meds>{% for m in meds %}<option value="{{ m }}">{% endfor %}</datalist></p>
-            <p><label>Dose<br><input name=dose_mg size=6 inputmode=decimal placeholder="mg"> mg</label></p>
-            <p><label>When<br><input type=datetime-local name=when value="{{ now }}" required></label></p>
-            <p><label>Note<br><input name=note placeholder="Optional" size=40></label></p>
-            <button>Log dose</button></form>
-            <p><small>Brand and generic names are saved under one name. A second dose of the same drug within 6 hours is not added twice.</small></p>
-            <h2>Logged doses</h2>
-            {% if rows %}<table><tr><th>When</th><th>Drug</th><th>Dose</th><th>Note</th><th>From</th></tr>
-            {% for d in rows %}<tr><td>{{ d.ts|wall(false) }}</td><td>{{ d.drug }}</td>
-            <td>{{ d.dose_mg ~ ' mg' if d.dose_mg else '' }}</td><td>{{ d.note }}</td><td>{{ d.source }}</td></tr>{% endfor %}</table>
-            {% else %}<p>No doses logged yet.</p>{% endif %}""",
+            DOSES,
             csrf=_csrf(),
             rows=rows,
             meds=meds,
+            status=status,
+            suggested=suggested,
+            weekdays=schedules.WEEKDAYS,
+            heads_up=HEADS_UP_CHOICES,
+            overdue_choices=OVERDUE_CHOICES,
+            dose_light=DOSE_LIGHT,
+            dose_word=DOSE_WORD,
+            new_schedule=NEW_SCHEDULE,
             now=timefmt.now_local().strftime("%Y-%m-%dT%H:%M"),
         )
+
+    def _schedule_form() -> dict:
+        f = request.form
+        fields = {
+            "drug": f.get("drug", ""),
+            "pattern": f.get("pattern", "daily"),
+            "time_of_day": f.get("time_of_day", ""),
+            "every_n_days": int(f["every_n_days"]) if f.get("every_n_days") else None,
+            "weekday": int(f["weekday"]) if f.get("weekday") else None,
+            "dose_mg": float(f["dose_mg"]) if f.get("dose_mg") else None,
+            "notes": f.get("notes", ""),
+            "remind_before": [int(m) for m in f.getlist("remind_before")],
+            "overdue_after_hours": float(f["overdue_after_hours"]) if f.get("overdue_after_hours") else None,
+            "show_name": f.get("show_name") == "on",
+        }
+        if f.get("has_active"):
+            fields["active"] = f.get("active") == "on"
+        return fields
+
+    @app.post("/dose/schedule")
+    @login_required
+    def dose_schedule():
+        try:
+            fields = _schedule_form()
+            with session_scope() as s:
+                if request.form.get("id"):
+                    saved = schedules.update(s, int(request.form["id"]), **fields)
+                    if saved is None:
+                        abort(404)
+                else:
+                    saved = schedules.create(s, **fields)
+            flash(f"Saved the schedule for {saved['drug']}, {saved['description'][0].lower() + saved['description'][1:]}.", "message")
+        except (ValueError, schedules.ScheduleError) as exc:
+            flash(f"Could not save that schedule. {exc}", "err")
+        return redirect(url_for("dose"))
+
+    @app.post("/dose/schedule/<int:schedule_id>/delete")
+    @login_required
+    def dose_schedule_delete(schedule_id: int):
+        with session_scope() as s:
+            if not schedules.delete(s, schedule_id):
+                abort(404)
+        flash("Schedule deleted. Logged doses are kept.", "message")
+        return redirect(url_for("dose"))
 
     @app.get("/connections")
     @login_required

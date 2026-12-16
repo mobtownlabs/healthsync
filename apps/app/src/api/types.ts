@@ -19,15 +19,27 @@ export type LegalText = S['LegalText'];
 export type LegalSection = S['LegalSection'];
 export type ProfilePatch = S['ProfilePatch'];
 
+/** Medication schedules, the dose countdown and the reminder plan. */
+export type Schedule = S['Schedule'];
+export type ScheduleIn = S['ScheduleIn'];
+export type SchedulePatch = S['SchedulePatch'];
+export type ScheduleStatus = S['ScheduleStatus'];
+export type ScheduleSuggestion = S['ScheduleSuggestion'];
+export type DoseStatus = S['DoseStatus'];
+export type DoseState = ScheduleStatus['state'];
+export type Reminder = S['Reminder'];
+export type NextDose = S['NextDose'];
+
 /** Home page highlights: each key measure against the person's own baseline. */
 export type Highlights = S['Highlights'];
 export type HighlightMetric = S['HighlightMetric'];
 export type HighlightDirection = HighlightMetric['direction'];
 
 /**
- * The dashboard, with highlights optional so the app still works against a server from before
- * they were added.
+ * The dashboard, with highlights and the next dose optional so the app still works against a
+ * server from before they were added.
  */
-export type DashboardWithHighlights = Omit<Dashboard, 'highlights'> & {
+export type DashboardWithHighlights = Omit<Dashboard, 'highlights' | 'next_dose'> & {
   highlights?: Highlights | null;
+  next_dose?: NextDose | null;
 };

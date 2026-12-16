@@ -42,7 +42,9 @@ use run_sql only when none fits. To load lab results from a patient portal, repo
 spreadsheet, call lab_import_guide first and follow it. Blood pressure readings (clinic visits,
 or a cuff not synced automatically) go to add_blood_pressure. To prepare for a doctor's visit
 ("get me ready for my endocrinology appointment"), call visit_readout and summarize it for a
-clinician without diagnosing. This is personal health information, not for sharing."""
+clinician without diagnosing. For "when is my next dose?" or "how long since my last dose?", call
+dose_schedule: it gives each scheduled drug's last dose, next due time (in the user's time zone) and
+whether it is due or overdue. This is personal health information, not for sharing."""
 
 
 def _d(value: str | None, default: date) -> date:
@@ -211,6 +213,21 @@ input,button{{font:inherit;width:100%;padding:10px;margin-top:8px;box-sizing:bor
         with session_scope() as s:
             return queries.doses(s, _d(start, date(2000, 1, 1)), _d(end, date.today()), drug)
 
+    @server.tool(annotations=READ)
+    def dose_schedule() -> dict:
+        """The user's medication schedules with a countdown for each: the pattern (such as 'Every Sunday at
+        8:00 am'), the last logged dose, when the next is due (local time and next_due_text such as 'Sunday
+        8:00 am'), state (ok, due from an hour before to two hours after, or overdue), seconds since the last
+        dose and until the next, and a one-line summary. The next due time counts from the last logged dose.
+        Use it to answer 'when is my next dose?'. Schedules are set on the Doses page of the website or app."""
+        from healthsync import schedules
+
+        with session_scope() as s:
+            out = schedules.status(s)
+        for row in out["schedules"]:
+            row.pop("reminders", None)  # the phone's notification plan, not useful here
+        return out
+
     @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True))
     def log_dose(drug: str, when: str, dose_mg: float | None = None, note: str = "") -> dict:
         """Record a medication dose. `when` is ISO local time, e.g. 2026-12-05T08:00.
@@ -310,7 +327,7 @@ input,button{{font:inherit;width:100%;padding:10px;margin-top:8px;box-sizing:bor
     @server.tool(annotations=READ)
     def run_sql(query: str, limit: int = 200) -> dict:
         """Read-only SQL over the signed-in user's own data (Postgres). Tables: glucose_readings, health_events,
-        medication_doses, lab_results, blood_pressure, raw_records (source, kind, day, payload JSON), sync_state,
+        medication_doses, medication_schedules, lab_results, blood_pressure, raw_records (source, kind, day, payload JSON), sync_state,
         uploads, food_groups; every row is the user's own.
         Only one SELECT or WITH statement. At most 500 rows."""
         return run_readonly_sql(query, limit)

@@ -107,6 +107,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // Android Share sends the file in a way Linking cannot see; this hands it over as Open with.
     // It also sends Health Connect's privacy links to the in-app explanation screen.
     './plugins/with-incoming-intents',
+    // Local dose reminders (src/notifications). No push service is used.
+    'expo-notifications',
     [
       'expo-splash-screen',
       {

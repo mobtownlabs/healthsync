@@ -252,6 +252,35 @@ class MedicationDose(UserOwned, Base):
     source: Mapped[str] = mapped_column(String(32), default="manual")
 
 
+class MedicationSchedule(UserOwned, Base):
+    """When a drug is taken, for the countdown and reminders (healthsync.schedules).
+
+    `drug` is the normalized name (queries.normalize_drug), one schedule per drug. `pattern` is
+    daily, every_n_days (with `every_n_days`) or weekly (with `weekday`, 0 is Monday), each at
+    `time_of_day` (HH:MM) in the person's time zone. The next due time counts from the last logged
+    dose. Reminders: a heads-up `remind_before` minutes ahead (a list such as [60, 720]), one
+    nudge `overdue_after_hours` after the due time (null for none), and the drug's name in the
+    notification text only when `show_name` is true."""
+
+    __tablename__ = "medication_schedules"
+    __table_args__ = (UniqueConstraint("user_id", "drug", name="uq_medication_schedule"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    drug: Mapped[str] = mapped_column(String(64))
+    pattern: Mapped[str] = mapped_column(String(16))  # daily, every_n_days or weekly
+    every_n_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    weekday: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 0 Monday to 6 Sunday
+    time_of_day: Mapped[str] = mapped_column(String(5))  # HH:MM, local
+    dose_mg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    remind_before: Mapped[list] = mapped_column(JSON, default=list)  # minutes before the due time
+    overdue_after_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
+    show_name: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
 class LabResult(UserOwned, Base):
     __tablename__ = "lab_results"
     __table_args__ = (UniqueConstraint("user_id", "collected", "test", "analyte", name="uq_lab"),)

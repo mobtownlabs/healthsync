@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createApiClient } from '@/api/client';
@@ -157,6 +157,35 @@ describe('HomeScreen', () => {
     expect(screen.getByText('Recent uploads')).toBeTruthy();
     expect(screen.getByText('Recent doses')).toBeTruthy();
     expect(screen.getByText('examplamide 5 mg')).toBeTruthy();
+  });
+
+  it('shows the next dose with a link to Doses', async () => {
+    await renderHome({
+      ...DASHBOARD,
+      next_dose: {
+        id: 7,
+        drug: 'examplamide',
+        next_due: '2026-12-13T08:00',
+        next_due_at: '2026-12-13T08:00:00-05:00',
+        next_due_text: 'Sunday 8:00 am',
+        state: 'overdue',
+        seconds_until_next: -20000,
+        last_dose: '2026-12-03T08:00',
+        summary: 'Overdue by 5 hours 33 minutes, due Sunday 8:00 am',
+      },
+    });
+    const line = await screen.findByTestId('next-dose');
+    expect(screen.getByText('examplamide, Sunday 8:00 am, overdue')).toBeTruthy();
+    expect(screen.getByText('Next dose')).toBeTruthy();
+    const { router } = jest.requireMock('expo-router');
+    await fireEvent.press(line);
+    expect(router.push).toHaveBeenCalledWith('/doses');
+  });
+
+  it('has no next dose line without schedules', async () => {
+    await renderHome(DASHBOARD);
+    expect(await screen.findByText('Recent uploads')).toBeTruthy();
+    expect(screen.queryByTestId('next-dose')).toBeNull();
   });
 
   it('falls back to glucose freshness when the server sends no highlights', async () => {
