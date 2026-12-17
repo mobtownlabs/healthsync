@@ -3,14 +3,17 @@
 
     python apps/app/store/play_upload.py                                   # compare, change nothing
     python apps/app/store/play_upload.py --listing --apply                 # text and graphics
-    python apps/app/store/play_upload.py --aab app.aab --notes "..." --apply   # internal testing
+    python apps/app/store/play_upload.py --aab app.aab --apply             # internal testing
+
+A build's release notes are release-notes/<version>.txt, unless --notes gives them. Merging a new
+version into main does all this by itself (.github/workflows/android-release.yml).
 
 The text comes from google-play.md and the images from graphics/. Without --apply nothing is sent.
 Builds go to internal testing only; production releases stay in Play Console.
 
 PLAY_SERVICE_ACCOUNT is the email of a service account invited in Play Console. There is no key
 file. gcloud makes a short-lived token for it, so your own Google account needs the Service Account
-Token Creator role on it.
+Token Creator role on it. PLAY_ACCESS_TOKEN gives a ready-made token instead, as in the workflow.
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+NOTES = HERE / "release-notes"
 PACKAGE = "ai.greenmountainsystems.healthsync"
 API = f"androidpublisher/v3/applications/{PACKAGE}"
 HOST = "https://androidpublisher.googleapis.com"
@@ -56,6 +60,24 @@ def listing(markdown: str) -> dict[str, str]:
     return out
 
 
+def app_version() -> str:
+    m = re.search(r"^  version: '([\d.]+)'", (HERE.parent / "app.config.ts").read_text(), re.M)
+    if not m:
+        raise SystemExit("app.config.ts has no version")
+    return m.group(1)
+
+
+def release_notes(version: str) -> str:
+    """What testers read in Play for this version."""
+    path = NOTES / f"{version}.txt"
+    if not path.is_file():
+        raise SystemExit(f"Write the release notes for testers in store/release-notes/{path.name}")
+    text = path.read_text().strip()
+    if not 0 < len(text) <= 500:
+        raise SystemExit(f"{path.name} is {len(text)} characters, Play allows 1 to 500")
+    return text
+
+
 def graphics() -> dict[str, list[Path]]:
     out = {kind: sorted((HERE / "graphics").glob(pattern)) for kind, pattern in IMAGES.items()}
     missing = [kind for kind, files in out.items() if not files]
@@ -66,6 +88,9 @@ def graphics() -> dict[str, list[Path]]:
 
 class Play:
     def __init__(self) -> None:
+        self.token = os.environ.get("PLAY_ACCESS_TOKEN", "")
+        if self.token:
+            return
         account = os.environ.get("PLAY_SERVICE_ACCOUNT")
         if not account:
             raise SystemExit("Set PLAY_SERVICE_ACCOUNT to the service account's email")
@@ -96,7 +121,7 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--listing", action="store_true", help="send the text and graphics")
     p.add_argument("--aab", type=Path, help="app bundle to release to internal testing")
-    p.add_argument("--notes", default="", help="release notes, up to 500 characters")
+    p.add_argument("--notes", default="", help="release notes, instead of the file for this version")
     p.add_argument("--draft", action="store_true", help="save the release as a draft")
     p.add_argument("--apply", action="store_true", help="send the changes; without it nothing is sent")
     a = p.parse_args()
@@ -104,6 +129,7 @@ def main() -> None:
         raise SystemExit("Release notes can be up to 500 characters")
     if a.aab and not a.aab.is_file():
         raise SystemExit(f"No file at {a.aab}")
+    notes = a.notes or (release_notes(app_version()) if a.aab else "")
     if a.apply and not (a.listing or a.aab):
         raise SystemExit("Choose --listing, --aab or both")
 
@@ -138,9 +164,8 @@ def main() -> None:
                     play.call("POST", f"edits/{edit}/listings/{LANGUAGE}/{kind}", upload=f)
         if a.aab:
             code = play.call("POST", f"edits/{edit}/bundles", upload=a.aab)["versionCode"]
-            release: dict = {"status": "draft" if a.draft else "completed", "versionCodes": [str(code)]}
-            if a.notes:
-                release["releaseNotes"] = [{"language": LANGUAGE, "text": a.notes}]
+            release = {"status": "draft" if a.draft else "completed", "versionCodes": [str(code)]}
+            release["releaseNotes"] = [{"language": LANGUAGE, "text": notes}]
             play.call("PUT", f"edits/{edit}/tracks/internal", {"track": "internal", "releases": [release]})
             print(f"Version code {code} for internal testing ({release['status']})")
         play.call("POST", f"edits/{edit}:validate")

@@ -1,0 +1,124 @@
+name: Android release
+
+# Sends a new app version to Google Play internal testing when it reaches main. To release, change
+# `version` in apps/app/app.config.ts and add apps/app/store/release-notes/<version>.txt. A version
+# already released has an app-v<version> tag and is skipped. The file that goes to Play is the one
+# opened on the emulator first. Public releases are made by hand in Play Console.
+#
+# Secrets: EXPO_TOKEN, PLAY_WIF_PROVIDER (Google Workload Identity provider, limited to this
+# repository's main branch) and PLAY_SERVICE_ACCOUNT. No Google key is stored.
+on:
+  push:
+    branches: [main]
+    paths: ["apps/app/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      release: ${{ steps.check.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n "s/^  version: '\([0-9.]*\)',$/\1/p" apps/app/app.config.ts)
+          test -n "$version"
+          # Any error other than "no such tag" must stop the release, not start one.
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/app-v$version" --jq '.[].ref')
+          release=true
+          if grep -qx "refs/tags/app-v$version" <<< "$tags"; then release=false; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "Version $version, release: $release" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  release:
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write # the app-v tag
+      id-token: write # signing in to Google without a key
+    defaults:
+      run:
+        working-directory: apps/app
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: apps/app/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: npm ci
+      - run: npm test -- --ci
+      - name: Build on Expo
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        # The answer holds the download address, and this repository's logs are public.
+        run: |
+          npx --yes eas-cli build -p android -e production --non-interactive --wait --json \
+            > "$RUNNER_TEMP/build.json" 2> "$RUNNER_TEMP/build.log" \
+            || { echo "The Expo build failed. See the project's builds on expo.dev."; exit 1; }
+          url=$(jq -er '.[0] | select(.status == "FINISHED") | .artifacts.applicationArchiveUrl // .artifacts.buildUrl' "$RUNNER_TEMP/build.json")
+          echo "::add-mask::$url"
+          curl -fsSL -o "$RUNNER_TEMP/app.aab" "$url"
+      - name: Turn the bundle into an app the emulator can install
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download --repo google/bundletool --pattern 'bundletool-all-*.jar' --output bundletool.jar
+          keytool -genkeypair -keystore test.keystore -storepass android -keypass android -alias test \
+            -keyalg RSA -keysize 2048 -validity 2 -dname CN=test
+          java -jar bundletool.jar build-apks --bundle app.aab --output app.apks --mode universal \
+            --ks test.keystore --ks-key-alias test --ks-pass pass:android --key-pass pass:android
+          unzip -o app.apks universal.apk
+      - name: Let the emulator use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Open this exact build on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          working-directory: apps/app
+          disable-animations: true
+          script: ./scripts/android-launch-test.sh "$RUNNER_TEMP/universal.apk"
+      - id: google
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ secrets.PLAY_WIF_PROVIDER }}
+          service_account: ${{ secrets.PLAY_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          access_token_lifetime: 900s
+          create_credentials_file: false
+      - name: Release to internal testing
+        env:
+          PLAY_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: python3 store/play_upload.py --aab "$RUNNER_TEMP/app.aab" --apply
+      - name: Mark the version as released
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/app-v$VERSION" -f sha="$GITHUB_SHA" --silent
+          echo "Released $VERSION to internal testing." >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,1 @@
+Fixes the crash when opening the app. Also new since 0.1.0: Health Connect, dose reminders, easier date and time picking, and a readout you can print or share.
