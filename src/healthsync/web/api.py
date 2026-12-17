@@ -11,13 +11,15 @@ Endpoints are declared with `@endpoint`, which also records them for the OpenAPI
 at /api/v1/openapi.json (committed as apps/api/openapi.json; `healthsync openapi` rewrites it).
 Request bodies and query strings are pydantic models. Responses are the plain dicts and lists
 from queries.py, accounts.py, charts.py and connections.py, the same ones the web pages and the
-MCP tools use. Errors are always {"error": {"code": ..., "message": ...}}.
+MCP tools use. Response models only describe them (those for health data are in api_models.py), and
+nothing is converted on the way out. Errors are always {"error": {"code": ..., "message": ...}}.
 """
 
 from __future__ import annotations
 
 import re
 import tempfile
+import types
 import typing
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -35,6 +37,22 @@ from healthsync.labs import MAX_ROWS as MAX_LAB_ROWS
 from healthsync.labs import LabRow
 from healthsync.vitals import MAX_READINGS as MAX_BP_READINGS
 from healthsync.vitals import BPReading
+from healthsync.web.api_models import (
+    ActivityDay,
+    BloodPressureReading,
+    BodyAndFitness,
+    DailySummary,
+    Dose,
+    GlucoseHour,
+    GlucosePeriod,
+    GlucoseStats,
+    MealResponse,
+    MealTrends,
+    NoGlucose,
+    Readout,
+    SleepNight,
+    Workout,
+)
 
 bp = Blueprint("api", __name__, url_prefix="/api/v1")
 PREFIX = "/api/v1"
@@ -397,14 +415,6 @@ class UploadRecord(BaseModel):
     error: str
 
 
-class Dose(BaseModel):
-    ts: str = Field(description="Local time, YYYY-MM-DDTHH:MM")
-    drug: str
-    dose_mg: float | None
-    note: str | None
-    source: str | None
-
-
 DoseState = Literal["ok", "due", "overdue"]
 
 
@@ -420,18 +430,11 @@ class NextDose(BaseModel):
     summary: str = Field(description="For example 'Next dose in 2 days 20 hours, Sunday 8:00 am'")
 
 
-class GlucoseWeek(BaseModel):
-    model_config = ConfigDict(extra="allow")
-    start: str
-    end: str
-    readings: int
-
-
 class DashboardGlucose(BaseModel):
     latest_reading: str | None
     last_upload: str | None
     stale: bool = Field(description="True when the newest reading is 7 or more days old: time to upload a Clarity export")
-    last_7_days: dict | None = Field(description="glucose_stats for the 7 days ending at the newest reading")
+    last_7_days: GlucoseStats | None = Field(description="glucose_stats for the 7 days ending at the newest reading")
 
 
 class HighlightZone(BaseModel):
@@ -563,17 +566,6 @@ class MealSuggestion(BaseModel):
 
 class MealTrendsQuery(Range):
     period: Literal["day", "week", "month"] = "week"
-
-
-class MealTrends(BaseModel):
-    note: str
-    period: str
-    rows: list[dict]
-
-
-class BodyAndFitness(BaseModel):
-    weight: list[dict]
-    fitness: list[dict]
 
 
 class DosesQuery(Range):
@@ -1040,7 +1032,7 @@ def chart_tab(tab: str, uid, session):
         return charts.page(s, tab)
 
 
-@endpoint("GET", "/readout", summary="Visit readout for a clinician", tag="Home", query=ReadoutQuery, response=dict)
+@endpoint("GET", "/readout", summary="Visit readout for a clinician", tag="Home", query=ReadoutQuery, response=Readout)
 def readout(uid, session, q: ReadoutQuery):
     """The last `days` days (7 to 730, default 90) compared with the period before. The Readout page and the
     visit_readout MCP tool show the same."""
@@ -1048,7 +1040,7 @@ def readout(uid, session, q: ReadoutQuery):
         return queries.readout_for(s, q.days, q.end or date.today())
 
 
-@endpoint("GET", "/daily-summary", summary="Everything for one day", tag="Home", query=DayQuery, response=dict)
+@endpoint("GET", "/daily-summary", summary="Everything for one day", tag="Home", query=DayQuery, response=DailySummary)
 def daily_summary(uid, session, q: DayQuery):
     with session_scope() as s:
         return queries.daily_summary(s, q.day or date.today())
@@ -1057,28 +1049,28 @@ def daily_summary(uid, session, q: DayQuery):
 # ---------------------------------------------------------------- health data
 
 
-@endpoint("GET", "/glucose/summary", summary="CGM summary for a date range", tag="Glucose", query=Range, response=dict)
+@endpoint("GET", "/glucose/summary", summary="CGM summary for a date range", tag="Glucose", query=Range, response=GlucoseStats | NoGlucose)
 def glucose_summary(uid, session, q: Range):
     """Mean, GMI, SD, CV, time in 70 to 140 and 70 to 145, time above 180, overnight median. Default last 14 days."""
     with session_scope() as s:
         return queries.glucose_stats(s, *_span(q, 14))
 
 
-@endpoint("GET", "/glucose/trend", summary="Glucose stats per day or week", tag="Glucose", query=TrendQuery, response=list[dict])
+@endpoint("GET", "/glucose/trend", summary="Glucose stats per day or week", tag="Glucose", query=TrendQuery, response=list[GlucosePeriod])
 def glucose_trend(uid, session, q: TrendQuery):
     """Weeks start Sunday. Default last 90 days."""
     with session_scope() as s:
         return queries.glucose_by_period(s, *_span(q, 90), q.period)
 
 
-@endpoint("GET", "/glucose/by-hour", summary="Glucose percentiles by hour of day", tag="Glucose", query=Range, response=list[dict])
+@endpoint("GET", "/glucose/by-hour", summary="Glucose percentiles by hour of day", tag="Glucose", query=Range, response=list[GlucoseHour])
 def glucose_by_hour(uid, session, q: Range):
     """25th, 50th and 75th percentile by hour. Default last 30 days."""
     with session_scope() as s:
         return queries.glucose_by_hour(s, *_span(q, 30))
 
 
-@endpoint("GET", "/meals", summary="Meals with their glucose response", tag="Meals", query=MealsQuery, response=list[dict])
+@endpoint("GET", "/meals", summary="Meals with their glucose response", tag="Meals", query=MealsQuery, response=list[MealResponse])
 def meals(uid, session, q: MealsQuery):
     """Pre-meal glucose, 2 hour peak, rise and minutes to peak, with estimated nutrition. Default last 30 days.
     `logged_here` is true for meals logged in healthsync, which can be changed and deleted by `id`."""
@@ -1146,21 +1138,21 @@ def meal_trends(uid, session, q: MealTrendsQuery):
     return {"note": queries.MEAL_TREND_NOTE, "period": q.period, "rows": rows}
 
 
-@endpoint("GET", "/sleep", summary="Sleep and recovery per night", tag="Body", query=Range, response=list[dict])
+@endpoint("GET", "/sleep", summary="Sleep and recovery per night", tag="Body", query=Range, response=list[SleepNight])
 def sleep(uid, session, q: Range):
     """From Oura: sleep score, readiness, hours, HRV, heart rate, temperature deviation. Default last 30 days."""
     with session_scope() as s:
         return queries.sleep_recovery(s, *_span(q, 30))
 
 
-@endpoint("GET", "/activity", summary="Activity per day", tag="Body", query=Range, response=list[dict])
+@endpoint("GET", "/activity", summary="Activity per day", tag="Body", query=Range, response=list[ActivityDay])
 def activity(uid, session, q: Range):
     """Steps, active calories, Garmin stress and resting heart rate. Default last 30 days."""
     with session_scope() as s:
         return queries.activity(s, *_span(q, 30))
 
 
-@endpoint("GET", "/workouts", summary="Workouts from Oura and Garmin", tag="Body", query=Range, response=list[dict])
+@endpoint("GET", "/workouts", summary="Workouts from Oura and Garmin", tag="Body", query=Range, response=list[Workout])
 def workouts(uid, session, q: Range):
     with session_scope() as s:
         return queries.workouts(s, *_span(q, 30))
@@ -1174,7 +1166,7 @@ def body(uid, session, q: Range):
         return {"weight": queries.weight(s, a, b), "fitness": queries.fitness(s, a, b)}
 
 
-@endpoint("GET", "/blood-pressure", summary="Blood pressure readings", tag="Body", query=Range, response=list[dict])
+@endpoint("GET", "/blood-pressure", summary="Blood pressure readings", tag="Body", query=Range, response=list[BloodPressureReading])
 def blood_pressure(uid, session, q: Range):
     """Default the last 365 days."""
     with session_scope() as s:
@@ -1522,7 +1514,7 @@ def openapi() -> dict:
     def remember(tp) -> None:
         if _is_model(tp):
             models[tp.__name__] = tp
-        elif typing.get_origin(tp) is list:
+        else:  # a list or a union
             for a in typing.get_args(tp):
                 remember(a)
 
@@ -1540,6 +1532,8 @@ def openapi() -> dict:
         if typing.get_origin(tp) is list:
             (inner,) = typing.get_args(tp) or (dict,)
             return {"type": "array", "items": schema_of(inner)}
+        if typing.get_origin(tp) is types.UnionType:
+            return {"anyOf": [schema_of(a) for a in typing.get_args(tp)]}
         return TypeAdapter(tp).json_schema(ref_template="#/components/schemas/{model}")
 
     def err(desc: str) -> dict:

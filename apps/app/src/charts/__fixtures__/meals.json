@@ -75,7 +75,7 @@
         "note": "21 meals",
         "level": 0,
         "few": false,
-        "detail": "1 foods"
+        "detail": "1 food"
       },
       {
         "label": "Yogurt",
@@ -115,7 +115,7 @@
         "note": "20 meals",
         "level": 0,
         "few": false,
-        "detail": "1 foods"
+        "detail": "1 food"
       },
       {
         "label": "Lentil soup",
@@ -163,7 +163,7 @@
         "note": "1 meal",
         "level": 0,
         "few": true,
-        "detail": "1 foods"
+        "detail": "1 food"
       },
       {
         "label": "Chili",
@@ -180,7 +180,7 @@
     },
     "legend_note": "Lighter bars: fewer than 3 meals, so read them as single examples rather than a pattern.",
     "empty": "Foods appear here once meal descriptions are grouped. Upload the Clarity PDF report and set the Claude API key.",
-    "note": "1 meals not grouped yet.",
+    "note": "1 meal not grouped yet.",
     "table": {
       "columns": ["Group", "Food", "Median rise", "Meals"],
       "rows": [

@@ -177,11 +177,11 @@ def when_text(wall: datetime, now: datetime) -> str:
 def pattern_text(sched: Any) -> str:
     t = _parse_time(sched.time_of_day)
     clock = f"{t:%-I:%M} {t:%p}".replace("AM", "am").replace("PM", "pm")
-    if sched.pattern == "daily":
+    if sched.pattern == "daily" or (sched.pattern == "every_n_days" and int(sched.every_n_days or 1) == 1):
         return f"Every day at {clock}"
     if sched.pattern == "weekly":
         return f"Every {WEEKDAYS[int(sched.weekday or 0)]} at {clock}"
-    return f"Every {int(sched.every_n_days or 1)} days at {clock}"
+    return f"Every {int(sched.every_n_days)} days at {clock}"
 
 
 def _offset_text(minutes: int) -> str:

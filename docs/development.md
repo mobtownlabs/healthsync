@@ -13,9 +13,10 @@ cp .env.example .env                                   # then fill in what you n
 docker compose -f deploy/docker-compose.yml up -d db   # local Postgres
 healthsync migrate
 healthsync create-user --email you@example.com --admin
-healthsync web        # http://127.0.0.1:8080
-healthsync mcp        # http://127.0.0.1:8081/mcp
+python scripts/local_server.py   # http://localhost:8080
 ```
+
+`scripts/local_server.py` runs `healthsync web` (the website and the API) and `healthsync mcp` (Claude's tools, and sign-in for Claude and the app) and joins them on one address, as Caddy does in production. The app can then sign in with nothing else to set. It is for development only. To run one of the two alone, use `healthsync web` (http://127.0.0.1:8080) or `healthsync mcp` (http://127.0.0.1:8081/mcp).
 
 Tests use SQLite and need no Postgres or network:
 

@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from healthsync.db.dedupe import GLUCOSE_WINDOW, PHONE_PLATFORMS, TimeIndex
+from healthsync.words import count
 
 MAX_SAMPLES = 2000
 MAX_BYTES = 5 * 1024 * 1024
@@ -381,8 +382,8 @@ def ingest(session, platform: str, samples: list[dict], app_version: str = "", s
 # ---------------------------------------------------------------- the upload log, one row a day
 
 
-_COUNTS = re.compile(r"(\d+) batch(?:es)? today\. (\d+) samples stored(?: \(([^)]*)\))?, (\d+) already stored, (\d+) rejected\. "
-                     r"(\d+) glucose readings and (\d+) blood pressure readings added\.")
+_COUNTS = re.compile(r"(\d+) batch(?:es)? today\. (\d+) samples? stored(?: \(([^)]*)\))?, (\d+) already stored, (\d+) rejected\. "
+                     r"(\d+) glucose readings? and (\d+) blood pressure readings? added\.")
 
 
 def day_totals(summary: str) -> dict:
@@ -400,9 +401,9 @@ def day_totals(summary: str) -> dict:
 
 def _summary(t: dict, app_version: str) -> str:
     types = ", ".join(f"{k} {v}" for k, v in sorted(t["by_type"].items()))
-    return (f"{t['batches']} {'batch' if t['batches'] == 1 else 'batches'} today. {t['stored']} samples stored"
+    return (f"{count(t['batches'], 'batch', 'batches')} today. {count(t['stored'], 'sample')} stored"
             f"{f' ({types})' if types else ''}, {t['duplicates']} already stored, {t['rejected']} rejected. "
-            f"{t['glucose']} glucose readings and {t['bp']} blood pressure readings added."
+            f"{count(t['glucose'], 'glucose reading')} and {count(t['bp'], 'blood pressure reading')} added."
             + (f" App {app_version}." if app_version else ""))
 
 

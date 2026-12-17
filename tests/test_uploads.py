@@ -82,7 +82,7 @@ def test_detect_kind():
 def test_upload_logged_and_shown_with_repeat_notice(web):  # noqa: F811
     _signed_in(web)
     r = _upload(web, CLARITY, "export.csv")
-    assert b"1 new readings, 1 new events" in r.data
+    assert b"1 new reading, 1 new event" in r.data
     r = _upload(web, CLARITY, "export.csv")
     assert b"Same file as the" in r.data and b"nothing new" in r.data
     log = _log()
@@ -107,7 +107,7 @@ def test_wrong_type_rejected_and_logged(web):  # noqa: F811
 def test_auto_detect_imports_labs(web):  # noqa: F811
     _signed_in(web)
     r = _upload(web, LABS, "labs.csv")
-    assert b"Read 1 lab results: 1 new." in r.data
+    assert b"Read 1 lab result: 1 new." in r.data
     assert _log()[0][:2] == ("labs_csv", "ok")
 
 
@@ -132,7 +132,7 @@ def test_pdf_upload_end_to_end(web):  # noqa: F811
     _signed_in(web)
     _upload(web, CLARITY, "export.csv")
     r = _upload(web, make_pdf(PDF_LINES), "report.pdf")
-    assert b"1 meals in the report: 1 matched" in r.data, r.data
+    assert b"1 meal in the report: 1 matched" in r.data, r.data
     with session_scope() as s:
         meal = s.scalars(select(HealthEvent).where(HealthEvent.kind == "meal")).one()
         assert meal.detail == "Toast, banana, coffee"

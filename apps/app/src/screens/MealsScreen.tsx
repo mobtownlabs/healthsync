@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { unwrap } from '@/api/client';
-import type { MealIn } from '@/api/types';
+import type { MealIn, MealResponse } from '@/api/types';
 import { errorMessage, useApi } from '@/api/useApi';
 import { useAuth } from '@/auth/AuthProvider';
 import { ChartHeading, ChartList, type AnySpec } from '@/charts';
@@ -21,20 +21,6 @@ import { confirmAction } from '@/lib/confirm';
 import { formatDateTime, formatNumber } from '@/lib/format';
 import { radius, space, useTheme } from '@/theme';
 
-type Meal = {
-  id: number;
-  /** Logged in healthsync, so it can be changed and deleted here. Others came from Clarity. */
-  logged_here: boolean;
-  ts: string;
-  description?: string | null;
-  food_tags?: string[];
-  pre_mg_dl?: number | null;
-  peak_mg_dl?: number | null;
-  rise_mg_dl?: number | null;
-  minutes_to_peak?: number | null;
-  carbs_g?: number | null;
-};
-
 /**
  * The meals charts (rise by food, before and after, carbs, weekly trends), drawn from the same
  * specs as the website's Meals tab, then every meal with its glucose response. Meals can be logged
@@ -51,9 +37,9 @@ export default function MealsScreen() {
     null,
   );
   const { data, error, loading, refreshing, reload } = useApi(async () => {
-    const rows = (await unwrap(
+    const rows = await unwrap(
       api.GET('/api/v1/meals', { params: { query: { sort, without_glucose: true } } }),
-    )) as unknown as Meal[];
+    );
     return sort === 'time' ? rows.reverse() : rows; // the server sends the oldest first
   }, sort);
   const charts = useApi((a) =>
@@ -83,7 +69,7 @@ export default function MealsScreen() {
     await refreshAll();
   }
 
-  async function deleteMeal(meal: Meal) {
+  async function deleteMeal(meal: MealResponse) {
     const ok = await confirmAction(
       'Delete this meal?',
       `${meal.description || 'Meal'}, ${formatDateTime(meal.ts)}.`,
@@ -180,15 +166,13 @@ export default function MealsScreen() {
               <AppText bold>{m.description || 'Meal'}</AppText>
               <AppText variant="small" tone="secondary">
                 {formatDateTime(m.ts)}
-                {m.food_tags?.length ? ` · ${m.food_tags.join(', ')}` : ''}
+                {m.food_tags.length ? ` · ${m.food_tags.join(', ')}` : ''}
               </AppText>
               <AppText variant="small">
-                {m.rise_mg_dl === null || m.rise_mg_dl === undefined
+                {m.rise_mg_dl === null
                   ? 'No glucose readings around this meal yet'
                   : `Before ${formatNumber(m.pre_mg_dl)} mg/dL, peak ${formatNumber(m.peak_mg_dl)} mg/dL` +
-                    (m.minutes_to_peak !== null && m.minutes_to_peak !== undefined
-                      ? ` after ${m.minutes_to_peak} min`
-                      : '') +
+                    (m.minutes_to_peak !== null ? ` after ${m.minutes_to_peak} min` : '') +
                     `, rise ${formatNumber(m.rise_mg_dl)} mg/dL`}
                 {m.carbs_g ? `. ${formatNumber(m.carbs_g)} g carbs logged` : ''}
               </AppText>
@@ -196,7 +180,7 @@ export default function MealsScreen() {
               {editing === m.id ? (
                 <MealForm
                   initial={{
-                    description: m.description ?? '',
+                    description: m.description,
                     when: m.ts.slice(0, 16),
                     carbsG: m.carbs_g,
                   }}

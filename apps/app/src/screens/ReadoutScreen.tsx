@@ -16,7 +16,6 @@ import {
 import { readoutDocument, type ReadoutBlock } from '@/readout/document';
 import { readoutHtml } from '@/readout/html';
 import { canSharePdf, printReadout, shareReadout } from '@/readout/output';
-import type { Readout } from '@/readout/types';
 import { space } from '@/theme';
 import { VisitReports } from '@/visitReport/VisitReports';
 
@@ -76,7 +75,7 @@ export default function ReadoutScreen() {
     () => unwrap(api.GET('/api/v1/readout', { params: { query: { days: Number(days) } } })),
     days,
   );
-  const doc = data ? readoutDocument(data as unknown as Readout, me?.name) : null;
+  const doc = data ? readoutDocument(data, me?.name) : null;
 
   async function output(kind: 'print' | 'share') {
     if (!doc) return;

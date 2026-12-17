@@ -34,7 +34,21 @@ const DASHBOARD: DashboardWithHighlights = {
     latest_reading: '2026-12-05T07:55',
     last_upload: '2026-12-05T09:00',
     stale: false,
-    last_7_days: { readings: 2000, mean_mg_dl: 101.5, time_70_140_pct: 94.2, gmi_pct: 5.7 },
+    last_7_days: {
+      start: '2026-11-29',
+      end: '2026-12-05',
+      readings: 2000,
+      mean_mg_dl: 101.5,
+      gmi_pct: 5.7,
+      sd_mg_dl: 14.2,
+      cv_pct: 14,
+      time_70_140_pct: 94.2,
+      time_70_145_pct: 95.6,
+      time_above_180_pct: 0.4,
+      time_below_70_pct: 0.9,
+      max_mg_dl: 184,
+      min_mg_dl: 62,
+    },
   },
   recent_uploads: [
     {

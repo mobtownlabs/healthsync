@@ -933,7 +933,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/Readout"
                 }
               }
             }
@@ -1001,7 +1001,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/DailySummary"
                 }
               }
             }
@@ -1088,7 +1088,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/GlucoseStats"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NoGlucose"
+                    }
+                  ]
                 }
               }
             }
@@ -1190,7 +1197,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "$ref": "#/components/schemas/GlucosePeriod"
                   }
                 }
               }
@@ -1280,7 +1287,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "$ref": "#/components/schemas/GlucoseHour"
                   }
                 }
               }
@@ -1393,7 +1400,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "$ref": "#/components/schemas/MealResponse"
                   }
                 }
               }
@@ -1876,7 +1883,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "$ref": "#/components/schemas/SleepNight"
                   }
                 }
               }
@@ -1966,7 +1973,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "$ref": "#/components/schemas/ActivityDay"
                   }
                 }
               }
@@ -2055,7 +2062,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "$ref": "#/components/schemas/Workout"
                   }
                 }
               }
@@ -2232,7 +2239,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object"
+                    "$ref": "#/components/schemas/BloodPressureReading"
                   }
                 }
               }
@@ -4626,6 +4633,221 @@
         "title": "AccountEvent",
         "type": "object"
       },
+      "ActivityAverages": {
+        "properties": {
+          "avg_steps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Steps"
+          },
+          "intensity_minutes_per_week": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intensity Minutes Per Week"
+          },
+          "workouts": {
+            "title": "Workouts",
+            "type": "integer"
+          },
+          "days_with_steps": {
+            "title": "Days With Steps",
+            "type": "integer"
+          },
+          "days_with_intensity_minutes": {
+            "title": "Days With Intensity Minutes",
+            "type": "integer"
+          },
+          "workout_minutes": {
+            "title": "Workout Minutes",
+            "type": "integer"
+          },
+          "workouts_by_type": {
+            "items": {
+              "$ref": "#/components/schemas/WorkoutCount"
+            },
+            "title": "Workouts By Type",
+            "type": "array"
+          },
+          "vo2max_latest": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vo2Max Latest"
+          }
+        },
+        "required": [
+          "avg_steps",
+          "intensity_minutes_per_week",
+          "workouts",
+          "days_with_steps",
+          "days_with_intensity_minutes",
+          "workout_minutes",
+          "workouts_by_type",
+          "vo2max_latest"
+        ],
+        "title": "ActivityAverages",
+        "type": "object"
+      },
+      "ActivityBrief": {
+        "properties": {
+          "avg_steps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Steps"
+          },
+          "intensity_minutes_per_week": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intensity Minutes Per Week"
+          },
+          "workouts": {
+            "title": "Workouts",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "avg_steps",
+          "intensity_minutes_per_week",
+          "workouts"
+        ],
+        "title": "ActivityBrief",
+        "type": "object"
+      },
+      "ActivityChange": {
+        "description": "This period less the one before. A measure missing from either is left out.",
+        "properties": {
+          "avg_steps": {
+            "title": "Avg Steps",
+            "type": "number"
+          },
+          "intensity_minutes_per_week": {
+            "title": "Intensity Minutes Per Week",
+            "type": "integer"
+          },
+          "workouts": {
+            "title": "Workouts",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "workouts"
+        ],
+        "title": "ActivityChange",
+        "type": "object"
+      },
+      "ActivityDay": {
+        "description": "One day. The figures of a source that has nothing for the day are left out.",
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "steps_oura": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steps Oura"
+          },
+          "active_kcal": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Oura",
+            "title": "Active Kcal"
+          },
+          "steps_garmin": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steps Garmin"
+          },
+          "stress_avg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Garmin",
+            "title": "Stress Avg"
+          },
+          "resting_hr_bpm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Garmin",
+            "title": "Resting Hr Bpm"
+          },
+          "steps_phone": {
+            "title": "Steps Phone",
+            "type": "integer"
+          },
+          "active_kcal_phone": {
+            "title": "Active Kcal Phone",
+            "type": "number"
+          },
+          "resting_hr_bpm_phone": {
+            "title": "Resting Hr Bpm Phone",
+            "type": "number"
+          }
+        },
+        "required": [
+          "day"
+        ],
+        "title": "ActivityDay",
+        "type": "object"
+      },
       "AdminUser": {
         "properties": {
           "id": {
@@ -4891,20 +5113,77 @@
         "title": "BPReading",
         "type": "object"
       },
+      "BloodPressureCategory": {
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "readings": {
+            "title": "Readings",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "category",
+          "readings"
+        ],
+        "title": "BloodPressureCategory",
+        "type": "object"
+      },
+      "BloodPressureReading": {
+        "properties": {
+          "ts": {
+            "description": "Local time, YYYY-MM-DDTHH:MM",
+            "title": "Ts",
+            "type": "string"
+          },
+          "systolic": {
+            "title": "Systolic",
+            "type": "integer"
+          },
+          "diastolic": {
+            "title": "Diastolic",
+            "type": "integer"
+          },
+          "pulse": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pulse"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts",
+          "systolic",
+          "diastolic",
+          "pulse",
+          "source"
+        ],
+        "title": "BloodPressureReading",
+        "type": "object"
+      },
       "BodyAndFitness": {
         "properties": {
           "weight": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/WeighIn"
             },
             "title": "Weight",
             "type": "array"
           },
           "fitness": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/FitnessRow"
             },
             "title": "Fitness",
             "type": "array"
@@ -5116,6 +5395,79 @@
         "title": "Connections",
         "type": "object"
       },
+      "DailySummary": {
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "glucose": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GlucoseStats"
+              },
+              {
+                "$ref": "#/components/schemas/NoGlucose"
+              }
+            ],
+            "title": "Glucose"
+          },
+          "meals": {
+            "items": {
+              "$ref": "#/components/schemas/MealResponse"
+            },
+            "title": "Meals",
+            "type": "array"
+          },
+          "sleep_recovery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SleepNight"
+              },
+              {
+                "$ref": "#/components/schemas/Nothing"
+              }
+            ],
+            "title": "Sleep Recovery"
+          },
+          "activity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivityDay"
+              },
+              {
+                "$ref": "#/components/schemas/Nothing"
+              }
+            ],
+            "title": "Activity"
+          },
+          "workouts": {
+            "items": {
+              "$ref": "#/components/schemas/Workout"
+            },
+            "title": "Workouts",
+            "type": "array"
+          },
+          "doses": {
+            "items": {
+              "$ref": "#/components/schemas/Dose"
+            },
+            "title": "Doses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "day",
+          "glucose",
+          "meals",
+          "sleep_recovery",
+          "activity",
+          "workouts",
+          "doses"
+        ],
+        "title": "DailySummary",
+        "type": "object"
+      },
       "Dashboard": {
         "properties": {
           "sync": {
@@ -5212,15 +5564,13 @@
           "last_7_days": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "$ref": "#/components/schemas/GlucoseStats"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "glucose_stats for the 7 days ending at the newest reading",
-            "title": "Last 7 Days"
+            "description": "glucose_stats for the 7 days ending at the newest reading"
           }
         },
         "required": [
@@ -5305,6 +5655,47 @@
           "source"
         ],
         "title": "Dose",
+        "type": "object"
+      },
+      "DoseChange": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "dose_mg": {
+            "title": "Dose Mg",
+            "type": "number"
+          }
+        },
+        "required": [
+          "date",
+          "dose_mg"
+        ],
+        "title": "DoseChange",
+        "type": "object"
+      },
+      "DoseGap": {
+        "properties": {
+          "from": {
+            "title": "From",
+            "type": "string"
+          },
+          "to": {
+            "title": "To",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "days"
+        ],
+        "title": "DoseGap",
         "type": "object"
       },
       "DoseIn": {
@@ -5497,6 +5888,77 @@
         "title": "Finding",
         "type": "object"
       },
+      "FitnessRow": {
+        "description": "One day and kind of measure, so a day can have several rows, each with only its own fields.",
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "garmin",
+              "oura",
+              "apple_health",
+              "health_connect"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "vo2max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Garmin, or the phone for days Garmin has none",
+            "title": "Vo2Max"
+          },
+          "hrv_last_night_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Garmin",
+            "title": "Hrv Last Night Ms"
+          },
+          "oura_vo2max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oura Vo2Max"
+          },
+          "oura_vascular_age": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oura Vascular Age"
+          }
+        },
+        "required": [
+          "day",
+          "source"
+        ],
+        "title": "FitnessRow",
+        "type": "object"
+      },
       "GarminKeyIn": {
         "additionalProperties": false,
         "properties": {
@@ -5551,6 +6013,264 @@
           "message"
         ],
         "title": "GarminLoginResult",
+        "type": "object"
+      },
+      "GlucoseChange": {
+        "description": "This period less the one before. A measure missing from either is left out.",
+        "properties": {
+          "mean_mg_dl": {
+            "title": "Mean Mg Dl",
+            "type": "number"
+          },
+          "gmi_pct": {
+            "title": "Gmi Pct",
+            "type": "number"
+          },
+          "sd_mg_dl": {
+            "title": "Sd Mg Dl",
+            "type": "number"
+          },
+          "cv_pct": {
+            "title": "Cv Pct",
+            "type": "number"
+          },
+          "time_70_140_pct": {
+            "title": "Time 70 140 Pct",
+            "type": "number"
+          },
+          "time_70_145_pct": {
+            "title": "Time 70 145 Pct",
+            "type": "number"
+          },
+          "time_above_180_pct": {
+            "title": "Time Above 180 Pct",
+            "type": "number"
+          },
+          "time_below_70_pct": {
+            "title": "Time Below 70 Pct",
+            "type": "number"
+          },
+          "overnight_median_mg_dl": {
+            "title": "Overnight Median Mg Dl",
+            "type": "number"
+          }
+        },
+        "title": "GlucoseChange",
+        "type": "object"
+      },
+      "GlucoseHour": {
+        "properties": {
+          "hour": {
+            "description": "0 to 23. Hours without readings are not listed",
+            "title": "Hour",
+            "type": "integer"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "mean": {
+            "title": "Mean",
+            "type": "number"
+          },
+          "p5": {
+            "title": "P5",
+            "type": "number"
+          },
+          "p25": {
+            "title": "P25",
+            "type": "number"
+          },
+          "median": {
+            "title": "Median",
+            "type": "number"
+          },
+          "p75": {
+            "title": "P75",
+            "type": "number"
+          },
+          "p95": {
+            "title": "P95",
+            "type": "number"
+          }
+        },
+        "required": [
+          "hour",
+          "n",
+          "mean",
+          "p5",
+          "p25",
+          "median",
+          "p75",
+          "p95"
+        ],
+        "title": "GlucoseHour",
+        "type": "object"
+      },
+      "GlucosePeriod": {
+        "properties": {
+          "readings": {
+            "title": "Readings",
+            "type": "integer"
+          },
+          "mean_mg_dl": {
+            "title": "Mean Mg Dl",
+            "type": "number"
+          },
+          "gmi_pct": {
+            "title": "Gmi Pct",
+            "type": "number"
+          },
+          "sd_mg_dl": {
+            "title": "Sd Mg Dl",
+            "type": "number"
+          },
+          "cv_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cv Pct"
+          },
+          "time_70_140_pct": {
+            "title": "Time 70 140 Pct",
+            "type": "number"
+          },
+          "time_70_145_pct": {
+            "title": "Time 70 145 Pct",
+            "type": "number"
+          },
+          "time_above_180_pct": {
+            "title": "Time Above 180 Pct",
+            "type": "number"
+          },
+          "time_below_70_pct": {
+            "title": "Time Below 70 Pct",
+            "type": "number"
+          },
+          "max_mg_dl": {
+            "title": "Max Mg Dl",
+            "type": "number"
+          },
+          "min_mg_dl": {
+            "title": "Min Mg Dl",
+            "type": "number"
+          },
+          "overnight_median_mg_dl": {
+            "description": "2 am to 6 am. Left out with no readings in those hours",
+            "title": "Overnight Median Mg Dl",
+            "type": "number"
+          },
+          "period_start": {
+            "description": "The day, or the Sunday the week starts. Periods without readings are not listed",
+            "title": "Period Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "readings",
+          "mean_mg_dl",
+          "gmi_pct",
+          "sd_mg_dl",
+          "cv_pct",
+          "time_70_140_pct",
+          "time_70_145_pct",
+          "time_above_180_pct",
+          "time_below_70_pct",
+          "max_mg_dl",
+          "min_mg_dl",
+          "period_start"
+        ],
+        "title": "GlucosePeriod",
+        "type": "object"
+      },
+      "GlucoseStats": {
+        "properties": {
+          "readings": {
+            "title": "Readings",
+            "type": "integer"
+          },
+          "mean_mg_dl": {
+            "title": "Mean Mg Dl",
+            "type": "number"
+          },
+          "gmi_pct": {
+            "title": "Gmi Pct",
+            "type": "number"
+          },
+          "sd_mg_dl": {
+            "title": "Sd Mg Dl",
+            "type": "number"
+          },
+          "cv_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cv Pct"
+          },
+          "time_70_140_pct": {
+            "title": "Time 70 140 Pct",
+            "type": "number"
+          },
+          "time_70_145_pct": {
+            "title": "Time 70 145 Pct",
+            "type": "number"
+          },
+          "time_above_180_pct": {
+            "title": "Time Above 180 Pct",
+            "type": "number"
+          },
+          "time_below_70_pct": {
+            "title": "Time Below 70 Pct",
+            "type": "number"
+          },
+          "max_mg_dl": {
+            "title": "Max Mg Dl",
+            "type": "number"
+          },
+          "min_mg_dl": {
+            "title": "Min Mg Dl",
+            "type": "number"
+          },
+          "overnight_median_mg_dl": {
+            "description": "2 am to 6 am. Left out with no readings in those hours",
+            "title": "Overnight Median Mg Dl",
+            "type": "number"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          }
+        },
+        "required": [
+          "readings",
+          "mean_mg_dl",
+          "gmi_pct",
+          "sd_mg_dl",
+          "cv_pct",
+          "time_70_140_pct",
+          "time_70_145_pct",
+          "time_above_180_pct",
+          "time_below_70_pct",
+          "max_mg_dl",
+          "min_mg_dl",
+          "start",
+          "end"
+        ],
+        "title": "GlucoseStats",
         "type": "object"
       },
       "HighlightMetric": {
@@ -6718,6 +7438,179 @@
         "title": "MealPhotoIn",
         "type": "object"
       },
+      "MealResponse": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "logged_here": {
+            "description": "Logged in healthsync, so it can be changed and deleted by id",
+            "title": "Logged Here",
+            "type": "boolean"
+          },
+          "ts": {
+            "description": "Local time, YYYY-MM-DDTHH:MM",
+            "title": "Ts",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "food_tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Food Tags",
+            "type": "array"
+          },
+          "carbs_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Carbs the person counted",
+            "title": "Carbs G"
+          },
+          "est_kcal": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Kcal"
+          },
+          "est_carbs_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Carbs G"
+          },
+          "est_protein_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Protein G"
+          },
+          "est_fat_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Fat G"
+          },
+          "est_fiber_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Fiber G"
+          },
+          "carbs_used_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The counted carbs, or the estimate when there are none",
+            "title": "Carbs Used G"
+          },
+          "pre_mg_dl": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This and the next three are null with no glucose readings around the meal",
+            "title": "Pre Mg Dl"
+          },
+          "peak_mg_dl": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peak Mg Dl"
+          },
+          "rise_mg_dl": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rise Mg Dl"
+          },
+          "minutes_to_peak": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes To Peak"
+          }
+        },
+        "required": [
+          "id",
+          "logged_here",
+          "ts",
+          "description",
+          "food_tags",
+          "carbs_g",
+          "est_kcal",
+          "est_carbs_g",
+          "est_protein_g",
+          "est_fat_g",
+          "est_fiber_g",
+          "carbs_used_g",
+          "pre_mg_dl",
+          "peak_mg_dl",
+          "rise_mg_dl",
+          "minutes_to_peak"
+        ],
+        "title": "MealResponse",
+        "type": "object"
+      },
       "MealSuggestion": {
         "properties": {
           "description": {
@@ -6745,6 +7638,159 @@
         "title": "MealSuggestion",
         "type": "object"
       },
+      "MealTrend": {
+        "properties": {
+          "period_start": {
+            "title": "Period Start",
+            "type": "string"
+          },
+          "meals_logged": {
+            "title": "Meals Logged",
+            "type": "integer"
+          },
+          "days_logged": {
+            "title": "Days Logged",
+            "type": "integer"
+          },
+          "meals_per_logged_day": {
+            "title": "Meals Per Logged Day",
+            "type": "number"
+          },
+          "kcal_per_logged_day": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kcal Per Logged Day"
+          },
+          "kcal_per_meal": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kcal Per Meal"
+          },
+          "carbs_g_per_logged_day": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carbs G Per Logged Day"
+          },
+          "carbs_g_per_meal": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carbs G Per Meal"
+          },
+          "protein_g_per_logged_day": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protein G Per Logged Day"
+          },
+          "fat_g_per_logged_day": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fat G Per Logged Day"
+          },
+          "fiber_g_per_logged_day": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiber G Per Logged Day"
+          },
+          "carb_share_of_kcal_pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carb Share Of Kcal Pct"
+          },
+          "meals_with_glucose": {
+            "title": "Meals With Glucose",
+            "type": "integer"
+          },
+          "median_rise_mg_dl": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Rise Mg Dl"
+          },
+          "pct_meals_peak_over_140": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Meals Peak Over 140"
+          }
+        },
+        "required": [
+          "period_start",
+          "meals_logged",
+          "days_logged",
+          "meals_per_logged_day",
+          "kcal_per_logged_day",
+          "kcal_per_meal",
+          "carbs_g_per_logged_day",
+          "carbs_g_per_meal",
+          "protein_g_per_logged_day",
+          "fat_g_per_logged_day",
+          "fiber_g_per_logged_day",
+          "carb_share_of_kcal_pct",
+          "meals_with_glucose",
+          "median_rise_mg_dl",
+          "pct_meals_peak_over_140"
+        ],
+        "title": "MealTrend",
+        "type": "object"
+      },
       "MealTrends": {
         "properties": {
           "note": {
@@ -6752,13 +7798,17 @@
             "type": "string"
           },
           "period": {
+            "enum": [
+              "day",
+              "week",
+              "month"
+            ],
             "title": "Period",
             "type": "string"
           },
           "rows": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/MealTrend"
             },
             "title": "Rows",
             "type": "array"
@@ -6873,6 +7923,53 @@
           "summary"
         ],
         "title": "NextDose",
+        "type": "object"
+      },
+      "NoData": {
+        "description": "A part of the readout with nothing in the period. Nothing else is sent for it.",
+        "properties": {
+          "has_data": {
+            "const": false,
+            "title": "Has Data",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "has_data"
+        ],
+        "title": "NoData",
+        "type": "object"
+      },
+      "NoGlucose": {
+        "description": "The same summary for a period without readings.",
+        "properties": {
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "readings": {
+            "const": 0,
+            "title": "Readings",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "readings"
+        ],
+        "title": "NoGlucose",
+        "type": "object"
+      },
+      "Nothing": {
+        "additionalProperties": false,
+        "description": "An empty object, for a day with nothing recorded.",
+        "properties": {},
+        "title": "Nothing",
         "type": "object"
       },
       "OuraFinish": {
@@ -7087,6 +8184,1031 @@
           "items"
         ],
         "title": "QuestionGroup",
+        "type": "object"
+      },
+      "Readout": {
+        "properties": {
+          "period": {
+            "$ref": "#/components/schemas/ReadoutPeriod"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ReadoutProfile"
+          },
+          "glucose": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadoutGlucose"
+              },
+              {
+                "$ref": "#/components/schemas/NoData"
+              }
+            ],
+            "title": "Glucose"
+          },
+          "meals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadoutMeals"
+              },
+              {
+                "$ref": "#/components/schemas/NoData"
+              }
+            ],
+            "title": "Meals"
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadoutWeight"
+              },
+              {
+                "$ref": "#/components/schemas/NoData"
+              }
+            ],
+            "title": "Weight"
+          },
+          "blood_pressure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadoutBloodPressure"
+              },
+              {
+                "$ref": "#/components/schemas/NoData"
+              }
+            ],
+            "title": "Blood Pressure"
+          },
+          "sleep": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadoutSleep"
+              },
+              {
+                "$ref": "#/components/schemas/NoData"
+              }
+            ],
+            "title": "Sleep"
+          },
+          "activity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadoutActivity"
+              },
+              {
+                "$ref": "#/components/schemas/NoData"
+              }
+            ],
+            "title": "Activity"
+          },
+          "medications": {
+            "$ref": "#/components/schemas/ReadoutMedications"
+          },
+          "labs": {
+            "$ref": "#/components/schemas/ReadoutLabs"
+          },
+          "data_gaps": {
+            "items": {
+              "$ref": "#/components/schemas/ReadoutGap"
+            },
+            "title": "Data Gaps",
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "period",
+          "profile",
+          "glucose",
+          "meals",
+          "weight",
+          "blood_pressure",
+          "sleep",
+          "activity",
+          "medications",
+          "labs",
+          "data_gaps",
+          "notes"
+        ],
+        "title": "Readout",
+        "type": "object"
+      },
+      "ReadoutActivity": {
+        "properties": {
+          "has_data": {
+            "const": true,
+            "title": "Has Data",
+            "type": "boolean"
+          },
+          "current": {
+            "$ref": "#/components/schemas/ActivityAverages"
+          },
+          "prior": {
+            "$ref": "#/components/schemas/ActivityBrief"
+          },
+          "change": {
+            "$ref": "#/components/schemas/ActivityChange"
+          }
+        },
+        "required": [
+          "has_data",
+          "current",
+          "prior",
+          "change"
+        ],
+        "title": "ReadoutActivity",
+        "type": "object"
+      },
+      "ReadoutBloodPressure": {
+        "properties": {
+          "has_data": {
+            "const": true,
+            "title": "Has Data",
+            "type": "boolean"
+          },
+          "readings": {
+            "title": "Readings",
+            "type": "integer"
+          },
+          "first": {
+            "title": "First",
+            "type": "string"
+          },
+          "last": {
+            "title": "Last",
+            "type": "string"
+          },
+          "avg_systolic": {
+            "title": "Avg Systolic",
+            "type": "number"
+          },
+          "avg_diastolic": {
+            "title": "Avg Diastolic",
+            "type": "number"
+          },
+          "avg_pulse": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Pulse"
+          },
+          "avg_category": {
+            "title": "Avg Category",
+            "type": "string"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/BloodPressureCategory"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "above_180_or_120": {
+            "title": "Above 180 Or 120",
+            "type": "integer"
+          },
+          "sources": {
+            "description": "Where the readings came from",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "source": {
+            "description": "Where the categories come from",
+            "title": "Source",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "has_data",
+          "readings",
+          "first",
+          "last",
+          "avg_systolic",
+          "avg_diastolic",
+          "avg_pulse",
+          "avg_category",
+          "categories",
+          "above_180_or_120",
+          "sources",
+          "source",
+          "url"
+        ],
+        "title": "ReadoutBloodPressure",
+        "type": "object"
+      },
+      "ReadoutCoverage": {
+        "properties": {
+          "days_with_readings": {
+            "title": "Days With Readings",
+            "type": "integer"
+          },
+          "days_in_period": {
+            "title": "Days In Period",
+            "type": "integer"
+          },
+          "pct": {
+            "title": "Pct",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days_with_readings",
+          "days_in_period",
+          "pct"
+        ],
+        "title": "ReadoutCoverage",
+        "type": "object"
+      },
+      "ReadoutDrug": {
+        "properties": {
+          "drug": {
+            "title": "Drug",
+            "type": "string"
+          },
+          "doses": {
+            "title": "Doses",
+            "type": "integer"
+          },
+          "first": {
+            "title": "First",
+            "type": "string"
+          },
+          "last": {
+            "title": "Last",
+            "type": "string"
+          },
+          "usual_interval_days": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null with fewer than four doses",
+            "title": "Usual Interval Days"
+          },
+          "dose_mg_changes": {
+            "items": {
+              "$ref": "#/components/schemas/DoseChange"
+            },
+            "title": "Dose Mg Changes",
+            "type": "array"
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/DoseGap"
+            },
+            "title": "Gaps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "drug",
+          "doses",
+          "first",
+          "last",
+          "usual_interval_days",
+          "dose_mg_changes",
+          "gaps"
+        ],
+        "title": "ReadoutDrug",
+        "type": "object"
+      },
+      "ReadoutGap": {
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "issue": {
+            "title": "Issue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "issue"
+        ],
+        "title": "ReadoutGap",
+        "type": "object"
+      },
+      "ReadoutGlucose": {
+        "properties": {
+          "has_data": {
+            "const": true,
+            "title": "Has Data",
+            "type": "boolean"
+          },
+          "current": {
+            "$ref": "#/components/schemas/GlucoseStats"
+          },
+          "prior": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GlucoseStats"
+              },
+              {
+                "$ref": "#/components/schemas/NoGlucose"
+              }
+            ],
+            "title": "Prior"
+          },
+          "change": {
+            "$ref": "#/components/schemas/GlucoseChange"
+          },
+          "weekly": {
+            "items": {
+              "$ref": "#/components/schemas/ReadoutGlucoseWeek"
+            },
+            "title": "Weekly",
+            "type": "array"
+          },
+          "highest_hours": {
+            "items": {
+              "$ref": "#/components/schemas/ReadoutHour"
+            },
+            "title": "Highest Hours",
+            "type": "array"
+          },
+          "lowest_hours": {
+            "items": {
+              "$ref": "#/components/schemas/ReadoutHour"
+            },
+            "title": "Lowest Hours",
+            "type": "array"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/ReadoutCoverage"
+          }
+        },
+        "required": [
+          "has_data",
+          "current",
+          "prior",
+          "change",
+          "weekly",
+          "highest_hours",
+          "lowest_hours",
+          "coverage"
+        ],
+        "title": "ReadoutGlucose",
+        "type": "object"
+      },
+      "ReadoutGlucoseWeek": {
+        "properties": {
+          "period_start": {
+            "title": "Period Start",
+            "type": "string"
+          },
+          "readings": {
+            "title": "Readings",
+            "type": "integer"
+          },
+          "mean_mg_dl": {
+            "title": "Mean Mg Dl",
+            "type": "number"
+          },
+          "gmi_pct": {
+            "title": "Gmi Pct",
+            "type": "number"
+          },
+          "cv_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cv Pct"
+          },
+          "time_70_140_pct": {
+            "title": "Time 70 140 Pct",
+            "type": "number"
+          },
+          "time_above_180_pct": {
+            "title": "Time Above 180 Pct",
+            "type": "number"
+          },
+          "time_below_70_pct": {
+            "title": "Time Below 70 Pct",
+            "type": "number"
+          },
+          "overnight_median_mg_dl": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overnight Median Mg Dl"
+          }
+        },
+        "required": [
+          "period_start",
+          "readings",
+          "mean_mg_dl",
+          "gmi_pct",
+          "cv_pct",
+          "time_70_140_pct",
+          "time_above_180_pct",
+          "time_below_70_pct",
+          "overnight_median_mg_dl"
+        ],
+        "title": "ReadoutGlucoseWeek",
+        "type": "object"
+      },
+      "ReadoutHour": {
+        "properties": {
+          "hour": {
+            "title": "Hour",
+            "type": "integer"
+          },
+          "mean": {
+            "title": "Mean",
+            "type": "number"
+          },
+          "median": {
+            "title": "Median",
+            "type": "number"
+          }
+        },
+        "required": [
+          "hour",
+          "mean",
+          "median"
+        ],
+        "title": "ReadoutHour",
+        "type": "object"
+      },
+      "ReadoutLab": {
+        "properties": {
+          "analyte": {
+            "title": "Analyte",
+            "type": "string"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "latest": {
+            "title": "Latest",
+            "type": "string"
+          },
+          "latest_date": {
+            "title": "Latest Date",
+            "type": "string"
+          },
+          "in_period": {
+            "title": "In Period",
+            "type": "boolean"
+          },
+          "units": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Units"
+          },
+          "flag": {
+            "title": "Flag",
+            "type": "string"
+          },
+          "ref_range": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref Range"
+          },
+          "zone": {
+            "description": "The guideline zone, or empty",
+            "title": "Zone",
+            "type": "string"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous"
+          },
+          "previous_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Date"
+          },
+          "previous_units": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Units"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "enum": [
+                  "up",
+                  "down",
+                  "same"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
+          "results": {
+            "title": "Results",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "analyte",
+          "category",
+          "latest",
+          "latest_date",
+          "in_period",
+          "units",
+          "flag",
+          "ref_range",
+          "zone",
+          "previous",
+          "previous_date",
+          "previous_units",
+          "direction",
+          "results"
+        ],
+        "title": "ReadoutLab",
+        "type": "object"
+      },
+      "ReadoutLabs": {
+        "description": "Like the medications, the list is there even when has_data is false.",
+        "properties": {
+          "has_data": {
+            "title": "Has Data",
+            "type": "boolean"
+          },
+          "in_period": {
+            "title": "In Period",
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ReadoutLab"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "has_data",
+          "in_period",
+          "results"
+        ],
+        "title": "ReadoutLabs",
+        "type": "object"
+      },
+      "ReadoutMeal": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "carbs_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carbs G"
+          },
+          "carbs_logged": {
+            "description": "False when the carbs are an estimate",
+            "title": "Carbs Logged",
+            "type": "boolean"
+          },
+          "pre_mg_dl": {
+            "title": "Pre Mg Dl",
+            "type": "number"
+          },
+          "peak_mg_dl": {
+            "title": "Peak Mg Dl",
+            "type": "number"
+          },
+          "rise_mg_dl": {
+            "title": "Rise Mg Dl",
+            "type": "number"
+          },
+          "minutes_to_peak": {
+            "title": "Minutes To Peak",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "time",
+          "description",
+          "carbs_g",
+          "carbs_logged",
+          "pre_mg_dl",
+          "peak_mg_dl",
+          "rise_mg_dl",
+          "minutes_to_peak"
+        ],
+        "title": "ReadoutMeal",
+        "type": "object"
+      },
+      "ReadoutMeals": {
+        "properties": {
+          "has_data": {
+            "const": true,
+            "title": "Has Data",
+            "type": "boolean"
+          },
+          "meals_logged": {
+            "title": "Meals Logged",
+            "type": "integer"
+          },
+          "days_logged": {
+            "title": "Days Logged",
+            "type": "integer"
+          },
+          "meals_with_glucose": {
+            "title": "Meals With Glucose",
+            "type": "integer"
+          },
+          "median_rise_mg_dl": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Rise Mg Dl"
+          },
+          "pct_peak_over_140": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Peak Over 140"
+          },
+          "largest_rises": {
+            "items": {
+              "$ref": "#/components/schemas/ReadoutMeal"
+            },
+            "title": "Largest Rises",
+            "type": "array"
+          },
+          "gentlest": {
+            "items": {
+              "$ref": "#/components/schemas/ReadoutMeal"
+            },
+            "title": "Gentlest",
+            "type": "array"
+          },
+          "weekly": {
+            "items": {
+              "$ref": "#/components/schemas/MealTrend"
+            },
+            "title": "Weekly",
+            "type": "array"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "has_data",
+          "meals_logged",
+          "days_logged",
+          "meals_with_glucose",
+          "median_rise_mg_dl",
+          "pct_peak_over_140",
+          "largest_rises",
+          "gentlest",
+          "weekly",
+          "note"
+        ],
+        "title": "ReadoutMeals",
+        "type": "object"
+      },
+      "ReadoutMedications": {
+        "description": "Unlike the sections above, the lists are there even when has_data is false.",
+        "properties": {
+          "has_data": {
+            "title": "Has Data",
+            "type": "boolean"
+          },
+          "drugs": {
+            "items": {
+              "$ref": "#/components/schemas/ReadoutDrug"
+            },
+            "title": "Drugs",
+            "type": "array"
+          },
+          "listed_without_doses": {
+            "description": "Medications in the profile with no dose in the period",
+            "items": {
+              "type": "string"
+            },
+            "title": "Listed Without Doses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "has_data",
+          "drugs",
+          "listed_without_doses"
+        ],
+        "title": "ReadoutMedications",
+        "type": "object"
+      },
+      "ReadoutPeriod": {
+        "properties": {
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "prior_start": {
+            "title": "Prior Start",
+            "type": "string"
+          },
+          "prior_end": {
+            "title": "Prior End",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "days",
+          "prior_start",
+          "prior_end"
+        ],
+        "title": "ReadoutPeriod",
+        "type": "object"
+      },
+      "ReadoutProfile": {
+        "properties": {
+          "age": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age"
+          },
+          "sex": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sex"
+          },
+          "height_cm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height Cm"
+          },
+          "medications": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Medications",
+            "type": "array"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "age",
+          "sex",
+          "height_cm",
+          "medications",
+          "timezone"
+        ],
+        "title": "ReadoutProfile",
+        "type": "object"
+      },
+      "ReadoutSleep": {
+        "properties": {
+          "has_data": {
+            "const": true,
+            "title": "Has Data",
+            "type": "boolean"
+          },
+          "current": {
+            "$ref": "#/components/schemas/SleepAverages"
+          },
+          "prior": {
+            "$ref": "#/components/schemas/SleepAverages"
+          },
+          "change": {
+            "$ref": "#/components/schemas/SleepChange"
+          }
+        },
+        "required": [
+          "has_data",
+          "current",
+          "prior",
+          "change"
+        ],
+        "title": "ReadoutSleep",
+        "type": "object"
+      },
+      "ReadoutWeighIn": {
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "weight_lb": {
+            "title": "Weight Lb",
+            "type": "number"
+          },
+          "bmi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bmi"
+          },
+          "body_fat_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body Fat Pct"
+          },
+          "muscle_mass_lb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Muscle Mass Lb"
+          },
+          "body_water_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body Water Pct"
+          }
+        },
+        "required": [
+          "day",
+          "weight_lb",
+          "bmi",
+          "body_fat_pct",
+          "muscle_mass_lb",
+          "body_water_pct"
+        ],
+        "title": "ReadoutWeighIn",
+        "type": "object"
+      },
+      "ReadoutWeight": {
+        "properties": {
+          "has_data": {
+            "const": true,
+            "title": "Has Data",
+            "type": "boolean"
+          },
+          "weigh_ins": {
+            "title": "Weigh Ins",
+            "type": "integer"
+          },
+          "first": {
+            "$ref": "#/components/schemas/ReadoutWeighIn"
+          },
+          "latest": {
+            "$ref": "#/components/schemas/ReadoutWeighIn"
+          },
+          "change": {
+            "$ref": "#/components/schemas/WeightChange"
+          },
+          "weekly": {
+            "items": {
+              "$ref": "#/components/schemas/WeeklyWeight"
+            },
+            "title": "Weekly",
+            "type": "array"
+          }
+        },
+        "required": [
+          "has_data",
+          "weigh_ins",
+          "first",
+          "latest",
+          "change",
+          "weekly"
+        ],
+        "title": "ReadoutWeight",
         "type": "object"
       },
       "Rejected": {
@@ -8384,6 +10506,280 @@
         "title": "SignedUp",
         "type": "object"
       },
+      "SleepAverages": {
+        "properties": {
+          "nights": {
+            "title": "Nights",
+            "type": "integer"
+          },
+          "sleep_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sleep Hours"
+          },
+          "sleep_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sleep Score"
+          },
+          "readiness_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Readiness Score"
+          },
+          "hrv_ms_oura": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hrv Ms Oura"
+          },
+          "hrv_ms_phone": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "RMSSD, from Health Connect",
+            "title": "Hrv Ms Phone"
+          },
+          "hrv_ms_garmin": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hrv Ms Garmin"
+          },
+          "lowest_overnight_hr_bpm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lowest Overnight Hr Bpm"
+          },
+          "resting_hr_bpm_garmin": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resting Hr Bpm Garmin"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "nights",
+          "sleep_hours",
+          "sleep_score",
+          "readiness_score",
+          "hrv_ms_oura",
+          "hrv_ms_phone",
+          "hrv_ms_garmin",
+          "lowest_overnight_hr_bpm",
+          "resting_hr_bpm_garmin",
+          "sources"
+        ],
+        "title": "SleepAverages",
+        "type": "object"
+      },
+      "SleepChange": {
+        "description": "This period less the one before. A measure missing from either is left out.",
+        "properties": {
+          "sleep_hours": {
+            "title": "Sleep Hours",
+            "type": "number"
+          },
+          "sleep_score": {
+            "title": "Sleep Score",
+            "type": "number"
+          },
+          "readiness_score": {
+            "title": "Readiness Score",
+            "type": "number"
+          },
+          "hrv_ms_oura": {
+            "title": "Hrv Ms Oura",
+            "type": "number"
+          },
+          "hrv_ms_phone": {
+            "title": "Hrv Ms Phone",
+            "type": "number"
+          },
+          "hrv_ms_garmin": {
+            "title": "Hrv Ms Garmin",
+            "type": "number"
+          },
+          "lowest_overnight_hr_bpm": {
+            "title": "Lowest Overnight Hr Bpm",
+            "type": "number"
+          },
+          "resting_hr_bpm_garmin": {
+            "title": "Resting Hr Bpm Garmin",
+            "type": "number"
+          }
+        },
+        "title": "SleepChange",
+        "type": "object"
+      },
+      "SleepNight": {
+        "description": "One night from one source. Oura and the phone record different things, and a field the\nnight's source does not have is left out.",
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "oura",
+              "apple_health",
+              "health_connect"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "sleep_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Oura only",
+            "title": "Sleep Score"
+          },
+          "readiness_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Oura only",
+            "title": "Readiness Score"
+          },
+          "temp_deviation_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Oura only",
+            "title": "Temp Deviation C"
+          },
+          "sleep_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sleep Hours"
+          },
+          "avg_hrv_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "RMSSD",
+            "title": "Avg Hrv Ms"
+          },
+          "hrv_sdnn_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Phone only. Apple's HRV, not comparable with RMSSD",
+            "title": "Hrv Sdnn Ms"
+          },
+          "lowest_hr_bpm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lowest Hr Bpm"
+          },
+          "avg_hr_bpm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Hr Bpm"
+          }
+        },
+        "required": [
+          "day",
+          "source"
+        ],
+        "title": "SleepNight",
+        "type": "object"
+      },
       "SleepStage": {
         "additionalProperties": false,
         "properties": {
@@ -9095,6 +11491,290 @@
           }
         },
         "title": "VisitReportPatch",
+        "type": "object"
+      },
+      "WeeklyWeight": {
+        "properties": {
+          "week_start": {
+            "title": "Week Start",
+            "type": "string"
+          },
+          "weight_lb": {
+            "title": "Weight Lb",
+            "type": "number"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "week_start",
+          "weight_lb",
+          "n"
+        ],
+        "title": "WeeklyWeight",
+        "type": "object"
+      },
+      "WeighIn": {
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "weight_lb": {
+            "title": "Weight Lb",
+            "type": "number"
+          },
+          "bmi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bmi"
+          },
+          "body_fat_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body Fat Pct"
+          },
+          "body_water_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body Water Pct"
+          },
+          "muscle_mass_lb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Muscle Mass Lb"
+          },
+          "bone_mass_lb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bone Mass Lb"
+          },
+          "lean_mass_lb": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Phone weigh-ins only",
+            "title": "Lean Mass Lb"
+          },
+          "source": {
+            "enum": [
+              "garmin",
+              "apple_health",
+              "health_connect"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "weight_lb",
+          "bmi",
+          "body_fat_pct",
+          "body_water_pct",
+          "muscle_mass_lb",
+          "bone_mass_lb",
+          "source"
+        ],
+        "title": "WeighIn",
+        "type": "object"
+      },
+      "WeightChange": {
+        "description": "The latest weigh-in less the first. A measure missing from either is left out.",
+        "properties": {
+          "weight_lb": {
+            "title": "Weight Lb",
+            "type": "number"
+          },
+          "bmi": {
+            "title": "Bmi",
+            "type": "number"
+          },
+          "body_fat_pct": {
+            "title": "Body Fat Pct",
+            "type": "number"
+          },
+          "muscle_mass_lb": {
+            "title": "Muscle Mass Lb",
+            "type": "number"
+          },
+          "body_water_pct": {
+            "title": "Body Water Pct",
+            "type": "number"
+          }
+        },
+        "required": [
+          "weight_lb"
+        ],
+        "title": "WeightChange",
+        "type": "object"
+      },
+      "Workout": {
+        "properties": {
+          "day": {
+            "title": "Day",
+            "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Local time, YYYY-MM-DDTHH:MM",
+            "title": "Start"
+          },
+          "activity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity"
+          },
+          "duration_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Min"
+          },
+          "distance_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance M"
+          },
+          "avg_hr_bpm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Hr Bpm"
+          },
+          "kcal": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kcal"
+          },
+          "intensity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intensity"
+          },
+          "sources": {
+            "description": "Every source that recorded this session",
+            "items": {
+              "enum": [
+                "oura",
+                "garmin",
+                "apple_health",
+                "health_connect"
+              ],
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "day",
+          "start",
+          "activity",
+          "duration_min",
+          "distance_m",
+          "avg_hr_bpm",
+          "kcal",
+          "intensity",
+          "sources"
+        ],
+        "title": "Workout",
+        "type": "object"
+      },
+      "WorkoutCount": {
+        "properties": {
+          "activity": {
+            "title": "Activity",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "activity",
+          "count"
+        ],
+        "title": "WorkoutCount",
         "type": "object"
       }
     },

@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from healthsync import queries
 from healthsync.visit_report import facts as fx
 from healthsync.visit_report.reports import ReportIn, title_of
+from healthsync.words import noun
 
 # Changes smaller than these are called about the same.
 STEADY = {"glucose": 5, "weight": 2, "vo2max": 1, "heart_rate": 2, "a1c": 0.2}
@@ -51,7 +52,7 @@ def pct(v: float) -> str:
 
 
 def plural(n: int, one: str, many: str | None = None) -> str:
-    return f"{n:,} {one if n == 1 else many or one + 's'}"
+    return f"{n:,} {noun(n, one, many)}"
 
 
 def join(items: list[str]) -> str:

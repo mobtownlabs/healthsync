@@ -149,11 +149,9 @@ function HighlightsSection({ highlights }: { highlights: Highlights }) {
   );
 }
 
-type Week = { readings?: number; mean_mg_dl?: number; time_70_140_pct?: number; gmi_pct?: number };
-
 /** Without highlights the home screen still shows glucose freshness and the last 7 days. */
 function GlucoseFallback({ glucose }: { glucose: DashboardWithHighlights['glucose'] }) {
-  const week = (glucose.last_7_days ?? null) as Week | null;
+  const week = glucose.last_7_days;
   return (
     <View style={styles.section} testID="glucose-fallback">
       <SectionHeader title="Glucose" href="/charts" linkLabel="Charts" />
