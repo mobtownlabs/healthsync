@@ -293,7 +293,8 @@ def wait_for_samples(p: Phone, expected: set[tuple[str, float]]) -> None:
 
 
 def keyboard_leaves_room(p: Phone) -> None:
-    """With the keyboard open on the form's last field, its button can still be scrolled into view."""
+    """With the keyboard open on the form's last field, the field shows above it and the form's
+    button can be scrolled into view."""
     p.go_to_tab("Doses")
     p.tap(p.scroll_to("the note field", lambda n: n.says("Note (optional)") and "EditText" in n.cls, "Doses"))
 
@@ -303,6 +304,8 @@ def keyboard_leaves_room(p: Phone) -> None:
 
     top = p.wait_until("the keyboard to open", keyboard_top)
     p.save("keyboard")
+    p.wait("the field being typed in, above the keyboard", lambda ns: next(
+        (n for n in ns if n.focused and n.says("Note (optional)") and n.height > 24 and n.box[3] <= top), None), 10)
     x = str(p.width // 2)
     for _ in range(6):
         button = first(p.nodes(), "Log dose", pkg=APP)
@@ -340,7 +343,8 @@ def visit_report(p: Phone) -> None:
     stored = p.wait_until("the report on the server", lambda: rows("select visit_kind, questions, source from visit_reports"))
     if len(stored) != 1 or stored[0][0] != "Test clinic" or "Is this a test" not in stored[0][1] or stored[0][2] != "app":
         raise Failed(f"the server stored {stored}")
-    p.tap_on("Download PDF", "Visit reports")
+    # In view at once, though the form was left scrolled to its end.
+    p.tap(p.wait("Download PDF at the top of the new report", lambda ns: first(p.content(ns), "Download PDF")))
     p.wait_until("the share sheet", lambda: "Chooser" in p.in_front(), 60)
     p.wait("the report in the share sheet", lambda ns: next((n for n in ns if n.has("visit-report")), None))
     p.save("visit-report-share-sheet")

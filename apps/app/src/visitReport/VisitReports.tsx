@@ -15,6 +15,7 @@ import {
   ErrorBanner,
   FeedbackBanner,
   SectionHeader,
+  useScrollToTop,
   TextField,
   type Feedback,
 } from '@/components/ui';
@@ -33,11 +34,13 @@ type Step =
 /** Make a report for a clinician, see what it says and download the PDF the server draws. */
 export function VisitReports() {
   const [view, setView] = useState<Step>({ name: 'list' });
+  const scrollToTop = useScrollToTop();
   const [feedback, setFeedback] = useState<Feedback>(null);
 
   function go(next: Step, message: Feedback = null) {
     setFeedback(message);
     setView(next);
+    scrollToTop(); // the form is long, and its button is at the end
   }
 
   return (
