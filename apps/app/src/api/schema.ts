@@ -420,15 +420,63 @@ export interface paths {
         };
         /**
          * Meals with their glucose response
-         * @description Pre-meal glucose, 2 hour peak, rise and minutes to peak, with estimated nutrition. Default last 30 days.
+         * @description Pre-meal glucose, 2 hour peak, rise and minutes to peak, with estimated nutrition. Default last 30 days. `logged_here` is true for meals logged in healthsync, which can be changed and deleted by `id`.
          */
         get: operations["meals"];
         put?: never;
-        post?: never;
+        /**
+         * Log a meal
+         * @description Foods and nutrition are worked out with the person's own Anthropic key. The meal is saved whether or not that works, and message says so. A meal already imported from Clarity is joined rather than added twice.
+         */
+        post: operations["log_meal"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meals/describe-photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suggest a meal description from a photo
+         * @description Asks Claude with the person's own Anthropic key, and logs nothing. Show the description in a form, then save it with POST /meals. The photo is not stored, and its location and other metadata are removed before it is sent.
+         */
+        post: operations["describe_meal_photo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meals/{meal_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a logged meal
+         * @description Only meals logged in healthsync can be deleted, not imported ones.
+         */
+        delete: operations["delete_meal"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a logged meal
+         * @description Send only the fields to change. Only meals logged in healthsync can be changed, not imported ones.
+         */
+        patch: operations["update_meal"];
         trace?: never;
     };
     "/api/v1/meals/trends": {
@@ -1066,6 +1114,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/visit-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Visit reports, the latest visit first */
+        get: operations["list_visit_reports"];
+        put?: never;
+        /**
+         * Make a visit report
+         * @description Stores what the report is for. The report itself is made from the current data each time it is read or downloaded.
+         */
+        post: operations["create_visit_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/visit-reports/{report_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One visit report with its content
+         * @description The same text and tables as the PDF. Charts come as the sentence they show, without the drawing.
+         */
+        get: operations["get_visit_report"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a visit report
+         * @description Health data is kept. Only the report's inputs are deleted.
+         */
+        delete: operations["delete_visit_report"];
+        options?: never;
+        head?: never;
+        /** Change a visit report */
+        patch: operations["update_visit_report"];
+        trace?: never;
+    };
+    "/api/v1/visit-reports/{report_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a visit report as a PDF
+         * @description Made on request and never stored.
+         */
+        get: operations["download_visit_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1085,6 +1199,79 @@ export interface components {
             detail: string;
             /** Target Email */
             target_email: string;
+        };
+        /** ActivityAverages */
+        ActivityAverages: {
+            /** Avg Steps */
+            avg_steps: number | null;
+            /** Intensity Minutes Per Week */
+            intensity_minutes_per_week: number | null;
+            /** Workouts */
+            workouts: number;
+            /** Days With Steps */
+            days_with_steps: number;
+            /** Days With Intensity Minutes */
+            days_with_intensity_minutes: number;
+            /** Workout Minutes */
+            workout_minutes: number;
+            /** Workouts By Type */
+            workouts_by_type: components["schemas"]["WorkoutCount"][];
+            /** Vo2Max Latest */
+            vo2max_latest: number | null;
+        };
+        /** ActivityBrief */
+        ActivityBrief: {
+            /** Avg Steps */
+            avg_steps: number | null;
+            /** Intensity Minutes Per Week */
+            intensity_minutes_per_week: number | null;
+            /** Workouts */
+            workouts: number;
+        };
+        /**
+         * ActivityChange
+         * @description This period less the one before. A measure missing from either is left out.
+         */
+        ActivityChange: {
+            /** Avg Steps */
+            avg_steps?: number;
+            /** Intensity Minutes Per Week */
+            intensity_minutes_per_week?: number;
+            /** Workouts */
+            workouts: number;
+        };
+        /**
+         * ActivityDay
+         * @description One day. The figures of a source that has nothing for the day are left out.
+         */
+        ActivityDay: {
+            /** Day */
+            day: string;
+            /** Steps Oura */
+            steps_oura?: number | null;
+            /**
+             * Active Kcal
+             * @description Oura
+             */
+            active_kcal?: number | null;
+            /** Steps Garmin */
+            steps_garmin?: number | null;
+            /**
+             * Stress Avg
+             * @description Garmin
+             */
+            stress_avg?: number | null;
+            /**
+             * Resting Hr Bpm
+             * @description Garmin
+             */
+            resting_hr_bpm?: number | null;
+            /** Steps Phone */
+            steps_phone?: number;
+            /** Active Kcal Phone */
+            active_kcal_phone?: number;
+            /** Resting Hr Bpm Phone */
+            resting_hr_bpm_phone?: number;
         };
         /** AdminUser */
         AdminUser: {
@@ -1212,16 +1399,35 @@ export interface components {
              */
             note: string;
         };
+        /** BloodPressureCategory */
+        BloodPressureCategory: {
+            /** Category */
+            category: string;
+            /** Readings */
+            readings: number;
+        };
+        /** BloodPressureReading */
+        BloodPressureReading: {
+            /**
+             * Ts
+             * @description Local time, YYYY-MM-DDTHH:MM
+             */
+            ts: string;
+            /** Systolic */
+            systolic: number;
+            /** Diastolic */
+            diastolic: number;
+            /** Pulse */
+            pulse: number | null;
+            /** Source */
+            source: string;
+        };
         /** BodyAndFitness */
         BodyAndFitness: {
             /** Weight */
-            weight: {
-                [key: string]: unknown;
-            }[];
+            weight: components["schemas"]["WeighIn"][];
             /** Fitness */
-            fitness: {
-                [key: string]: unknown;
-            }[];
+            fitness: components["schemas"]["FitnessRow"][];
         };
         /** ChartTab */
         ChartTab: {
@@ -1302,6 +1508,23 @@ export interface components {
             /** Mcp Url */
             mcp_url: string;
         };
+        /** DailySummary */
+        DailySummary: {
+            /** Day */
+            day: string;
+            /** Glucose */
+            glucose: components["schemas"]["GlucoseStats"] | components["schemas"]["NoGlucose"];
+            /** Meals */
+            meals: components["schemas"]["MealResponse"][];
+            /** Sleep Recovery */
+            sleep_recovery: components["schemas"]["SleepNight"] | components["schemas"]["Nothing"];
+            /** Activity */
+            activity: components["schemas"]["ActivityDay"] | components["schemas"]["Nothing"];
+            /** Workouts */
+            workouts: components["schemas"]["Workout"][];
+            /** Doses */
+            doses: components["schemas"]["Dose"][];
+        };
         /** Dashboard */
         Dashboard: {
             /** Sync */
@@ -1337,13 +1560,8 @@ export interface components {
              * @description True when the newest reading is 7 or more days old: time to upload a Clarity export
              */
             stale: boolean;
-            /**
-             * Last 7 Days
-             * @description glucose_stats for the 7 days ending at the newest reading
-             */
-            last_7_days: {
-                [key: string]: unknown;
-            } | null;
+            /** @description glucose_stats for the 7 days ending at the newest reading */
+            last_7_days: components["schemas"]["GlucoseStats"] | null;
         };
         /** DeleteAccount */
         DeleteAccount: {
@@ -1370,6 +1588,22 @@ export interface components {
             note: string | null;
             /** Source */
             source: string | null;
+        };
+        /** DoseChange */
+        DoseChange: {
+            /** Date */
+            date: string;
+            /** Dose Mg */
+            dose_mg: number;
+        };
+        /** DoseGap */
+        DoseGap: {
+            /** From */
+            from: string;
+            /** To */
+            to: string;
+            /** Days */
+            days: number;
         };
         /** DoseIn */
         DoseIn: {
@@ -1444,6 +1678,44 @@ export interface components {
              */
             message: string;
         };
+        /** Finding */
+        Finding: {
+            /**
+             * Section
+             * @description The section it is shown in
+             * @enum {string}
+             */
+            section: "medication" | "glucose" | "meals" | "exercise" | "labs" | "body" | "symptoms";
+            /** Text */
+            text: string;
+        };
+        /**
+         * FitnessRow
+         * @description One day and kind of measure, so a day can have several rows, each with only its own fields.
+         */
+        FitnessRow: {
+            /** Day */
+            day: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "garmin" | "oura" | "apple_health" | "health_connect";
+            /**
+             * Vo2Max
+             * @description Garmin, or the phone for days Garmin has none
+             */
+            vo2max?: number | null;
+            /**
+             * Hrv Last Night Ms
+             * @description Garmin
+             */
+            hrv_last_night_ms?: number | null;
+            /** Oura Vo2Max */
+            oura_vo2max?: number | null;
+            /** Oura Vascular Age */
+            oura_vascular_age?: number | null;
+        };
         /** GarminKeyIn */
         GarminKeyIn: {
             /** Key */
@@ -1468,6 +1740,121 @@ export interface components {
             status: "ok" | "needs_code";
             /** Message */
             message: string;
+        };
+        /**
+         * GlucoseChange
+         * @description This period less the one before. A measure missing from either is left out.
+         */
+        GlucoseChange: {
+            /** Mean Mg Dl */
+            mean_mg_dl?: number;
+            /** Gmi Pct */
+            gmi_pct?: number;
+            /** Sd Mg Dl */
+            sd_mg_dl?: number;
+            /** Cv Pct */
+            cv_pct?: number;
+            /** Time 70 140 Pct */
+            time_70_140_pct?: number;
+            /** Time 70 145 Pct */
+            time_70_145_pct?: number;
+            /** Time Above 180 Pct */
+            time_above_180_pct?: number;
+            /** Time Below 70 Pct */
+            time_below_70_pct?: number;
+            /** Overnight Median Mg Dl */
+            overnight_median_mg_dl?: number;
+        };
+        /** GlucoseHour */
+        GlucoseHour: {
+            /**
+             * Hour
+             * @description 0 to 23. Hours without readings are not listed
+             */
+            hour: number;
+            /** N */
+            n: number;
+            /** Mean */
+            mean: number;
+            /** P5 */
+            p5: number;
+            /** P25 */
+            p25: number;
+            /** Median */
+            median: number;
+            /** P75 */
+            p75: number;
+            /** P95 */
+            p95: number;
+        };
+        /** GlucosePeriod */
+        GlucosePeriod: {
+            /** Readings */
+            readings: number;
+            /** Mean Mg Dl */
+            mean_mg_dl: number;
+            /** Gmi Pct */
+            gmi_pct: number;
+            /** Sd Mg Dl */
+            sd_mg_dl: number;
+            /** Cv Pct */
+            cv_pct: number | null;
+            /** Time 70 140 Pct */
+            time_70_140_pct: number;
+            /** Time 70 145 Pct */
+            time_70_145_pct: number;
+            /** Time Above 180 Pct */
+            time_above_180_pct: number;
+            /** Time Below 70 Pct */
+            time_below_70_pct: number;
+            /** Max Mg Dl */
+            max_mg_dl: number;
+            /** Min Mg Dl */
+            min_mg_dl: number;
+            /**
+             * Overnight Median Mg Dl
+             * @description 2 am to 6 am. Left out with no readings in those hours
+             */
+            overnight_median_mg_dl?: number;
+            /**
+             * Period Start
+             * @description The day, or the Sunday the week starts. Periods without readings are not listed
+             */
+            period_start: string;
+        };
+        /** GlucoseStats */
+        GlucoseStats: {
+            /** Readings */
+            readings: number;
+            /** Mean Mg Dl */
+            mean_mg_dl: number;
+            /** Gmi Pct */
+            gmi_pct: number;
+            /** Sd Mg Dl */
+            sd_mg_dl: number;
+            /** Cv Pct */
+            cv_pct: number | null;
+            /** Time 70 140 Pct */
+            time_70_140_pct: number;
+            /** Time 70 145 Pct */
+            time_70_145_pct: number;
+            /** Time Above 180 Pct */
+            time_above_180_pct: number;
+            /** Time Below 70 Pct */
+            time_below_70_pct: number;
+            /** Max Mg Dl */
+            max_mg_dl: number;
+            /** Min Mg Dl */
+            min_mg_dl: number;
+            /**
+             * Overnight Median Mg Dl
+             * @description 2 am to 6 am. Left out with no readings in those hours
+             */
+            overnight_median_mg_dl?: number;
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
         };
         /** HighlightMetric */
         HighlightMetric: {
@@ -1723,6 +2110,13 @@ export interface components {
              */
             source: string;
         };
+        /** LabeledText */
+        LabeledText: {
+            /** Label */
+            label: string;
+            /** Text */
+            text: string;
+        };
         /** LabsAdded */
         LabsAdded: {
             /** Dry Run */
@@ -1802,6 +2196,45 @@ export interface components {
              */
             link: string | null;
         };
+        /** LoggedMeal */
+        LoggedMeal: {
+            /** Id */
+            id: number;
+            /**
+             * Ts
+             * @description Local time, YYYY-MM-DDTHH:MM
+             */
+            ts: string;
+            /** Description */
+            description: string;
+            /**
+             * Carbs G
+             * @description Carbs the person counted
+             */
+            carbs_g: number | null;
+            /** Food Tags */
+            food_tags: string[];
+            /** Est Kcal */
+            est_kcal: number | null;
+            /** Est Carbs G */
+            est_carbs_g: number | null;
+            /** Est Protein G */
+            est_protein_g: number | null;
+            /** Est Fat G */
+            est_fat_g: number | null;
+            /** Est Fiber G */
+            est_fiber_g: number | null;
+            /**
+             * Carbs Used G
+             * @description The counted carbs, or the estimate when there are none
+             */
+            carbs_used_g: number | null;
+            /**
+             * Source
+             * @description Where it was logged: web, app or mcp (Claude)
+             */
+            source: string;
+        };
         /** Me */
         Me: {
             /** Id */
@@ -1859,16 +2292,175 @@ export interface components {
             /** Terms Version */
             terms_version: string | null;
         };
+        /** MealIn */
+        MealIn: {
+            /**
+             * Description
+             * @description What was eaten, in a few words
+             */
+            description: string;
+            /**
+             * When
+             * @description Local time, e.g. 2026-12-05T12:30. Default now
+             * @default null
+             */
+            when: string | null;
+            /**
+             * Carbs G
+             * @description Carbs in grams, if counted
+             * @default null
+             */
+            carbs_g: number | null;
+        };
+        /** MealLogged */
+        MealLogged: {
+            /** Logged */
+            logged: boolean;
+            /**
+             * Duplicate
+             * @description True when a meal was already logged here within 2 minutes; nothing was added
+             */
+            duplicate: boolean;
+            /** Message */
+            message: string;
+            /** @description The meal as stored, or the earlier one when duplicate is true */
+            meal: components["schemas"]["LoggedMeal"];
+        };
+        /** MealPatch */
+        MealPatch: {
+            /**
+             * Description
+             * @default null
+             */
+            description: string | null;
+            /**
+             * When
+             * @description Local time
+             * @default null
+             */
+            when: string | null;
+            /**
+             * Carbs G
+             * @description null clears the carb count
+             * @default null
+             */
+            carbs_g: number | null;
+        };
+        /** MealPhotoIn */
+        MealPhotoIn: {
+            /**
+             * Image
+             * @description The photo as base64 (no data: prefix). JPEG, PNG or WebP, at most 5 MB before encoding
+             */
+            image: string;
+        };
+        /** MealResponse */
+        MealResponse: {
+            /** Id */
+            id: number;
+            /**
+             * Logged Here
+             * @description Logged in healthsync, so it can be changed and deleted by id
+             */
+            logged_here: boolean;
+            /**
+             * Ts
+             * @description Local time, YYYY-MM-DDTHH:MM
+             */
+            ts: string;
+            /** Description */
+            description: string;
+            /** Food Tags */
+            food_tags: string[];
+            /**
+             * Carbs G
+             * @description Carbs the person counted
+             */
+            carbs_g: number | null;
+            /** Est Kcal */
+            est_kcal: number | null;
+            /** Est Carbs G */
+            est_carbs_g: number | null;
+            /** Est Protein G */
+            est_protein_g: number | null;
+            /** Est Fat G */
+            est_fat_g: number | null;
+            /** Est Fiber G */
+            est_fiber_g: number | null;
+            /**
+             * Carbs Used G
+             * @description The counted carbs, or the estimate when there are none
+             */
+            carbs_used_g: number | null;
+            /**
+             * Pre Mg Dl
+             * @description This and the next three are null with no glucose readings around the meal
+             */
+            pre_mg_dl: number | null;
+            /** Peak Mg Dl */
+            peak_mg_dl: number | null;
+            /** Rise Mg Dl */
+            rise_mg_dl: number | null;
+            /** Minutes To Peak */
+            minutes_to_peak: number | null;
+        };
+        /** MealSuggestion */
+        MealSuggestion: {
+            /**
+             * Description
+             * @description What the photo seems to show, for the person to check and edit
+             */
+            description: string;
+            /**
+             * Note
+             * @description A short question about something unclear, or null
+             */
+            note: string | null;
+        };
+        /** MealTrend */
+        MealTrend: {
+            /** Period Start */
+            period_start: string;
+            /** Meals Logged */
+            meals_logged: number;
+            /** Days Logged */
+            days_logged: number;
+            /** Meals Per Logged Day */
+            meals_per_logged_day: number;
+            /** Kcal Per Logged Day */
+            kcal_per_logged_day: number | null;
+            /** Kcal Per Meal */
+            kcal_per_meal: number | null;
+            /** Carbs G Per Logged Day */
+            carbs_g_per_logged_day: number | null;
+            /** Carbs G Per Meal */
+            carbs_g_per_meal: number | null;
+            /** Protein G Per Logged Day */
+            protein_g_per_logged_day: number | null;
+            /** Fat G Per Logged Day */
+            fat_g_per_logged_day: number | null;
+            /** Fiber G Per Logged Day */
+            fiber_g_per_logged_day: number | null;
+            /** Carb Share Of Kcal Pct */
+            carb_share_of_kcal_pct: number | null;
+            /** Meals With Glucose */
+            meals_with_glucose: number;
+            /** Median Rise Mg Dl */
+            median_rise_mg_dl: number | null;
+            /** Pct Meals Peak Over 140 */
+            pct_meals_peak_over_140: number | null;
+        };
         /** MealTrends */
         MealTrends: {
             /** Note */
             note: string;
-            /** Period */
-            period: string;
+            /**
+             * Period
+             * @enum {string}
+             */
+            period: "day" | "week" | "month";
             /** Rows */
-            rows: {
-                [key: string]: unknown;
-            }[];
+            rows: components["schemas"]["MealTrend"][];
         };
         /** Message */
         Message: {
@@ -1922,6 +2514,37 @@ export interface components {
              */
             summary: string;
         };
+        /**
+         * NoData
+         * @description A part of the readout with nothing in the period. Nothing else is sent for it.
+         */
+        NoData: {
+            /**
+             * Has Data
+             * @constant
+             */
+            has_data: false;
+        };
+        /**
+         * NoGlucose
+         * @description The same summary for a period without readings.
+         */
+        NoGlucose: {
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
+            /**
+             * Readings
+             * @constant
+             */
+            readings: 0;
+        };
+        /**
+         * Nothing
+         * @description An empty object, for a day with nothing recorded.
+         */
+        Nothing: Record<string, never>;
         /** OuraFinish */
         OuraFinish: {
             /** Code */
@@ -1999,6 +2622,359 @@ export interface components {
              */
             drug_aliases: string | null;
         };
+        /** Question */
+        Question: {
+            /**
+             * Topic
+             * @description Questions with the same topic are grouped under it
+             * @default
+             */
+            topic: string;
+            /** Text */
+            text: string;
+        };
+        /** QuestionGroup */
+        QuestionGroup: {
+            /** Topic */
+            topic: string;
+            /** Items */
+            items: string[];
+        };
+        /** Readout */
+        Readout: {
+            period: components["schemas"]["ReadoutPeriod"];
+            profile: components["schemas"]["ReadoutProfile"];
+            /** Glucose */
+            glucose: components["schemas"]["ReadoutGlucose"] | components["schemas"]["NoData"];
+            /** Meals */
+            meals: components["schemas"]["ReadoutMeals"] | components["schemas"]["NoData"];
+            /** Weight */
+            weight: components["schemas"]["ReadoutWeight"] | components["schemas"]["NoData"];
+            /** Blood Pressure */
+            blood_pressure: components["schemas"]["ReadoutBloodPressure"] | components["schemas"]["NoData"];
+            /** Sleep */
+            sleep: components["schemas"]["ReadoutSleep"] | components["schemas"]["NoData"];
+            /** Activity */
+            activity: components["schemas"]["ReadoutActivity"] | components["schemas"]["NoData"];
+            medications: components["schemas"]["ReadoutMedications"];
+            labs: components["schemas"]["ReadoutLabs"];
+            /** Data Gaps */
+            data_gaps: components["schemas"]["ReadoutGap"][];
+            /** Notes */
+            notes: string[];
+        };
+        /** ReadoutActivity */
+        ReadoutActivity: {
+            /**
+             * Has Data
+             * @constant
+             */
+            has_data: true;
+            current: components["schemas"]["ActivityAverages"];
+            prior: components["schemas"]["ActivityBrief"];
+            change: components["schemas"]["ActivityChange"];
+        };
+        /** ReadoutBloodPressure */
+        ReadoutBloodPressure: {
+            /**
+             * Has Data
+             * @constant
+             */
+            has_data: true;
+            /** Readings */
+            readings: number;
+            /** First */
+            first: string;
+            /** Last */
+            last: string;
+            /** Avg Systolic */
+            avg_systolic: number;
+            /** Avg Diastolic */
+            avg_diastolic: number;
+            /** Avg Pulse */
+            avg_pulse: number | null;
+            /** Avg Category */
+            avg_category: string;
+            /** Categories */
+            categories: components["schemas"]["BloodPressureCategory"][];
+            /** Above 180 Or 120 */
+            above_180_or_120: number;
+            /**
+             * Sources
+             * @description Where the readings came from
+             */
+            sources: string[];
+            /**
+             * Source
+             * @description Where the categories come from
+             */
+            source: string;
+            /** Url */
+            url: string;
+        };
+        /** ReadoutCoverage */
+        ReadoutCoverage: {
+            /** Days With Readings */
+            days_with_readings: number;
+            /** Days In Period */
+            days_in_period: number;
+            /** Pct */
+            pct: number;
+        };
+        /** ReadoutDrug */
+        ReadoutDrug: {
+            /** Drug */
+            drug: string;
+            /** Doses */
+            doses: number;
+            /** First */
+            first: string;
+            /** Last */
+            last: string;
+            /**
+             * Usual Interval Days
+             * @description Null with fewer than four doses
+             */
+            usual_interval_days: number | null;
+            /** Dose Mg Changes */
+            dose_mg_changes: components["schemas"]["DoseChange"][];
+            /** Gaps */
+            gaps: components["schemas"]["DoseGap"][];
+        };
+        /** ReadoutGap */
+        ReadoutGap: {
+            /** Source */
+            source: string;
+            /** Issue */
+            issue: string;
+        };
+        /** ReadoutGlucose */
+        ReadoutGlucose: {
+            /**
+             * Has Data
+             * @constant
+             */
+            has_data: true;
+            current: components["schemas"]["GlucoseStats"];
+            /** Prior */
+            prior: components["schemas"]["GlucoseStats"] | components["schemas"]["NoGlucose"];
+            change: components["schemas"]["GlucoseChange"];
+            /** Weekly */
+            weekly: components["schemas"]["ReadoutGlucoseWeek"][];
+            /** Highest Hours */
+            highest_hours: components["schemas"]["ReadoutHour"][];
+            /** Lowest Hours */
+            lowest_hours: components["schemas"]["ReadoutHour"][];
+            coverage: components["schemas"]["ReadoutCoverage"];
+        };
+        /** ReadoutGlucoseWeek */
+        ReadoutGlucoseWeek: {
+            /** Period Start */
+            period_start: string;
+            /** Readings */
+            readings: number;
+            /** Mean Mg Dl */
+            mean_mg_dl: number;
+            /** Gmi Pct */
+            gmi_pct: number;
+            /** Cv Pct */
+            cv_pct: number | null;
+            /** Time 70 140 Pct */
+            time_70_140_pct: number;
+            /** Time Above 180 Pct */
+            time_above_180_pct: number;
+            /** Time Below 70 Pct */
+            time_below_70_pct: number;
+            /** Overnight Median Mg Dl */
+            overnight_median_mg_dl: number | null;
+        };
+        /** ReadoutHour */
+        ReadoutHour: {
+            /** Hour */
+            hour: number;
+            /** Mean */
+            mean: number;
+            /** Median */
+            median: number;
+        };
+        /** ReadoutLab */
+        ReadoutLab: {
+            /** Analyte */
+            analyte: string;
+            /** Category */
+            category: string;
+            /** Latest */
+            latest: string;
+            /** Latest Date */
+            latest_date: string;
+            /** In Period */
+            in_period: boolean;
+            /** Units */
+            units: string | null;
+            /** Flag */
+            flag: string;
+            /** Ref Range */
+            ref_range: string | null;
+            /**
+             * Zone
+             * @description The guideline zone, or empty
+             */
+            zone: string;
+            /** Previous */
+            previous: string | null;
+            /** Previous Date */
+            previous_date: string | null;
+            /** Previous Units */
+            previous_units: string | null;
+            /** Direction */
+            direction: ("up" | "down" | "same") | null;
+            /** Results */
+            results: number;
+        };
+        /**
+         * ReadoutLabs
+         * @description Like the medications, the list is there even when has_data is false.
+         */
+        ReadoutLabs: {
+            /** Has Data */
+            has_data: boolean;
+            /** In Period */
+            in_period: number;
+            /** Results */
+            results: components["schemas"]["ReadoutLab"][];
+        };
+        /** ReadoutMeal */
+        ReadoutMeal: {
+            /** Date */
+            date: string;
+            /** Time */
+            time: string;
+            /** Description */
+            description: string;
+            /** Carbs G */
+            carbs_g: number | null;
+            /**
+             * Carbs Logged
+             * @description False when the carbs are an estimate
+             */
+            carbs_logged: boolean;
+            /** Pre Mg Dl */
+            pre_mg_dl: number;
+            /** Peak Mg Dl */
+            peak_mg_dl: number;
+            /** Rise Mg Dl */
+            rise_mg_dl: number;
+            /** Minutes To Peak */
+            minutes_to_peak: number;
+        };
+        /** ReadoutMeals */
+        ReadoutMeals: {
+            /**
+             * Has Data
+             * @constant
+             */
+            has_data: true;
+            /** Meals Logged */
+            meals_logged: number;
+            /** Days Logged */
+            days_logged: number;
+            /** Meals With Glucose */
+            meals_with_glucose: number;
+            /** Median Rise Mg Dl */
+            median_rise_mg_dl: number | null;
+            /** Pct Peak Over 140 */
+            pct_peak_over_140: number | null;
+            /** Largest Rises */
+            largest_rises: components["schemas"]["ReadoutMeal"][];
+            /** Gentlest */
+            gentlest: components["schemas"]["ReadoutMeal"][];
+            /** Weekly */
+            weekly: components["schemas"]["MealTrend"][];
+            /** Note */
+            note: string;
+        };
+        /**
+         * ReadoutMedications
+         * @description Unlike the sections above, the lists are there even when has_data is false.
+         */
+        ReadoutMedications: {
+            /** Has Data */
+            has_data: boolean;
+            /** Drugs */
+            drugs: components["schemas"]["ReadoutDrug"][];
+            /**
+             * Listed Without Doses
+             * @description Medications in the profile with no dose in the period
+             */
+            listed_without_doses: string[];
+        };
+        /** ReadoutPeriod */
+        ReadoutPeriod: {
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
+            /** Days */
+            days: number;
+            /** Prior Start */
+            prior_start: string;
+            /** Prior End */
+            prior_end: string;
+        };
+        /** ReadoutProfile */
+        ReadoutProfile: {
+            /** Age */
+            age: number | null;
+            /** Sex */
+            sex: string | null;
+            /** Height Cm */
+            height_cm: number | null;
+            /** Medications */
+            medications: string[];
+            /** Timezone */
+            timezone: string;
+        };
+        /** ReadoutSleep */
+        ReadoutSleep: {
+            /**
+             * Has Data
+             * @constant
+             */
+            has_data: true;
+            current: components["schemas"]["SleepAverages"];
+            prior: components["schemas"]["SleepAverages"];
+            change: components["schemas"]["SleepChange"];
+        };
+        /** ReadoutWeighIn */
+        ReadoutWeighIn: {
+            /** Day */
+            day: string;
+            /** Weight Lb */
+            weight_lb: number;
+            /** Bmi */
+            bmi: number | null;
+            /** Body Fat Pct */
+            body_fat_pct: number | null;
+            /** Muscle Mass Lb */
+            muscle_mass_lb: number | null;
+            /** Body Water Pct */
+            body_water_pct: number | null;
+        };
+        /** ReadoutWeight */
+        ReadoutWeight: {
+            /**
+             * Has Data
+             * @constant
+             */
+            has_data: true;
+            /** Weigh Ins */
+            weigh_ins: number;
+            first: components["schemas"]["ReadoutWeighIn"];
+            latest: components["schemas"]["ReadoutWeighIn"];
+            change: components["schemas"]["WeightChange"];
+            /** Weekly */
+            weekly: components["schemas"]["WeeklyWeight"][];
+        };
         /** Rejected */
         Rejected: {
             /** Row */
@@ -2032,6 +3008,117 @@ export interface components {
              * @description Names the drug only when the schedule's show_name is true
              */
             body: string;
+        };
+        /**
+         * ReportBlock
+         * @description One part of a section. Which fields are set depends on kind.
+         */
+        ReportBlock: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "text" | "subheading" | "bullets" | "table" | "chart" | "questions" | "checklist";
+            /**
+             * Text
+             * @description For text and subheading
+             * @default null
+             */
+            text: string | null;
+            /**
+             * Items
+             * @description Labelled lines for bullets, plain ones for checklist
+             * @default null
+             */
+            items: components["schemas"]["LabeledText"][] | string[] | null;
+            /**
+             * Columns
+             * @default null
+             */
+            columns: string[] | null;
+            /**
+             * Rows
+             * @default null
+             */
+            rows: string[][] | null;
+            /**
+             * Title
+             * @description For chart, what it shows in a sentence. The drawing is in the PDF
+             * @default null
+             */
+            title: string | null;
+            /**
+             * Subtitle
+             * @default null
+             */
+            subtitle: string | null;
+            /**
+             * Note
+             * @default null
+             */
+            note: string | null;
+            /**
+             * Groups
+             * @default null
+             */
+            groups: components["schemas"]["QuestionGroup"][] | null;
+        };
+        /** ReportContent */
+        ReportContent: {
+            /** Title */
+            title: string;
+            /** Name */
+            name: string;
+            /** Prepared */
+            prepared: string;
+            period: components["schemas"]["ReportPeriod"];
+            summary: components["schemas"]["ReportSummary"];
+            /** Sections */
+            sections: components["schemas"]["ReportSection"][];
+            /** Footer */
+            footer: string;
+        };
+        /** ReportPeriod */
+        ReportPeriod: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Days */
+            days: number;
+            /**
+             * Prior Start
+             * Format: date
+             */
+            prior_start: string;
+            /**
+             * Prior End
+             * Format: date
+             */
+            prior_end: string;
+        };
+        /** ReportSection */
+        ReportSection: {
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+            /** Blocks */
+            blocks: components["schemas"]["ReportBlock"][];
+        };
+        /** ReportSummary */
+        ReportSummary: {
+            /** Paragraph */
+            paragraph: string;
+            /** Bullets */
+            bullets: components["schemas"]["LabeledText"][];
+            wants: components["schemas"]["LabeledText"] | null;
         };
         /** ResetInfo */
         ResetInfo: {
@@ -2435,6 +3522,99 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** SleepAverages */
+        SleepAverages: {
+            /** Nights */
+            nights: number;
+            /** Sleep Hours */
+            sleep_hours: number | null;
+            /** Sleep Score */
+            sleep_score: number | null;
+            /** Readiness Score */
+            readiness_score: number | null;
+            /** Hrv Ms Oura */
+            hrv_ms_oura: number | null;
+            /**
+             * Hrv Ms Phone
+             * @description RMSSD, from Health Connect
+             */
+            hrv_ms_phone: number | null;
+            /** Hrv Ms Garmin */
+            hrv_ms_garmin: number | null;
+            /** Lowest Overnight Hr Bpm */
+            lowest_overnight_hr_bpm: number | null;
+            /** Resting Hr Bpm Garmin */
+            resting_hr_bpm_garmin: number | null;
+            /** Sources */
+            sources: string[];
+        };
+        /**
+         * SleepChange
+         * @description This period less the one before. A measure missing from either is left out.
+         */
+        SleepChange: {
+            /** Sleep Hours */
+            sleep_hours?: number;
+            /** Sleep Score */
+            sleep_score?: number;
+            /** Readiness Score */
+            readiness_score?: number;
+            /** Hrv Ms Oura */
+            hrv_ms_oura?: number;
+            /** Hrv Ms Phone */
+            hrv_ms_phone?: number;
+            /** Hrv Ms Garmin */
+            hrv_ms_garmin?: number;
+            /** Lowest Overnight Hr Bpm */
+            lowest_overnight_hr_bpm?: number;
+            /** Resting Hr Bpm Garmin */
+            resting_hr_bpm_garmin?: number;
+        };
+        /**
+         * SleepNight
+         * @description One night from one source. Oura and the phone record different things, and a field the
+         *     night's source does not have is left out.
+         */
+        SleepNight: {
+            /** Day */
+            day: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "oura" | "apple_health" | "health_connect";
+            /**
+             * Sleep Score
+             * @description Oura only
+             */
+            sleep_score?: number | null;
+            /**
+             * Readiness Score
+             * @description Oura only
+             */
+            readiness_score?: number | null;
+            /**
+             * Temp Deviation C
+             * @description Oura only
+             */
+            temp_deviation_c?: number | null;
+            /** Sleep Hours */
+            sleep_hours?: number | null;
+            /**
+             * Avg Hrv Ms
+             * @description RMSSD
+             */
+            avg_hrv_ms?: number | null;
+            /**
+             * Hrv Sdnn Ms
+             * @description Phone only. Apple's HRV, not comparable with RMSSD
+             */
+            hrv_sdnn_ms?: number | null;
+            /** Lowest Hr Bpm */
+            lowest_hr_bpm?: number | null;
+            /** Avg Hr Bpm */
+            avg_hr_bpm?: number | null;
+        };
         /** SleepStage */
         SleepStage: {
             /**
@@ -2536,6 +3716,306 @@ export interface components {
         UrlOut: {
             /** Url */
             url: string;
+        };
+        /** VisitReport */
+        VisitReport: {
+            /** Id */
+            id: number;
+            /**
+             * Title
+             * @description For example 'Endocrinology visit report, Oct 1, 2026'
+             */
+            title: string;
+            /** Visit Kind */
+            visit_kind: string;
+            /**
+             * Visit Date
+             * Format: date
+             */
+            visit_date: string;
+            /** Days */
+            days: number;
+            /** Questions */
+            questions: components["schemas"]["Question"][];
+            /** Symptoms */
+            symptoms: string;
+            /** Goals */
+            goals: string;
+            /** Labs To Request */
+            labs_to_request: string[];
+            /**
+             * Summary
+             * @description A supplied opening paragraph, or empty
+             */
+            summary: string;
+            /**
+             * Findings
+             * @description Supplied notes, shown in their sections
+             */
+            findings: components["schemas"]["Finding"][];
+            /**
+             * Source
+             * @description Where it was made. mcp is Claude
+             * @enum {string}
+             */
+            source: "web" | "app" | "mcp";
+            /**
+             * Filename
+             * @description The PDF's file name
+             */
+            filename: string;
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string;
+        };
+        /** VisitReportFull */
+        VisitReportFull: {
+            /** Id */
+            id: number;
+            /**
+             * Title
+             * @description For example 'Endocrinology visit report, Oct 1, 2026'
+             */
+            title: string;
+            /** Visit Kind */
+            visit_kind: string;
+            /**
+             * Visit Date
+             * Format: date
+             */
+            visit_date: string;
+            /** Days */
+            days: number;
+            /** Questions */
+            questions: components["schemas"]["Question"][];
+            /** Symptoms */
+            symptoms: string;
+            /** Goals */
+            goals: string;
+            /** Labs To Request */
+            labs_to_request: string[];
+            /**
+             * Summary
+             * @description A supplied opening paragraph, or empty
+             */
+            summary: string;
+            /**
+             * Findings
+             * @description Supplied notes, shown in their sections
+             */
+            findings: components["schemas"]["Finding"][];
+            /**
+             * Source
+             * @description Where it was made. mcp is Claude
+             * @enum {string}
+             */
+            source: "web" | "app" | "mcp";
+            /**
+             * Filename
+             * @description The PDF's file name
+             */
+            filename: string;
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string;
+            content: components["schemas"]["ReportContent"];
+        };
+        /**
+         * VisitReportIn
+         * @description The inputs of a report. Everything is plain text.
+         */
+        VisitReportIn: {
+            /**
+             * Visit Kind
+             * @description For example Endocrinology or Primary care
+             */
+            visit_kind: string;
+            /**
+             * Visit Date
+             * Format: date
+             * @description The day of the visit, YYYY-MM-DD
+             */
+            visit_date: string;
+            /**
+             * Days
+             * @description How many days the report covers, up to the visit or today
+             * @default 90
+             */
+            days: number;
+            /**
+             * Questions
+             * @default []
+             */
+            questions: components["schemas"]["Question"][];
+            /**
+             * Symptoms
+             * @description In the person's own words
+             * @default
+             */
+            symptoms: string;
+            /**
+             * Goals
+             * @description What the person wants from the visit
+             * @default
+             */
+            goals: string;
+            /**
+             * Labs To Request
+             * @default []
+             */
+            labs_to_request: string[];
+            /**
+             * Summary
+             * @description Opening paragraph that replaces the one healthsync writes
+             * @default
+             */
+            summary: string;
+            /**
+             * Findings
+             * @description Added notes, shown in their sections and marked as added
+             * @default []
+             */
+            findings: components["schemas"]["Finding"][];
+        };
+        /**
+         * VisitReportPatch
+         * @description Send only the fields to change. The same limits apply as when making a report.
+         */
+        VisitReportPatch: {
+            /**
+             * Visit Kind
+             * @default null
+             */
+            visit_kind: string | null;
+            /**
+             * Visit Date
+             * @default null
+             */
+            visit_date: string | null;
+            /**
+             * Days
+             * @description 7 to 365
+             * @default null
+             */
+            days: number | null;
+            /**
+             * Questions
+             * @default null
+             */
+            questions: components["schemas"]["Question"][] | null;
+            /**
+             * Symptoms
+             * @default null
+             */
+            symptoms: string | null;
+            /**
+             * Goals
+             * @default null
+             */
+            goals: string | null;
+            /**
+             * Labs To Request
+             * @default null
+             */
+            labs_to_request: string[] | null;
+            /**
+             * Summary
+             * @default null
+             */
+            summary: string | null;
+            /**
+             * Findings
+             * @default null
+             */
+            findings: components["schemas"]["Finding"][] | null;
+        };
+        /** WeeklyWeight */
+        WeeklyWeight: {
+            /** Week Start */
+            week_start: string;
+            /** Weight Lb */
+            weight_lb: number;
+            /** N */
+            n: number;
+        };
+        /** WeighIn */
+        WeighIn: {
+            /** Day */
+            day: string;
+            /** Weight Lb */
+            weight_lb: number;
+            /** Bmi */
+            bmi: number | null;
+            /** Body Fat Pct */
+            body_fat_pct: number | null;
+            /** Body Water Pct */
+            body_water_pct: number | null;
+            /** Muscle Mass Lb */
+            muscle_mass_lb: number | null;
+            /** Bone Mass Lb */
+            bone_mass_lb: number | null;
+            /**
+             * Lean Mass Lb
+             * @description Phone weigh-ins only
+             */
+            lean_mass_lb?: number | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "garmin" | "apple_health" | "health_connect";
+        };
+        /**
+         * WeightChange
+         * @description The latest weigh-in less the first. A measure missing from either is left out.
+         */
+        WeightChange: {
+            /** Weight Lb */
+            weight_lb: number;
+            /** Bmi */
+            bmi?: number;
+            /** Body Fat Pct */
+            body_fat_pct?: number;
+            /** Muscle Mass Lb */
+            muscle_mass_lb?: number;
+            /** Body Water Pct */
+            body_water_pct?: number;
+        };
+        /** Workout */
+        Workout: {
+            /** Day */
+            day: string;
+            /**
+             * Start
+             * @description Local time, YYYY-MM-DDTHH:MM
+             */
+            start: string | null;
+            /** Activity */
+            activity: string | null;
+            /** Duration Min */
+            duration_min: number | null;
+            /** Distance M */
+            distance_m: number | null;
+            /** Avg Hr Bpm */
+            avg_hr_bpm: number | null;
+            /** Kcal */
+            kcal: number | null;
+            /** Intensity */
+            intensity: string | null;
+            /**
+             * Sources
+             * @description Every source that recorded this session
+             */
+            sources: ("oura" | "garmin" | "apple_health" | "health_connect")[];
+        };
+        /** WorkoutCount */
+        WorkoutCount: {
+            /** Activity */
+            activity: string;
+            /** Count */
+            count: number;
         };
     };
     responses: never;
@@ -3169,7 +4649,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["Readout"];
                 };
             };
             /** @description The request is not valid; message says why */
@@ -3210,7 +4690,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["DailySummary"];
                 };
             };
             /** @description The request is not valid; message says why */
@@ -3253,7 +4733,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["GlucoseStats"] | components["schemas"]["NoGlucose"];
                 };
             };
             /** @description The request is not valid; message says why */
@@ -3297,7 +4777,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>[];
+                    "application/json": components["schemas"]["GlucosePeriod"][];
                 };
             };
             /** @description The request is not valid; message says why */
@@ -3340,7 +4820,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>[];
+                    "application/json": components["schemas"]["GlucoseHour"][];
                 };
             };
             /** @description The request is not valid; message says why */
@@ -3371,6 +4851,8 @@ export interface operations {
                 /** @description Last day, YYYY-MM-DD. Default today */
                 end?: string | null;
                 sort?: "time" | "rise";
+                /** @description Also list meals with no glucose readings around them, such as one just logged. Their glucose values are null */
+                without_glucose?: boolean;
             };
             header?: never;
             path?: never;
@@ -3384,7 +4866,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>[];
+                    "application/json": components["schemas"]["MealResponse"][];
                 };
             };
             /** @description The request is not valid; message says why */
@@ -3398,6 +4880,219 @@ export interface operations {
             };
             /** @description Missing, expired or wrong access token */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    log_meal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MealIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MealLogged"];
+                };
+            };
+            /** @description The request is not valid; message says why */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    describe_meal_photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MealPhotoIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MealSuggestion"];
+                };
+            };
+            /** @description The request is not valid; message says why */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Larger than 7 MB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Anthropic could not answer */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Anthropic took too long */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_meal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_meal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MealPatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoggedMeal"];
+                };
+            };
+            /** @description The request is not valid; message says why */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3471,7 +5166,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>[];
+                    "application/json": components["schemas"]["SleepNight"][];
                 };
             };
             /** @description The request is not valid; message says why */
@@ -3514,7 +5209,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>[];
+                    "application/json": components["schemas"]["ActivityDay"][];
                 };
             };
             /** @description The request is not valid; message says why */
@@ -3557,7 +5252,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>[];
+                    "application/json": components["schemas"]["Workout"][];
                 };
             };
             /** @description The request is not valid; message says why */
@@ -3643,7 +5338,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>[];
+                    "application/json": components["schemas"]["BloodPressureReading"][];
                 };
             };
             /** @description The request is not valid; message says why */
@@ -5024,6 +6719,250 @@ export interface operations {
             };
             /** @description Admins only */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_visit_reports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitReport"][];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_visit_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VisitReportIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitReport"];
+                };
+            };
+            /** @description The request is not valid; message says why */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_visit_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitReportFull"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_visit_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_visit_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VisitReportPatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitReport"];
+                };
+            };
+            /** @description The request is not valid; message says why */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    download_visit_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

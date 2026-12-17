@@ -155,8 +155,14 @@ def store(parsed: ClarityImport, session) -> ClarityImport:
         parsed.added_readings = len(new)
         parsed.replaced_readings = len(drop)
 
-    # Events: same kind within two minutes is the same event. Fill blanks, never clear them.
+    # Events: same kind within two minutes is the same event. Fill blanks, never clear them. A meal
+    # that was also logged in healthsync joins that one (healthsync.meals).
     if parsed.events:
+        from healthsync import meals
+
+        found = [e for e in parsed.events if e["kind"] == "meal"]
+        joined = meals.absorb_imported(session, found)
+        logged_here = {id(e) for i, e in enumerate(found) if i in joined}
         lo = min(e["ts"] for e in parsed.events) - pad
         hi = max(e["ts"] for e in parsed.events) + pad
         index = dedupe.TimeIndex()
@@ -164,6 +170,8 @@ def store(parsed: ClarityImport, session) -> ClarityImport:
             index.add(ev.kind, ev.ts, {"obj": ev})
         added = 0
         for e in parsed.events:
+            if id(e) in logged_here:
+                continue
             near = index.near(e["kind"], e["ts"], dedupe.EVENT_WINDOW)
             if near:
                 target = near[0].get("obj")

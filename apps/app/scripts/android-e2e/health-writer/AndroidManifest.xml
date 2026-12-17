@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A test helper, never shipped. healthsync only reads Health Connect, so this writes the records
+     it should find, as a step counter or a scale app would. See WriterActivity.java. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="ai.greenmountainsystems.healthsync.testwriter"
+    android:versionCode="1"
+    android:versionName="1">
+    <uses-permission android:name="android.permission.health.WRITE_STEPS" />
+    <uses-permission android:name="android.permission.health.WRITE_WEIGHT" />
+    <uses-permission android:name="android.permission.health.WRITE_BLOOD_PRESSURE" />
+    <uses-permission android:name="android.permission.health.WRITE_RESTING_HEART_RATE" />
+    <application android:label="Health test writer">
+        <activity android:name=".WriterActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- Health Connect only gives permissions to apps with a screen that explains them. -->
+        <activity-alias
+            android:name=".PermissionUsage"
+            android:exported="true"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE"
+            android:targetActivity=".WriterActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
+    </application>
+</manifest>

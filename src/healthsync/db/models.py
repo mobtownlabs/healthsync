@@ -298,6 +298,28 @@ class LabResult(UserOwned, Base):
     source: Mapped[str] = mapped_column(String(32), default="portal")
 
 
+class VisitReport(UserOwned, Base):
+    """What a person asked for in a clinician visit report (healthsync.visit_report): the visit, the
+    period and their own words. Only these inputs are kept. The report and its PDF are made from the
+    current data each time, and never stored."""
+
+    __tablename__ = "visit_reports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    visit_kind: Mapped[str] = mapped_column(String(60))
+    visit_date: Mapped[date] = mapped_column(Date)
+    days: Mapped[int] = mapped_column(Integer)
+    questions: Mapped[list] = mapped_column(JSON, default=list)  # [{"topic", "text"}]
+    symptoms: Mapped[str] = mapped_column(Text, default="")
+    goals: Mapped[str] = mapped_column(Text, default="")
+    labs_to_request: Mapped[list] = mapped_column(JSON, default=list)
+    summary: Mapped[str] = mapped_column(Text, default="")  # supplied, usually by Claude
+    findings: Mapped[list] = mapped_column(JSON, default=list)  # supplied, [{"section", "text"}]
+    source: Mapped[str] = mapped_column(String(16), default="web")  # web, app or mcp
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
 class OAuthClient(Base):
     """A client registered with the MCP server's OAuth endpoints (claude.ai, Claude Code)."""
 

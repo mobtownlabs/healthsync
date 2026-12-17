@@ -10,6 +10,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
+from healthsync.words import count
+
 MAX_UPLOAD_MB = 100
 
 # Labels for every kind in the upload log, including imports that did not come from a file.
@@ -144,12 +146,12 @@ def group_meals() -> str:
     except Exception as exc:
         return f" Meal grouping failed, the upload is kept: {exc}"[:300]
     if r.get("skipped"):
-        return f" {r['pending']} meals not grouped into foods: {r['skipped']}" if r["pending"] else ""
+        return f" {count(r['pending'], 'meal')} not grouped into foods: {r['skipped']}" if r["pending"] else ""
     done = []
     if r.get("tagged"):
-        done.append(f"Grouped {r['tagged']} meals into foods.")
+        done.append(f"Grouped {count(r['tagged'], 'meal')} into foods.")
     if r.get("estimated"):
-        done.append(f"Estimated nutrition for {r['estimated']} meals.")
+        done.append(f"Estimated nutrition for {count(r['estimated'], 'meal')}.")
     return (" " + " ".join(done)) if done else ""
 
 
@@ -164,8 +166,8 @@ def import_file(kind: str, path: str) -> tuple[str, int]:
             p = clarity_csv.load(path, s)
             new = p.added_readings + p.added_events
             return (
-                f"Read {len(p.readings)} readings and {len(p.events)} events: "
-                f"{p.added_readings} new readings, {p.added_events} new events.",
+                f"Read {count(len(p.readings), 'reading')} and {count(len(p.events), 'event')}: "
+                f"{count(p.added_readings, 'new reading')}, {count(p.added_events, 'new event')}.",
                 new,
             )
         if kind == "clarity_pdf":
@@ -175,7 +177,7 @@ def import_file(kind: str, path: str) -> tuple[str, int]:
             if not r["meals"]:
                 raise ValueError("No meals found in this PDF. Is it the Clarity daily report?")
             return (
-                f"{r['meals']} meals in the report: {r['matched']} matched, {r['added']} added, "
+                f"{count(r['meals'], 'meal')} in the report: {r['matched']} matched, {r['added']} added, "
                 f"{r['unchanged']} already had notes.",
                 r["matched"] + r["added"],
             )
@@ -189,7 +191,7 @@ def import_file(kind: str, path: str) -> tuple[str, int]:
             read = labs_csv.load(path, s)
             s.flush()
             new = s.scalar(select(func.count()).select_from(LabResult)) - before
-            return f"Read {read} lab results: {new} new.", new
+            return f"Read {count(read, 'lab result')}: {new} new.", new
     raise ValueError("Unknown upload type.")
 
 

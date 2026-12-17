@@ -23,8 +23,10 @@ src/navigation/tabs.ts  which tabs show, and the rule that only owners and admin
 src/theme/              light and dark palettes from the website, type sizes, spacing
 src/lib/upload.ts       POST /api/v1/uploads with progress
 src/lib/incomingFile.ts the file another app sent, waiting for the person to confirm it
+src/lib/mealPhoto.ts    takes or chooses a photo of a meal, shrinks it and drops its metadata before it is sent
 src/health/             Health Connect (Android): what is read, mapping, batching, cursors, sync, background
-plugins/                config plugin that hands Android Share, and Health Connect's privacy links, to the app
+plugins/                config plugins. One hands Android Share, and Health Connect's privacy links, to the app,
+                        the other says a camera is optional
 ```
 
 ## Run it
@@ -38,13 +40,13 @@ npm ci
 
 You need a healthsync server to sign in to. The app uses `http://localhost:8080` unless told otherwise.
 
-For a local server, run `healthsync web` (the API, port 8080) and `healthsync mcp` (the sign-in and token endpoints, port 8081) from the repository root, as in [`docs/development.md`](../../docs/development.md). In production Caddy puts both on one origin. Locally they are on different ports, and `GET /api/v1/auth/config` names `{PUBLIC_URL}/authorize` and `{PUBLIC_URL}/token`, so start both with the sign-in server's address as the public URL.
+For a local server, set up the database and an account as in [`docs/development.md`](../../docs/development.md), then run this from the repository root.
 
 ```bash
-export HEALTHSYNC_PUBLIC_URL=http://localhost:8081
-healthsync web &
-healthsync mcp --port 8081
+python scripts/local_server.py   # http://localhost:8080
 ```
+
+The API and the sign-in pages come from two servers, which Caddy joins in production. This script starts both and joins them on one address the same way, so sign-in works with nothing else to set. It is for development only. It answers only this machine, refuses to start with a real server's settings, and is not part of the production image.
 
 ### On the web
 
@@ -52,7 +54,7 @@ healthsync mcp --port 8081
 npm run web            # http://localhost:8090
 ```
 
-The dev server runs on port 8090 because 8081, Metro's usual port, is the MCP server's. The API answers cross-origin requests from `http://localhost` on any port in development, and sign-in returns to `http://localhost:8090/auth/callback`, which the server allows.
+The dev server runs on port 8090 because `healthsync mcp` uses 8081, Metro's usual port. The API answers cross-origin requests from `http://localhost` on any port in development, and sign-in returns to `http://localhost:8090/auth/callback`, which the server allows.
 
 ### On a phone
 
@@ -96,6 +98,25 @@ npm run export:web     # expo export --platform web, into dist/
 
 CI runs all of these in the `app` job.
 
+### On an Android emulator
+
+The unit tests replace the phone's native parts, so the Android workflow (`.github/workflows/android.yml`) builds a release APK on every pull request that changes the app and runs two tests on an Android 15 emulator.
+
+- `scripts/android-launch-test.sh` opens the app, leaves it, reopens it and opens the Health Connect privacy screen.
+- `scripts/android-e2e/signed_in_test.py` signs in through the Chrome tab and uses the app against a real server with made-up data. It reads every screen, logs a dose with the date and time pickers, turns on reminders, connects Health Connect, shares the readout as a PDF, restarts and signs out. `server.py` runs the server, joined on one port like Caddy does. `health-writer/` is a tiny app that puts test records in Health Connect. `phone.py` reads the screen and taps.
+
+The test build differs from the one that ships in one way. `HEALTHSYNC_ALLOW_HTTP_FOR_TESTS=1` lets it use plain http to reach the server on the same machine. A normal build never sets it and an EAS build refuses it.
+
+When a step fails the other steps still run. The run's `android-test` artifact has a screenshot and the screen's XML for each step, logcat for each failure, and the server's log. The artifact is public, so use made-up data only. Screens are matched on visible text, so changing a title or a button's text may need a change in `signed_in_test.py`. Every `ErrorBanner` has the testID `error-banner`, and the test fails on any screen that shows one.
+
+With an emulator or a test phone attached, from this folder (it uninstalls healthsync from the phone first):
+
+```bash
+pip install -e "../..[dev]" -r scripts/android-e2e/requirements.txt
+scripts/android-e2e/health-writer/build.sh health-writer.apk
+python scripts/android-e2e/signed_in_test.py app-release.apk health-writer.apk
+```
+
 ## API types
 
 `src/api/schema.ts` is generated from `apps/api/openapi.json` with openapi-typescript. When the server's API changes, run `healthsync openapi` at the repository root, then:
@@ -108,7 +129,7 @@ Commit both files. `npm run api:check` (and CI) fails when they disagree.
 
 ## Charts
 
-The Charts screen (Glucose, Body and fitness, Labs) and the top of the Meals screen draw the chart specs from `GET /api/v1/charts/{tab}`, the same ones `src/healthsync/charts.py` builds for the website. `src/charts/` is a port of the website's `charts.js` to react-native-svg: line charts (zones, bands, shaded spans, reference lines, calculated points, end labels), horizontal bars, dumbbells, scatter plots with a trend line, tiles, section headings and tables. Each card has its source line and a "Show the numbers" table. Press and drag on a chart for a crosshair and tooltip; on the web, hovering works too. Colours come from `charts.css`, with separate light and dark steps.
+The Charts screen (Glucose, Body and fitness, Labs) and the top of the Meals screen draw the chart specs from `GET /api/v1/charts/{tab}`, the same ones `src/healthsync/charts.py` builds for the website. `src/charts/` is a port of the website's `charts.js` to react-native-svg: line charts (zones, bands, shaded spans, reference lines, calculated points, end labels), horizontal bars, dumbbells, scatter plots with a trend line, tiles, section headings and tables. Each card has its source line and a "Show the numbers" table. Press and drag on a chart for a crosshair and tooltip; on the web, hovering works too. Colours come from `charts.css`, with separate light and dark steps. Zone fills are lighter in dark mode than in `charts.css`, because the app's cards are lighter than the website's page. SVG text does not follow the system text size by itself, so the layouts take a text size (13, times the system setting, up to 1.6) and make room for it.
 
 The tests render fixtures in `src/charts/__fixtures__/`, which are `charts.build` output for made-up data. After changing `charts.py`, regenerate them from the repository root.
 
@@ -146,20 +167,42 @@ The app reads Health Connect on Android and sends new records to `POST /api/v1/i
 
 ### How it fits together
 
-| File                                          | What it does                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/health/catalog.ts`                       | The data types read, their Android permissions and the reason for each. The explanation screen, the Connections card and `store/google-play.md` follow it. `app.config.ts` writes the same permissions out (Expo reads it without the app's TypeScript) and a test checks they match                                                                                                                                                      |
-| `src/health/mapping.ts`                       | One Health Connect record to ingest samples. Times keep the record's zone offset. Heart rate becomes one mean per 5 minute slot, with ids like `{record id}:{slot}`                                                                                                                                                                                                                                                                       |
-| `src/health/batch.ts`                         | Batches of at most 1,000 samples and 4 MB, inside the server's 2,000 and 5 MB                                                                                                                                                                                                                                                                                                                                                             |
-| `src/health/engine.ts`                        | One run. Per type, the first run reads the last 30 days (90 when past data is allowed), later runs ask Health Connect for changes since a stored token, and an expired token reads again from a day before the last sync. A type's cursor moves only after all its batches were accepted, so a failed run is simply sent again (the server ignores ids it has). A run with nothing new sends one empty batch, which keeps the light green |
-| `src/health/storage.ts`                       | The on/off switch, a cursor per type and the last run's report, in secure storage                                                                                                                                                                                                                                                                                                                                                         |
-| `src/health/service.ts`                       | Connect, disconnect, Sync now, the checks before a run (connected, signed in, Health Connect available, permissions) and one run at a time                                                                                                                                                                                                                                                                                                |
-| `src/health/native.android.ts`                | react-native-health-connect. `native.ts` stands in on iPhone and the web                                                                                                                                                                                                                                                                                                                                                                  |
-| `src/health/background.android.ts`, `task.ts` | The background task, about every 3 hours, with expo-background-task                                                                                                                                                                                                                                                                                                                                                                       |
-| `src/screens/HealthConnectCard.tsx`           | The card on Connections                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `src/screens/HealthConnectPrivacyScreen.tsx`  | `/health-connect/privacy`, why each type is read, with the Privacy Policy                                                                                                                                                                                                                                                                                                                                                                 |
+| File                                          | What it does                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/health/catalog.ts`                       | The data types read, their Android permissions and the reason for each. The explanation screen, the Connections card and `store/google-play.md` follow it. `app.config.ts` writes the same permissions out (Expo reads it without the app's TypeScript) and a test checks they match                                                                                                                                                  |
+| `src/health/mapping.ts`                       | One Health Connect record to ingest samples. Times keep the record's zone offset. Heart rate becomes one mean per 5 minute slot, with ids like `{record id}:{slot}`                                                                                                                                                                                                                                                                   |
+| `src/health/batch.ts`                         | Batches of at most 1,000 samples and 4 MB, inside the server's 2,000 and 5 MB                                                                                                                                                                                                                                                                                                                                                         |
+| `src/health/engine.ts`                        | One run. Per type, the first run reads the last 30 days (90 when past data is allowed), later runs ask Health Connect for changes since a stored token, and an expired token reads again from a day before the last sync. A type's cursor moves after every accepted batch, so a run cut off anywhere carries on from there (see "A sync that is cut off"). A run with nothing new sends one empty batch, which keeps the light green |
+| `src/health/storage.ts`                       | The on/off switch, a cursor per type (with how far an unfinished read has come) and the last run's report, in secure storage                                                                                                                                                                                                                                                                                                          |
+| `src/health/service.ts`                       | Connect, disconnect, Sync now, the checks before a run (connected, signed in, Health Connect available, permissions) and one run at a time                                                                                                                                                                                                                                                                                            |
+| `src/health/native.android.ts`                | react-native-health-connect. `native.ts` stands in on iPhone and the web                                                                                                                                                                                                                                                                                                                                                              |
+| `src/health/background.android.ts`, `task.ts` | The background task, about every 3 hours (every 15 minutes while a first sync is half finished), with expo-background-task                                                                                                                                                                                                                                                                                                            |
+| `src/screens/HealthConnectCard.tsx`           | The card on Connections                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `src/screens/HealthConnectPrivacyScreen.tsx`  | `/health-connect/privacy`, why each type is read, with the Privacy Policy                                                                                                                                                                                                                                                                                                                                                             |
 
 Syncs run when the app opens or returns to the foreground (at most every 15 minutes), from Sync now, and in the background about every 3 hours. Android's WorkManager runs the background task only with a network connection and holds it back in Doze and battery saver; a run that fails or is skipped waits for the next one. Background runs need Health Connect's background access permission; without it, syncing happens only while the app is open.
+
+### A sync that is cut off
+
+A first sync can be over 100,000 samples, so it has to survive the person leaving the app.
+
+- The changes token is taken before the first read of a type and kept until that read is done, so records written meanwhile arrive as changes.
+- Records are read newest first, a page at a time, and after each accepted batch the type's cursor saves one time, `pending.before`. Everything that starts at that time or later is on the server. The next run reads what is older, then the changes since the token.
+- The batch under way when the run was cut may be sent twice. The server ignores ids it has.
+- A cursor without `pending` is done. That is also the format of 0.2.3 and earlier, so an update does not start anyone over. A cursor with a damaged `pending` is dropped and the type starts over, because it would otherwise claim to be done.
+
+What happens when the app goes to the background, with the libraries already here:
+
+- Android lets the app run for a short while, then freezes it. React Native also stops its timers, so a pause before a retry waits. When the app comes back the run goes on, and a pause is cut short. If Android closed the app, opening it starts a new run at once, without the 15 minute limit, while any type is unfinished.
+- With background access allowed, the background task is registered for every 15 minutes (the least expo-background-task allows) while something is unfinished, and goes back to 3 hours with the next sync from the open app that leaves nothing unfinished. A background run ends itself after 8 minutes, because Android stops it at 10, and does not retry in place. Android still decides when it runs.
+- Setting a new interval cancels a background run under way, so only the open app does it. Until then the extra runs check the last sync and do nothing.
+
+Options not taken, because they need new native code:
+
+- A foreground service (type `dataSync` or `health`) with a notification would keep the first sync going after the person leaves. It needs a declaration in Google Play, and Android 15 limits `dataSync` to 6 hours a day.
+- A WorkManager job of our own, started as soon as the app closes, would avoid the 15 minute wait.
+
+Keeping the screen awake during a first sync is another option. expo-keep-awake already comes with Expo, but it helps only while the app stays open.
 
 Health Connect's permission dialog links to the app's privacy screen through `androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE` (Android 13 and earlier) and the `ViewPermissionUsageActivity` alias for `VIEW_PERMISSION_USAGE` (Android 14 and later). The react-native-health-connect config plugin adds both to the manifest, and `plugins/with-incoming-intents.js` turns either intent into `healthsync://health-connect/privacy`.
 

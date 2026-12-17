@@ -2,18 +2,22 @@ import { memo, useMemo, useState } from 'react';
 import { Circle, G, Line, Polygon, Polyline, Rect, Text as SvgText } from 'react-native-svg';
 
 import { Legend } from './Legend';
-import { chartType, useChartPalette, ZONE_FILL, type ChartPalette } from './palette';
+import { TEXT_SIZE, useChartPalette, useChartTextSize, type ChartPalette } from './palette';
 import { Plot, type Pointer, type Tip } from './Plot';
 import {
   DAY_MS,
   dateTicks,
   dayLabel,
+  endTicks,
+  fitText,
   fmt,
   fmtTick,
   niceTicks,
   parseDay,
   spreadLabels,
   textWidth,
+  thinTicks,
+  toBaseline,
   weekLabel,
   type Tick,
 } from './scale';
@@ -23,9 +27,17 @@ const PAD = { top: 18, right: 64, bottom: 30, left: 44 };
 const HEIGHT = 240;
 
 type Pt = [number, number, unknown?];
+type Box = { x0: number; x1: number; y0: number; y1: number };
+/** A label placed in the plot: its left edge and baseline, and the room it takes. */
+type Label = { text: string; x: number; y: number; box: Box };
 
-/** Everything about a line chart that does not depend on the pointer. Exported for tests. */
-export function lineLayout(spec: LineSpec, width: number) {
+const near = (b: Box, o: Box) => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 + 4 && b.y1 + 4 > o.y0;
+
+/**
+ * Everything about a line chart that does not depend on the pointer, for text of `size` px.
+ * Exported for tests.
+ */
+export function lineLayout(spec: LineSpec, width: number, size: number = TEXT_SIZE) {
   const isDate = spec.x.kind === 'date';
   const xv = (x: string | number) => (isDate ? parseDay(String(x)) : Number(x));
   const series = spec.series.map((s) => ({
@@ -79,57 +91,52 @@ export function lineLayout(spec: LineSpec, width: number) {
   if (yMax === null) yhi = yt.hi;
 
   const W = width;
-  const H = HEIGHT;
-  const many = series.length > 1;
-  const endLabel = (s: (typeof series)[number]) =>
-    fmt(s.pts[s.pts.length - 1]![1]) + (many ? ` ${s.name.toLowerCase()}` : '');
-  // Room on the right for the end-of-line labels, but never more than a third of the width.
-  const right = Math.min(
-    Math.max(
-      PAD.right,
-      ...series
-        .filter((s) => s.pts.length)
-        .map((s) => textWidth(endLabel(s), chartType.label, true) + 14),
-    ),
-    Math.max(PAD.right, W / 3),
-  );
-  const left = PAD.left;
+  const larger = size / TEXT_SIZE;
+  const H = Math.round(HEIGHT * (1 + (larger - 1) / 2));
+  const padTop = Math.max(PAD.top, size);
+  const plotBottom = H - Math.max(PAD.bottom, size + 17);
+  const drawn = series.filter((s) => s.pts.length);
+  // Room on the right for the end-of-line labels, but never more than a third of the width. Where
+  // the names do not fit the values stand alone, and the legend has the names.
+  const endRoom = (names: boolean) =>
+    Math.max(...drawn.map((s) => textWidth(endLabel(s, names), size, true) + 14));
+  const endLabel = (s: (typeof series)[number], names: boolean) =>
+    fmt(s.pts[s.pts.length - 1]![1]) + (names ? ` ${s.name.toLowerCase()}` : '');
+  const maxRight = Math.max(PAD.right, W / 3);
+  const named = series.length > 1 && endRoom(true) <= maxRight;
+  const right = Math.max(PAD.right, endRoom(named));
+  const yticks = yt.ticks.filter((t) => t >= ylo && t <= yhi);
+  const left = Math.max(PAD.left, ...yticks.map((t) => textWidth(fmtTick(t), size) + 8));
   const plotW = Math.max(W - left - right, 10);
   const sx = (x: number) => left + ((x - xlo) / (xhi - xlo)) * plotW;
-  const sy = (y: number) => PAD.top + (1 - (y - ylo) / (yhi - ylo)) * (H - PAD.top - PAD.bottom);
+  const sy = (y: number) => padTop + (1 - (y - ylo) / (yhi - ylo)) * (plotBottom - padTop);
 
   let xticks: Tick[];
-  if (isDate) xticks = dateTicks(xlo, xhi, plotW);
+  if (isDate) xticks = dateTicks(xlo, xhi, plotW, 70 * larger);
   else
     xticks = (spec.x.ticks ?? []).map((t) => ({
       t,
       label: spec.x.labels?.[String(t)] ?? String(t),
     }));
-  // Drop x labels that would overlap the one before.
-  const kept: Tick[] = [];
-  for (const t of xticks) {
-    const prev = kept[kept.length - 1];
-    const w = textWidth(t.label, chartType.tick);
-    if (prev && sx(t.t) - w / 2 < sx(prev.t) + textWidth(prev.label, chartType.tick) / 2 + 6)
-      continue;
-    kept.push(t);
+  xticks = thinTicks(xticks, sx, size);
+  if (isDate && xticks.length < 2) {
+    // One date says nothing about the length of time, so name both ends instead.
+    xticks = thinTicks(endTicks(xlo, xhi), sx, size);
   }
 
-  const drawn = series.filter((s) => s.pts.length);
   const endYs = spreadLabels(
-    drawn.map((s) => sy(s.pts[s.pts.length - 1]![1]) + 4),
-    chartType.label + 2,
-    PAD.top,
-    H - PAD.bottom + 6,
+    drawn.map((s) => sy(s.pts[s.pts.length - 1]![1]) + toBaseline(size)),
+    size + 2,
+    padTop,
+    plotBottom + 6,
   );
   const ends = drawn.map((s, i) => {
     const last = s.pts[s.pts.length - 1]!;
-    return { name: s.name, x: sx(last[0]) + 7, y: endYs[i]!, text: endLabel(s) };
+    return { name: s.name, x: sx(last[0]) + 7, y: endYs[i]!, text: endLabel(s, named) };
   });
   const xsAll = [...new Set(all.map((p) => p[0]))].sort((a, b) => a - b);
 
   // Zone and span labels go where they do not sit on the line or on each other.
-  type Box = { x0: number; x1: number; y0: number; y1: number };
   const marks: [number, number][] = [];
   for (const s of drawn) {
     s.pts.forEach((p, i) => {
@@ -152,25 +159,44 @@ export function lineLayout(spec: LineSpec, width: number) {
     });
   }
   const taken: Box[] = [];
-  const near = (b: Box, o: Box) => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 + 8 && b.y1 + 8 > o.y0;
+  // A dot is 5 px with its ring, and the widths are estimates, so keep a little more than that.
   const onMarks = (b: Box) =>
-    marks.filter(([x, y]) => x >= b.x0 - 5 && x <= b.x1 + 5 && y >= b.y0 - 5 && y <= b.y1 + 5)
+    marks.filter(([x, y]) => x >= b.x0 - 8 && x <= b.x1 + 8 && y >= b.y0 - 6 && y <= b.y1 + 6)
       .length;
-  const boxAt = (x: number, text: string, size: number, y: number): Box => ({
-    x0: x,
-    x1: x + textWidth(text, size),
-    y0: y - size + 2,
-    y1: y + 2,
-  });
+  const inner = plotW - 8;
+  /** `text` at a left edge and baseline, moved or cut to stay inside the plot. */
+  const labelAt = (full: string, x: number, y: number, room = inner): Label => {
+    const text = textWidth(full, size) > room ? fitText(full, room, size) : full;
+    const w = Math.min(textWidth(text, size), room);
+    const x0 = Math.max(Math.min(x, left + plotW - 4 - w), left + 4);
+    return { text, x: x0, y, box: { x0, x1: x0 + w, y0: y - size + 2, y1: y + 2 } };
+  };
 
-  // Zone labels: the top or the bottom of each band, chosen together so that they sit on as few
-  // marks as possible and never touch each other.
+  // Reference lines carry their label at the right end, above the line.
+  const refLabels = refs.map((r) => labelAt(r.label, Infinity, sy(r.y) - 5));
+  taken.push(...refLabels.map((l) => l.box));
+
+  // Zone labels: in a corner of each band, or in the middle when the line runs through all of them,
+  // chosen together so that they sit on as few marks as possible and never touch each other.
   const zoneOptions = zones.map((z) => {
     const top = sy(Math.min(typeof z.max === 'number' ? z.max : yhi, yhi));
     const bot = sy(Math.max(typeof z.min === 'number' ? z.min : ylo, ylo));
-    if (bot - top < 13) return [];
-    const ys = bot - top >= 28 ? [top + 12, bot - 4] : [top + 12];
-    return ys.map((y) => ({ y, box: boxAt(left + 4, z.label, chartType.zone, y) }));
+    if (bot - top < size + 1) return [];
+    const ys = bot - top >= size + 8 ? [top + size + 1, bot - 4] : [top + size + 1];
+    const middle = left + (plotW - textWidth(z.label, size)) / 2;
+    const spots: [number, number?][] = [[left + 4], [Infinity], [middle]];
+    // A name nearly as wide as the plot cannot step aside. Cut it short (the tooltip has it whole).
+    if (textWidth(z.label, size) > inner * 0.7) spots.push([Infinity, inner * 0.7]);
+    return spots.flatMap(([x, room], i) =>
+      ys.map((y) => {
+        const label = labelAt(z.label, x, y, room);
+        const clash = taken.filter((o) => near(label.box, o)).length;
+        return {
+          label,
+          cost: onMarks(label.box) + 100 * clash + i + (y === ys[0] ? 0 : 0.5),
+        };
+      }),
+    );
   });
   let best: { cost: number; pick: number[] } = { cost: Infinity, pick: [] };
   const search = (i: number, pick: number[], cost: number) => {
@@ -182,37 +208,47 @@ export function lineLayout(spec: LineSpec, width: number) {
     const opts = zoneOptions[i]!;
     if (!opts.length) return search(i + 1, [...pick, -1], cost);
     opts.forEach((o, k) => {
-      const clash = pick.filter((pk, j) => pk >= 0 && near(o.box, zoneOptions[j]![pk]!.box)).length;
-      search(i + 1, [...pick, k], cost + onMarks(o.box) + 100 * clash + k * 0.5);
+      const clash = pick.filter(
+        (pk, j) => pk >= 0 && near(o.label.box, zoneOptions[j]![pk]!.label.box),
+      ).length;
+      search(i + 1, [...pick, k], cost + o.cost + 100 * clash);
     });
   };
   search(0, [], 0);
   const zoneLabels = zoneOptions.map((opts, i) => {
-    const o = opts[best.pick[i] ?? -1];
-    if (!o) return null;
-    taken.push(o.box);
-    return o.y;
+    const label = opts[best.pick[i] ?? -1]?.label ?? null;
+    if (label) taken.push(label.box);
+    return label;
   });
 
   // Span labels: the first of these spots that is clear, else the least crowded.
-  const place = (x: number, text: string, size: number, baselines: number[]) => {
-    const boxes = baselines.map((y) => boxAt(x, text, size, y));
-    const costs = boxes.map((b) => onMarks(b) + 100 * taken.filter((o) => near(b, o)).length);
-    const i = costs.indexOf(Math.min(...costs));
-    taken.push(boxes[i]!);
-    return baselines[i]!;
+  const place = (x: number, text: string, baselines: number[]) => {
+    const options = baselines.map((y) => labelAt(text, x, y));
+    const costs = options.map(
+      ({ box }) => onMarks(box) + 100 * taken.filter((o) => near(box, o)).length,
+    );
+    const label = options[costs.indexOf(Math.min(...costs))]!;
+    taken.push(label.box);
+    return label;
   };
-  const plotBottom = H - PAD.bottom;
+  const line = size + 5;
   const spanLabels = (spec.spans ?? []).map((s) =>
-    place(Math.max(sx(xv(s.x0)), left) + 4, s.label, chartType.annot, [
-      PAD.top + 12,
+    place(Math.max(sx(xv(s.x0)), left) + 4, s.label, [
+      padTop + size,
       plotBottom - 5,
-      PAD.top + 26,
+      padTop + size + line,
+      plotBottom - 5 - line,
+      padTop + size + 2 * line,
+      plotBottom - 5 - 2 * line,
     ]),
   );
   return {
+    size,
     zoneLabels,
     spanLabels,
+    refLabels,
+    padTop,
+    plotBottom,
     W,
     H,
     left,
@@ -229,8 +265,8 @@ export function lineLayout(spec: LineSpec, width: number) {
     band,
     zones,
     refs,
-    yticks: yt.ticks.filter((t) => t >= ylo && t <= yhi),
-    xticks: kept,
+    yticks,
+    xticks,
     ends,
     xsAll,
     xv,
@@ -269,6 +305,11 @@ export function lineTip(spec: LineSpec, L: Layout, best: number, now?: Date): st
     const b = L.band.find((q) => q[0] === best);
     if (b) lines.push(`${spec.band.name}: ${fmt(b[1])} to ${fmt(b[2])}`);
   }
+  // A span's name that had to be cut is whole here.
+  (spec.spans ?? []).forEach((s, i) => {
+    const inside = best >= L.xv(s.x0) && best <= L.xv(s.x1);
+    if (inside && L.spanLabels[i]!.text !== s.label) lines.push(s.label);
+  });
   return lines;
 }
 
@@ -281,8 +322,7 @@ const LineStatic = memo(function LineStatic({
   L: Layout;
   palette: ChartPalette;
 }) {
-  const { W, H, left, right, sx, sy, ylo, yhi } = L;
-  const plotBottom = H - PAD.bottom;
+  const { W, H, left, right, sx, sy, ylo, yhi, size, padTop, plotBottom } = L;
   const ordered = L.series
     .slice()
     .sort((a, b) => Number(a.role === 'primary') - Number(b.role === 'primary'));
@@ -301,8 +341,8 @@ const LineStatic = memo(function LineStatic({
           />
           <SvgText
             x={left - 6}
-            y={sy(t) + 4}
-            fontSize={chartType.tick}
+            y={sy(t) + toBaseline(size)}
+            fontSize={size}
             fill={palette.textSecondary}
             textAnchor="end"
           >
@@ -314,7 +354,8 @@ const LineStatic = memo(function LineStatic({
         const top = sy(Math.min(typeof z.max === 'number' ? z.max : yhi, yhi));
         const bot = sy(Math.max(typeof z.min === 'number' ? z.min : ylo, ylo));
         if (bot - top <= 0.5) return null;
-        const fill = ZONE_FILL[z.level] ?? ZONE_FILL.good!;
+        const fill = palette.zones[z.level] ?? palette.zones.good!;
+        const label = L.zoneLabels[i];
         return (
           <G key={`z${i}`}>
             <Rect
@@ -325,14 +366,9 @@ const LineStatic = memo(function LineStatic({
               fill={fill.color}
               fillOpacity={fill.opacity}
             />
-            {L.zoneLabels[i] !== null && L.zoneLabels[i] !== undefined ? (
-              <SvgText
-                x={left + 4}
-                y={L.zoneLabels[i]}
-                fontSize={chartType.zone}
-                fill={palette.textSecondary}
-              >
-                {z.label}
+            {label ? (
+              <SvgText x={label.x} y={label.y} fontSize={size} fill={palette.textSecondary}>
+                {label.text}
               </SvgText>
             ) : null}
           </G>
@@ -342,22 +378,18 @@ const LineStatic = memo(function LineStatic({
         const x0 = Math.max(sx(L.xv(s.x0)), left);
         const x1 = Math.min(sx(L.xv(s.x1)), W - right);
         if (x1 <= x0) return null;
+        const label = L.spanLabels[i]!;
         return (
           <G key={`s${i}`}>
             <Rect
               x={x0}
-              y={PAD.top}
+              y={padTop}
               width={x1 - x0}
-              height={plotBottom - PAD.top}
+              height={plotBottom - padTop}
               fill={palette.span}
             />
-            <SvgText
-              x={x0 + 4}
-              y={L.spanLabels[i]}
-              fontSize={chartType.annot}
-              fill={palette.textSecondary}
-            >
-              {s.label}
+            <SvgText x={label.x} y={label.y} fontSize={size} fill={palette.textSecondary}>
+              {label.text}
             </SvgText>
           </G>
         );
@@ -367,7 +399,7 @@ const LineStatic = memo(function LineStatic({
           key={`x${t.t}`}
           x={sx(t.t)}
           y={H - 8}
-          fontSize={chartType.tick}
+          fontSize={size}
           fill={palette.textSecondary}
           textAnchor="middle"
         >
@@ -400,13 +432,12 @@ const LineStatic = memo(function LineStatic({
             strokeDasharray="3 3"
           />
           <SvgText
-            x={W - right}
-            y={sy(r.y) - 5}
-            fontSize={chartType.annot}
+            x={L.refLabels[i]!.x}
+            y={L.refLabels[i]!.y}
+            fontSize={size}
             fill={palette.textSecondary}
-            textAnchor="end"
           >
-            {r.label}
+            {L.refLabels[i]!.text}
           </SvgText>
         </G>
       ))}
@@ -449,7 +480,7 @@ const LineStatic = memo(function LineStatic({
           key={`e${e.name}`}
           x={e.x}
           y={e.y}
-          fontSize={chartType.label}
+          fontSize={size}
           fontWeight="600"
           fill={palette.text}
         >
@@ -462,7 +493,8 @@ const LineStatic = memo(function LineStatic({
 
 export function LineChart({ spec, width, now }: { spec: LineSpec; width: number; now?: Date }) {
   const palette = useChartPalette();
-  const L = useMemo(() => lineLayout(spec, width), [spec, width]);
+  const size = useChartTextSize();
+  const L = useMemo(() => lineLayout(spec, width, size), [spec, width, size]);
   const [pointer, setPointer] = useState<Pointer | null>(null);
   if (!L) return null;
 
@@ -482,8 +514,8 @@ export function LineChart({ spec, width, now }: { spec: LineSpec; width: number;
         <Line
           x1={L.sx(best)}
           x2={L.sx(best)}
-          y1={PAD.top}
-          y2={L.H - PAD.bottom}
+          y1={L.padTop}
+          y2={L.plotBottom}
           stroke={palette.textSecondary}
           strokeWidth={1}
         />

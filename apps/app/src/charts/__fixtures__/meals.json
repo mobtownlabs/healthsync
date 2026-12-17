@@ -75,7 +75,7 @@
         "note": "21 meals",
         "level": 0,
         "few": false,
-        "detail": "1 foods"
+        "detail": "1 food"
       },
       {
         "label": "Yogurt",
@@ -115,7 +115,7 @@
         "note": "20 meals",
         "level": 0,
         "few": false,
-        "detail": "1 foods"
+        "detail": "1 food"
       },
       {
         "label": "Lentil soup",
@@ -163,7 +163,7 @@
         "note": "1 meal",
         "level": 0,
         "few": true,
-        "detail": "1 foods"
+        "detail": "1 food"
       },
       {
         "label": "Chili",
@@ -180,7 +180,7 @@
     },
     "legend_note": "Lighter bars: fewer than 3 meals, so read them as single examples rather than a pattern.",
     "empty": "Foods appear here once meal descriptions are grouped. Upload the Clarity PDF report and set the Claude API key.",
-    "note": "1 meals not grouped yet.",
+    "note": "1 meal not grouped yet.",
     "table": {
       "columns": ["Group", "Food", "Median rise", "Meals"],
       "rows": [
@@ -1325,7 +1325,7 @@
         ["2026-11-08", 1421.4, 523.7, 71.1, 49.8, 16.3, 7]
       ]
     },
-    "note": "Estimated by Claude from your meal descriptions. Counts only meals logged in the glucose app, so a week with fewer meals logged reads lower per day. The per-meal line holds steady when logging is uneven. Compare with meals logged per day below."
+    "note": "Estimated by Claude from your meal descriptions. Counts only logged meals, so a week with fewer meals logged reads lower per day. The per-meal line holds steady when logging is uneven. Compare with meals logged per day below."
   },
   {
     "type": "line",
@@ -1397,7 +1397,7 @@
         ["2026-11-08", 135.5, 49.9, 38, 7]
       ]
     },
-    "note": "Uses the carb count you logged, or Claude's estimate when there is none. Counts only meals logged in the glucose app, so a week with fewer meals logged reads lower per day. The per-meal line holds steady when logging is uneven. Compare with meals logged per day below."
+    "note": "Uses the carb count you logged, or Claude's estimate when there is none. Counts only logged meals, so a week with fewer meals logged reads lower per day. The per-meal line holds steady when logging is uneven. Compare with meals logged per day below."
   },
   {
     "type": "line",

@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 
 from healthsync.db.models import GlucoseReading, MedicationDose, get_engine, session_scope
 from healthsync.tenancy import user_token_store
+from healthsync.words import count
 
 app = typer.Typer(help="Personal health data service.", no_args_is_help=True)
 dose_app = typer.Typer(help="Medication dose log.", no_args_is_help=True)
@@ -168,8 +169,8 @@ def import_clarity(path: Path) -> None:
         parsed = clarity_csv.load(path, session)
     span = parsed.span
     typer.echo(
-        f"Read {len(parsed.readings)} readings and {len(parsed.events)} events: "
-        f"{parsed.added_readings} new readings, {parsed.added_events} new events."
+        f"Read {count(len(parsed.readings), 'reading')} and {count(len(parsed.events), 'event')}: "
+        f"{count(parsed.added_readings, 'new reading')}, {count(parsed.added_events, 'new event')}."
     )
     if span:
         typer.echo(f"Span: {span[0]:%Y-%m-%d %H:%M} to {span[1]:%Y-%m-%d %H:%M}")
@@ -183,7 +184,7 @@ def import_clarity_pdf(path: Path) -> None:
     with session_scope() as session:
         result = clarity_pdf.load(path, session)
     typer.echo(
-        f"{result['meals']} meals in the PDF. {result['matched']} matched to CSV meals, "
+        f"{count(result['meals'], 'meal')} in the PDF. {result['matched']} matched to {'a CSV meal' if result['matched'] == 1 else 'CSV meals'}, "
         f"{result['added']} added, {result['unchanged']} already had descriptions."
     )
 
@@ -324,7 +325,7 @@ def import_labs(path: Path) -> None:
 
     with session_scope() as session:
         n = labs_csv.load(path, session)
-    typer.echo(f"Read {n} lab results. Duplicates skipped.")
+    typer.echo(f"Read {count(n, 'lab result')}. Duplicates skipped.")
 
 
 @app.command("hash-passphrase")

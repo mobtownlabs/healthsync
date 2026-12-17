@@ -1,10 +1,26 @@
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { createContext, useCallback, useContext, useRef, type ComponentRef } from 'react';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { maxContentWidth, space, useTheme } from '@/theme';
 
 import { AppText } from './AppText';
 import { Footer } from './Footer';
+
+const ScrollToTop = createContext<() => void>(() => undefined);
+
+/** For a screen that swaps its content in place, such as a list for one of its items. */
+export function useScrollToTop(): () => void {
+  return useContext(ScrollToTop);
+}
 
 /**
  * The frame of every screen: a scrolling column, capped in width on large screens, with pull to
@@ -27,43 +43,53 @@ export function Screen({
   loading?: boolean;
 }) {
   const theme = useTheme();
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
   return (
     <SafeAreaView
       edges={['top', 'left', 'right']}
       style={[styles.safe, { backgroundColor: theme.background }]}
     >
-      <ScrollView
-        contentContainerStyle={styles.scroll}
-        keyboardShouldPersistTaps="handled"
-        refreshControl={
-          onRefresh ? (
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              tintColor={theme.series}
-            />
-          ) : undefined
-        }
+      {/* Android draws the app behind the keyboard, so the page has to make room for it. */}
+      <KeyboardAvoidingView
+        style={styles.safe}
+        behavior="padding"
+        enabled={Platform.OS === 'android'}
       >
-        <View style={styles.column}>
-          {title ? <AppText variant="title">{title}</AppText> : null}
-          {subtitle ? (
-            <AppText tone="secondary" style={styles.subtitle}>
-              {subtitle}
-            </AppText>
-          ) : null}
-          {loading ? (
-            <ActivityIndicator
-              style={styles.spinner}
-              color={theme.series}
-              accessibilityLabel="Loading"
-            />
-          ) : (
-            children
-          )}
-          <Footer />
-        </View>
-      </ScrollView>
+        <ScrollView
+          ref={scroll}
+          contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            onRefresh ? (
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                tintColor={theme.series}
+              />
+            ) : undefined
+          }
+        >
+          <View style={styles.column}>
+            {title ? <AppText variant="title">{title}</AppText> : null}
+            {subtitle ? (
+              <AppText tone="secondary" style={styles.subtitle}>
+                {subtitle}
+              </AppText>
+            ) : null}
+            {loading ? (
+              <ActivityIndicator
+                style={styles.spinner}
+                color={theme.series}
+                accessibilityLabel="Loading"
+              />
+            ) : (
+              <ScrollToTop.Provider value={toTop}>{children}</ScrollToTop.Provider>
+            )}
+            <Footer />
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }

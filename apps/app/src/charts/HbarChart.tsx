@@ -3,23 +3,32 @@ import { G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 
 import { AppText } from '@/components/ui';
 
-import { chartType, useChartPalette, type ChartPalette } from './palette';
+import { TEXT_SIZE, useChartPalette, useChartTextSize, type ChartPalette } from './palette';
 import { Plot, type Pointer, type Tip } from './Plot';
-import { fitText, fmt, textWidth } from './scale';
+import { fitText, fmt, textWidth, toBaseline } from './scale';
 import type { HbarRow, HbarSpec } from './types';
 
 /**
  * Plain rows, or tiered rows (level 0 is a group, level 1 a food in it). Rows marked `few` are
- * small samples and drawn lighter. Exported for tests.
+ * small samples and drawn lighter. With larger text on a phone each name goes above its bar, where it
+ * has the whole width. Exported for tests.
  */
-export function hbarLayout(spec: HbarSpec, width: number) {
+export function hbarLayout(spec: HbarSpec, width: number, size: number = TEXT_SIZE) {
   const rows = spec.rows ?? [];
   if (!rows.length) return null;
   const tiered = rows.some((r) => r.level !== null && r.level !== undefined);
-  const labelW = Math.min(tiered ? 230 : 170, Math.max(110, width * (tiered ? 0.42 : 0.32)));
-  const right = width < 420 ? 64 : 92;
+  const larger = size / TEXT_SIZE;
+  const stacked = width < 420 && larger > 1.1;
+  const labelW = stacked
+    ? 0
+    : Math.min(tiered ? 230 : 170, Math.max(110, width * (tiered ? 0.42 : 0.32))) * larger;
+  const right = (width < 420 ? 64 : 92) * larger;
   const top = 8;
-  const heights = rows.map((r) => (tiered && r.level === 1 ? 26 : 32));
+  const nameH = size * 1.35;
+  const barHeight = (r: HbarRow) => (tiered && r.level === 1 ? 18 : 22);
+  const heights = rows.map((r) =>
+    stacked ? nameH + barHeight(r) + 10 : Math.round((tiered && r.level === 1 ? 26 : 32) * larger),
+  );
   const gaps = rows.map((r, i) => (tiered && r.level === 0 && i > 0 ? 10 : 0));
   const plotH = heights.reduce((a, h, i) => a + h + gaps[i]!, 0);
   const refValue = typeof spec.ref?.value === 'number' ? spec.ref.value : 0;
@@ -28,11 +37,52 @@ export function hbarLayout(spec: HbarSpec, width: number) {
   let y = top;
   const placed = rows.map((r, i) => {
     y += gaps[i]!;
-    const at = { row: r, y, h: heights[i]! };
-    y += heights[i]!;
+    const h = heights[i]!;
+    const child = tiered && r.level === 1;
+    const barH = stacked ? barHeight(r) : h - (child ? 8 : 10);
+    const barY = stacked ? y + nameH : y + (h - barH) / 2;
+    const barW = Math.max(sx(r.value) - labelW, 2);
+    const textY = barY + barH / 2 + toBaseline(size);
+    const bold = (tiered || stacked) && !child;
+    const labelX = tiered ? (child ? 14 : 0) : stacked ? 0 : labelW - 8;
+    const room = stacked ? width - labelX : tiered ? labelW - labelX - 10 : labelW - 8;
+    const label = fitText(r.label, room, size, bold);
+    const valueX = labelW + barW + 6;
+    const noteX = valueX + textWidth(fmt(r.value), size, true) + 8;
+    const noteEnd = noteX + textWidth(r.note ?? '', size);
+    const note = r.note && noteEnd <= width ? r.note : null;
+    // Where the reference line has to make room for text, from and to in x and y.
+    const texts = [
+      { x0: valueX - 3, x1: (note ? noteEnd : noteX - 8) + 3, y0: barY, y1: barY + barH },
+    ];
+    if (stacked) {
+      const x1 = labelX + textWidth(label, size, bold) + 3;
+      texts.unshift({ x0: 0, x1, y0: y, y1: y + nameH });
+    }
+    const at = {
+      row: r,
+      y,
+      h,
+      child,
+      bold,
+      label,
+      labelX,
+      labelY: stacked ? y + size : textY,
+      barY,
+      barH,
+      barW,
+      valueX,
+      textY,
+      noteX,
+      note,
+      texts,
+    };
+    y += h;
     return at;
   });
-  return { rows: placed, tiered, labelW, right, top, plotH, H: top + plotH + 26, W: width, sx };
+  const startLabels = tiered || stacked;
+  const H = top + plotH + size + 13;
+  return { rows: placed, startLabels, labelW, right, top, plotH, H, W: width, sx, size };
 }
 
 type Layout = NonNullable<ReturnType<typeof hbarLayout>>;
@@ -57,110 +107,76 @@ const HbarStatic = memo(function HbarStatic({
   L: Layout;
   palette: ChartPalette;
 }) {
-  const { labelW, tiered, W, sx } = L;
+  const { labelW, startLabels, W, sx, size } = L;
+  const refX = typeof spec.ref?.value === 'number' ? sx(spec.ref.value) : null;
   return (
     <G>
-      {L.rows.map(({ row: r, y, h: rowH }, i) => {
-        const child = tiered && r.level === 1;
-        const lx = tiered ? (child ? 14 : 0) : labelW - 8;
-        const size = child ? chartType.child : chartType.cat;
-        const w = Math.max(sx(r.value) - labelW, 2);
-        const h = rowH - (child ? 8 : 10);
-        const by = y + (rowH - h) / 2;
-        const opacity = r.few ? 0.28 : child ? 0.6 : 1;
-        const flat = Math.max(w - 4, 0);
-        const value = fmt(r.value);
-        const valueX = labelW + w + 6;
-        const noteX = valueX + textWidth(value, size, true) + 8;
-        const showNote = r.note && noteX + textWidth(r.note, chartType.tick) <= W;
+      {L.rows.map((p, i) => {
+        const { row: r, child, barY, barH } = p;
+        const flat = Math.max(p.barW - 4, 0);
         return (
           <G key={i}>
             <SvgText
-              x={lx}
-              y={y + rowH / 2 + 4}
+              x={p.labelX}
+              y={p.labelY}
               fontSize={size}
-              fontWeight={tiered && !child ? '600' : '400'}
+              fontWeight={p.bold ? '600' : '400'}
               fill={palette.text}
-              textAnchor={tiered ? 'start' : 'end'}
+              textAnchor={startLabels ? 'start' : 'end'}
             >
-              {tiered ? fitText(r.label, labelW - lx - 10, size) : r.label}
+              {p.label}
             </SvgText>
             {/* Anchored at the baseline, 4 px rounded at the data end. */}
             <Path
-              d={`M${labelW},${by} h${flat} a4,4 0 0 1 4,4 v${h - 8} a4,4 0 0 1 -4,4 h${-flat} z`}
+              d={`M${labelW},${barY} h${flat} a4,4 0 0 1 4,4 v${barH - 8} a4,4 0 0 1 -4,4 h${-flat} z`}
               fill={palette.series}
-              fillOpacity={opacity}
+              fillOpacity={r.few ? 0.28 : child ? 0.6 : 1}
               testID={r.few ? 'bar-few' : undefined}
             />
-            <SvgText
-              x={valueX}
-              y={y + rowH / 2 + 4}
-              fontSize={child ? chartType.child : chartType.label}
-              fontWeight="600"
-              fill={palette.text}
-            >
-              {value}
+            <SvgText x={p.valueX} y={p.textY} fontSize={size} fontWeight="600" fill={palette.text}>
+              {fmt(r.value)}
             </SvgText>
-            {showNote ? (
-              <SvgText
-                x={noteX}
-                y={y + rowH / 2 + 4}
-                fontSize={chartType.tick}
-                fill={palette.textSecondary}
-              >
-                {r.note}
+            {p.note ? (
+              <SvgText x={p.noteX} y={p.textY} fontSize={size} fill={palette.textSecondary}>
+                {p.note}
               </SvgText>
             ) : null}
           </G>
         );
       })}
-      {spec.ref && typeof spec.ref.value === 'number' ? (
+      {spec.ref && refX !== null ? (
         <G>
-          {/* One piece per row, with a gap where it would cross the row's value or note. */}
-          {L.rows.map(({ row: r, y, h: rowH }, i) => {
-            const x = sx(spec.ref!.value as number);
-            const child = tiered && r.level === 1;
-            const size = child ? chartType.child : chartType.cat;
-            const textX = labelW + Math.max(sx(r.value) - labelW, 2) + 6;
-            const textEnd =
-              textX +
-              textWidth(fmt(r.value), size, true) +
-              (r.note ? 8 + textWidth(r.note, chartType.tick) : 0);
+          {/* One piece per row, with a gap where it would cross the row's text. */}
+          {L.rows.map((p, i) => {
             const prev = L.rows[i - 1];
-            const y0 = prev ? prev.y + prev.h : L.top;
-            const crosses = x >= textX - 3 && x <= textEnd + 3;
-            return (
-              <G key={`ref${i}`}>
-                <Line
-                  x1={x}
-                  x2={x}
-                  y1={y0}
-                  y2={crosses ? y + 4 : y + rowH}
-                  stroke={palette.textSecondary}
-                  strokeWidth={1}
-                  strokeDasharray="3 3"
-                />
-                {crosses ? (
-                  <Line
-                    x1={x}
-                    x2={x}
-                    y1={y + rowH - 4}
-                    y2={y + rowH}
-                    stroke={palette.textSecondary}
-                    strokeWidth={1}
-                    strokeDasharray="3 3"
-                  />
-                ) : null}
-              </G>
-            );
+            const pieces: [number, number][] = [];
+            let from = prev ? prev.y + prev.h : L.top;
+            for (const t of p.texts) {
+              if (refX < t.x0 || refX > t.x1) continue;
+              if (t.y0 > from) pieces.push([from, t.y0]);
+              from = t.y1;
+            }
+            if (p.y + p.h > from) pieces.push([from, p.y + p.h]);
+            return pieces.map(([y1, y2]) => (
+              <Line
+                key={`ref${i}-${y1}`}
+                x1={refX}
+                x2={refX}
+                y1={y1}
+                y2={y2}
+                stroke={palette.textSecondary}
+                strokeWidth={1}
+                strokeDasharray="3 3"
+              />
+            ));
           })}
           <SvgText
             x={Math.min(
-              Math.max(sx(spec.ref.value), textWidth(spec.ref.label, chartType.annot) / 2),
-              W - textWidth(spec.ref.label, chartType.annot) / 2,
+              Math.max(refX, textWidth(spec.ref.label, size) / 2),
+              W - textWidth(spec.ref.label, size) / 2,
             )}
             y={L.H - 6}
-            fontSize={chartType.annot}
+            fontSize={size}
             fill={palette.textSecondary}
             textAnchor="middle"
           >
@@ -174,7 +190,8 @@ const HbarStatic = memo(function HbarStatic({
 
 export function HbarChart({ spec, width }: { spec: HbarSpec; width: number }) {
   const palette = useChartPalette();
-  const L = useMemo(() => hbarLayout(spec, width), [spec, width]);
+  const size = useChartTextSize();
+  const L = useMemo(() => hbarLayout(spec, width, size), [spec, width, size]);
   const [pointer, setPointer] = useState<Pointer | null>(null);
   if (!L) return null;
   const hit = pointer ? L.rows.find((r) => pointer.y >= r.y && pointer.y < r.y + r.h) : undefined;

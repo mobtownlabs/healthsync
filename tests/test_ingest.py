@@ -252,7 +252,7 @@ def test_upload_log_and_status_light(web):
     with session_scope() as s:
         up = s.scalars(select(Upload)).one()
         assert (up.kind, up.status) == ("health_connect_app", "ok")
-        assert "1 samples stored" in up.summary and "App 1.0.0" in up.summary and "bogus" in up.error
+        assert "1 sample stored" in up.summary and "App 1.0.0" in up.summary and "bogus" in up.error
     conn = web.get("/api/v1/connections", headers=_h(_token(1)["access"])).json
     assert conn["connected"]["health_connect"] is True and conn["health"]["health_connect"]["level"] == "ok"
     assert conn["status"]["health_connect"]["data_through"] == D

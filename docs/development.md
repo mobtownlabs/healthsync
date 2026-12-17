@@ -13,9 +13,10 @@ cp .env.example .env                                   # then fill in what you n
 docker compose -f deploy/docker-compose.yml up -d db   # local Postgres
 healthsync migrate
 healthsync create-user --email you@example.com --admin
-healthsync web        # http://127.0.0.1:8080
-healthsync mcp        # http://127.0.0.1:8081/mcp
+python scripts/local_server.py   # http://localhost:8080
 ```
+
+`scripts/local_server.py` runs `healthsync web` (the website and the API) and `healthsync mcp` (Claude's tools, and sign-in for Claude and the app) and joins them on one address, as Caddy does in production. The app can then sign in with nothing else to set. It is for development only. To run one of the two alone, use `healthsync web` (http://127.0.0.1:8080) or `healthsync mcp` (http://127.0.0.1:8081/mcp).
 
 Tests use SQLite and need no Postgres or network:
 
@@ -36,6 +37,8 @@ cd infra && npm ci && npx cdk synth
 | Every read query, shared by the web app and Claude's tools | `src/healthsync/queries.py` |
 | Chart specs and healthy ranges | `charts.py`, `lab_references.py`, `body_references.py` |
 | Meal grouping and nutrition estimates with Claude | `src/healthsync/meal_tags.py` |
+| Describing a photo of a meal with Claude | `src/healthsync/meal_photo.py` |
+| Logging meals, and joining them to the same meal from Clarity | `src/healthsync/meals.py` |
 | Web app (Flask) | `src/healthsync/web/` |
 | Claude connector (MCP server with OAuth 2.1, also the app's sign-in) | `src/healthsync/mcp_server/` |
 | JSON API for the app, and its OpenAPI document (see [App API](api.html)) | `src/healthsync/web/api.py`, `apps/api/openapi.json` |

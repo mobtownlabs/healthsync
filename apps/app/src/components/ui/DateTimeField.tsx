@@ -11,12 +11,15 @@ export type DateTimeFieldProps = {
   /** Local time as YYYY-MM-DDTHH:MM. On the web it is empty while the date is incomplete. */
   value: string;
   onChange: (value: string) => void;
+  /** Ask for a date alone. `value` is then YYYY-MM-DD. */
+  dateOnly?: boolean;
 };
 
 /** A date and time chosen with the phone's own picker. The web version is DateTimeField.web.tsx. */
-export function DateTimeField({ label, value, onChange }: DateTimeFieldProps) {
+export function DateTimeField({ label, value, onChange, dateOnly }: DateTimeFieldProps) {
   const theme = useTheme();
-  const date = dateFromLocalIso(value);
+  const date = dateFromLocalIso(dateOnly ? `${value}T12:00` : value);
+  const changed = (iso: string) => onChange(dateOnly ? iso.slice(0, 10) : iso);
 
   /** Android has separate date and time dialogs. Each keeps the half it does not show. */
   function open(mode: 'date' | 'time') {
@@ -26,7 +29,7 @@ export function DateTimeField({ label, value, onChange }: DateTimeFieldProps) {
       onValueChange: (_event, picked) => {
         const iso = localNowIso(picked);
         const now = localNowIso(date);
-        onChange(
+        changed(
           mode === 'date'
             ? `${iso.slice(0, 10)}${now.slice(10)}`
             : `${now.slice(0, 10)}${iso.slice(10)}`,
@@ -59,18 +62,18 @@ export function DateTimeField({ label, value, onChange }: DateTimeFieldProps) {
       <View style={styles.row}>
         {Platform.OS === 'ios' ? (
           <DateTimePicker
-            mode="datetime"
+            mode={dateOnly ? 'date' : 'datetime'}
             display="compact"
             value={date}
             accessibilityLabel={label}
             accentColor={theme.series}
             themeVariant={theme.scheme}
-            onValueChange={(_event, picked) => onChange(localNowIso(picked))}
+            onValueChange={(_event, picked) => changed(localNowIso(picked))}
           />
         ) : (
           <>
             {part('date', formatDate(localNowIso(date)))}
-            {part('time', localNowIso(date).slice(11))}
+            {dateOnly ? null : part('time', localNowIso(date).slice(11))}
           </>
         )}
       </View>

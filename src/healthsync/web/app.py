@@ -24,7 +24,7 @@ from flask import (
 )
 from markupsafe import Markup
 
-from healthsync import accounts, legal, queries, schedules, tenancy, uploads
+from healthsync import accounts, legal, meals, queries, schedules, tenancy, uploads
 from healthsync import connections as conn
 from healthsync.config import get_settings
 from healthsync.db.models import session_scope
@@ -155,7 +155,7 @@ sign-in, this card turns red and the home page says so.</p></details>
 </section>{% endfor %}
 
 <section class=card>{{ head('Claude', {'level': 'ok' if claude.connected else 'off', 'label': 'Connected' if claude.connected else 'Not connected'}, 'claude') }}
-<p>Lets Claude read your data and add lab results and blood pressure readings.</p>
+<p>Lets Claude read your data, log meals and doses, and add lab results and blood pressure readings.</p>
 {% if not claude.connected %}<p>In Claude, open Settings, then Connectors, choose Add custom connector, and paste this address. Sign in with your healthsync email and password when asked.</p>{% endif %}
 <div class=row><input id=mcp-url value="{{ mcp_url }}" readonly aria-label="Connector address">
 <button type=button onclick="navigator.clipboard.writeText(document.getElementById('mcp-url').value);this.textContent='Copied'">Copy</button></div>
@@ -342,6 +342,24 @@ DOSES = SCHEDULE_FORM + """<h1>Doses</h1>
 </script>"""
 
 
+# The top of the Meals tab on the Charts page. Meals can also be logged from Claude and the app.
+MEAL_LOG = """{% macro fields(m) %}<input type=hidden name=csrf value="{{ csrf }}">
+<p><label>What you ate<br><input name=description value="{{ m.description }}" maxlength={{ max_description }} placeholder="Chicken salad with ranch" style="width:100%;box-sizing:border-box" required></label></p>
+<div class=row><label>When<br><input type=datetime-local name=when value="{{ m.ts }}" required></label>
+<label>Carbs in grams (optional)<br><input name=carbs_g value="{{ '%g' % m.carbs_g if m.carbs_g is not none else '' }}" inputmode=decimal></label></div>{% endmacro %}
+<section class=card><div class=card-head><h2>Log a meal</h2></div>
+<form method=post action="{{ url_for('meal_log') }}">{{ fields({'description': '', 'ts': now, 'carbs_g': none}) }}
+<p><button>Log meal</button></p></form>
+<p class=muted>If the same meal also arrives in a Clarity upload, the two are kept as one. You can also tell Claude what you ate.</p>
+{% if logged %}<details{% if changed %} open{% endif %}><summary>Meals logged here in the last 30 days</summary>
+<ul class=plain>{% for m in logged %}<li><strong>{{ m.description }}</strong>
+<span class=muted>{{ m.ts|wall(false) }}{% if m.carbs_g is not none %}, {{ '%g' % m.carbs_g }} g carbs{% endif %}</span>
+<details><summary>Change or delete</summary><form method=post action="{{ url_for('meal_change', meal_id=m.id) }}">{{ fields(m) }}
+<p><button>Save changes</button></p></form>
+<form method=post action="{{ url_for('meal_delete', meal_id=m.id) }}" onsubmit="return confirm('Delete this meal?')"><input type=hidden name=csrf value="{{ csrf }}">
+<button class=link>Delete this meal</button></form></details></li>{% endfor %}</ul></details>{% endif %}</section>"""
+
+
 def create_app() -> Flask:
     settings = get_settings()
     app = Flask(__name__)
@@ -478,6 +496,12 @@ def create_app() -> Flask:
             abort(404)
         with session_scope() as s:
             p = charts.page(s, tab)
+            logged = meals.recent(s) if tab == "meals" else []
+        meal_log = ""
+        if tab == "meals":
+            meal_log = Markup(render_template_string(
+                MEAL_LOG, csrf=_csrf(), logged=logged, changed=request.args.get("changed"), max_description=meals.MAX_DESCRIPTION,
+                now=timefmt.now_local().strftime("%Y-%m-%dT%H:%M")))
         span, synced, specs, empty = p["glucose_span"], p["last_synced"], p["specs"], p["empty_message"]
         return render(
             """<style>body{max-width:960px}</style>
@@ -489,6 +513,7 @@ def create_app() -> Flask:
             {% if tab == 'labs' %}<p class=viz-updated>To add results, say "Import my lab results into healthsync using the connector" in Claude
             with the healthsync connector added. Without the connector, <a href="{{ url_for('lab_prompt') }}">download the lab prompt</a>
             and upload the CSV Claude makes.</p>{% endif %}
+            {{ meal_log }}
             <div id=charts data-empty="{{ empty }}"></div></div>
             <script id=chart-data type="application/json">{{ specs|tojson }}</script>
             <script src="{{ url_for('static', filename='charts.js') }}"></script>""",
@@ -498,7 +523,52 @@ def create_app() -> Flask:
             span=span,
             synced=synced,
             empty=empty,
+            meal_log=meal_log,
         )
+
+    def _meal_form() -> dict:
+        f = request.form
+        try:
+            when = datetime.fromisoformat(f["when"]) if f.get("when") else None
+            carbs = float(f["carbs_g"]) if f.get("carbs_g", "").strip() else None
+        except ValueError:
+            raise meals.MealError("Enter the time as a date and time, and carbs as a number of grams.") from None
+        return {"description": f.get("description", ""), "when": when, "carbs_g": carbs}
+
+    @app.post("/meals")
+    @login_required
+    def meal_log():
+        try:
+            result = meals.log_and_group(**_meal_form(), source="web")
+            flash(result["message"], "err" if result["duplicate"] else "message")
+        except meals.MealError as exc:
+            flash(f"Could not log that meal. {exc}", "err")
+        return redirect(url_for("charts_page", tab="meals"))
+
+    @app.post("/meals/<int:meal_id>")
+    @login_required
+    def meal_change(meal_id: int):
+        try:
+            if meals.change_and_group(meal_id, **_meal_form()) is None:
+                abort(404)
+            flash("Meal changed.", "message")
+        except meals.MealError as exc:
+            flash(f"Could not change that meal. {exc}", "err")
+        return redirect(url_for("charts_page", tab="meals", changed=1))
+
+    @app.post("/meals/<int:meal_id>/delete")
+    @login_required
+    def meal_delete(meal_id: int):
+        try:
+            with session_scope() as s:
+                message = meals.delete(s, meal_id)
+        except meals.MealError as exc:
+            flash(f"Could not delete that meal. {exc}", "err")
+            return redirect(url_for("charts_page", tab="meals"))
+        if message is None:
+            abort(404)
+        flash(message, "message")
+        return redirect(url_for("charts_page", tab="meals", changed=1))
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
@@ -758,10 +828,11 @@ def create_app() -> Flask:
             flash(str(exc), "err")
         return redirect(url_for("connections") + "#garmin-bp")
 
-    from healthsync.web import accounts_pages, readout_page
+    from healthsync.web import accounts_pages, readout_page, visit_report_pages
 
     accounts_pages.register(app, render, login_required, _csrf)
     readout_page.register(app, render, login_required)
+    visit_report_pages.register(app, render, login_required)
 
     @app.get("/oauth/oura/start")
     @login_required

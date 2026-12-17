@@ -1,0 +1,1 @@
+New: make a report for a doctor's visit and share it as a PDF. Log meals in the app, by typing or from a photo. A first Health Connect sync carries on where it stopped. Clearer charts in dark mode and with large text. Fixed: dose reminders now ask for permission on new phones, and the keyboard no longer covers buttons.

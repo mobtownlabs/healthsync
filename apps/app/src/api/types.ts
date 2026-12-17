@@ -7,6 +7,13 @@ export type Role = Me['role'];
 export type Dashboard = S['Dashboard'];
 export type Dose = S['Dose'];
 export type DoseLogged = S['DoseLogged'];
+
+/** A meal with the glucose around it, and what is sent to log one. */
+export type MealResponse = S['MealResponse'];
+export type MealIn = S['MealIn'];
+/** What Claude makes of a meal photo, for the person to check. */
+export type MealSuggestion = S['MealSuggestion'];
+
 export type UploadRecord = S['UploadRecord'];
 export type SyncSource = S['SyncSource'];
 export type Light = S['Light'];
@@ -43,3 +50,13 @@ export type DashboardWithHighlights = Omit<Dashboard, 'highlights' | 'next_dose'
   highlights?: Highlights | null;
   next_dose?: NextDose | null;
 };
+
+/** The visit readout. A section with nothing in the period has only `has_data: false`. */
+export type Readout = S['Readout'];
+export type ReadoutMeal = S['ReadoutMeal'];
+
+/** Visit reports for a clinician. The server makes the PDF. */
+export type VisitReport = S['VisitReport'];
+export type VisitReportFull = S['VisitReportFull'];
+export type VisitReportIn = S['VisitReportIn'];
+export type ReportBlock = S['ReportBlock'];

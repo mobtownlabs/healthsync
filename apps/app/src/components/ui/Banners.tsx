@@ -19,6 +19,8 @@ export function ErrorBanner({ message, onRetry }: { message: string; onRetry?: (
   return (
     <View
       style={[styles.banner, { backgroundColor: theme.problemBackground }]}
+      // The emulator test fails on any screen that shows one (scripts/android-e2e).
+      testID="error-banner"
       accessibilityRole="alert"
       accessibilityLiveRegion="assertive"
     >

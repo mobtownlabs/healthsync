@@ -5,7 +5,7 @@ nav_order: 11
 
 # Privacy Policy
 
-Effective December 6, 2026. Version 2026-12-06.
+Effective December 17, 2026. Version 2026-12-17.
 
 <!-- Generated from src/healthsync/legal.py by `python -m healthsync.legal --write-docs`. Edit that file, not this one. -->
 
@@ -23,7 +23,7 @@ Account details. Your email, name, password (stored only as a scrypt hash), time
 
 Health data from the services you connect. From Oura and Garmin, for example sleep, readiness, activity, workouts, heart rate, heart rate variability, blood oxygen, VO2 max, weight, body composition and blood pressure. We keep both the records each service returns and the tables built from them.
 
-Health data you upload or enter. Dexcom Clarity exports (glucose readings, meals and events), lab results, medication doses, blood pressure readings, and anything you or Claude add through the connector. The uploaded files themselves are kept too.
+Health data you upload or enter. Dexcom Clarity exports (glucose readings, meals and events), lab results, medication doses, blood pressure readings, the visit details, questions, symptoms, goals and lab requests you add to a visit report, and anything you or Claude add through the connector. The uploaded files themselves are kept too.
 
 Data the Service works out from yours, such as food tags, food groups and estimated nutrition for your meals.
 
@@ -46,7 +46,7 @@ We may disclose data if we believe in good faith that the law, a court order or 
 Your data is handled by these services:
 
 - Amazon Web Services, in the United States. The database is on an AWS server with an encrypted disk. Uploaded files and nightly database backups are in a private, encrypted S3 bucket. Tokens and API keys are stored as encrypted SSM SecureString parameters, kept separately for each account. Invite and password reset emails are sent through Amazon SES and carry only the link.
-- Anthropic, using your own API key. Meal descriptions, and any carb count you logged with a meal, are sent to group meals into foods and estimate nutrition. No dates, glucose readings, names or other data go with them. Your agreement with Anthropic governs how it handles them.
+- Anthropic, using your own API key. Meal descriptions, and any carb count you logged with a meal, are sent to group meals into foods and estimate nutrition. No dates, glucose readings, names or other data go with them. If you choose to have a meal described from a photo, the photo is sent too, after its location and other metadata are removed. Anything visible in the photo is part of what is sent. The Service does not store the photo, and it keeps the description only if you save the meal. Your agreement with Anthropic governs how it handles what it receives.
 - Claude, when you use the connector. Whatever the healthsync tools return for your questions goes to Claude. That is governed by your Claude account and its data settings.
 - Oura and Garmin. Only the requests needed to fetch your data, signed with your own credentials.
 - GitHub. The code and the documentation site (GitHub Pages) are hosted on GitHub. No health data is stored there. Issues you open on the repository are public.

@@ -115,7 +115,7 @@ def existing_tags(session) -> list[str]:
     return sorted(tags)
 
 
-def _structured(client: anthropic.Anthropic, model: str, system: str, schema: dict, prompt: str, effort: str = "low") -> dict:
+def _structured(client: anthropic.Anthropic, model: str, system: str, schema: dict, prompt: str | list, effort: str = "low") -> dict:
     response = client.beta.messages.create(
         model=model,
         max_tokens=16000,
@@ -193,15 +193,15 @@ def reset(session) -> None:
     session.flush()
 
 
-def tag_meals(session, client: anthropic.Anthropic | None = None, limit: int | None = None) -> dict:
-    """Tag meals that have a description and no tags yet, then group new tags.
-    Returns counts; never raises for a missing key."""
+def tag_meals(session, client: anthropic.Anthropic | None = None, limit: int | None = None, newest: int | None = None) -> dict:
+    """Tag meals that have a description and no tags yet, then group new tags. With `newest`, only
+    that many of the latest ones. Returns counts; never raises for a missing key."""
     settings = get_settings()
     pending = session.scalars(
         select(HealthEvent)
         .where(HealthEvent.kind == "meal", HealthEvent.detail != "", _untagged())
-        .order_by(HealthEvent.ts)
-        .limit(limit)
+        .order_by(HealthEvent.ts.desc() if newest else HealthEvent.ts)
+        .limit(newest or limit)
     ).all()
     if client is None:
         key = api_key_for_current_user()
@@ -269,13 +269,14 @@ def _ask_nutrition(client: anthropic.Anthropic, model: str, meals: list[HealthEv
     return out
 
 
-def estimate_nutrition(session, client: anthropic.Anthropic | None = None, redo: bool = False) -> dict:
-    """Estimate nutrition for described meals that have none yet (all of them with redo).
+def estimate_nutrition(session, client: anthropic.Anthropic | None = None, redo: bool = False, newest: int | None = None) -> dict:
+    """Estimate nutrition for described meals that have none yet (all of them with redo, only that
+    many of the latest with newest).
     Returns counts; never raises for a missing key."""
     query = select(HealthEvent).where(HealthEvent.kind == "meal", HealthEvent.detail != "")
     if not redo:
         query = query.where(HealthEvent.est_kcal.is_(None))
-    pending = session.scalars(query.order_by(HealthEvent.ts)).all()
+    pending = session.scalars(query.order_by(HealthEvent.ts.desc() if newest else HealthEvent.ts).limit(newest)).all()
     if not pending:
         return {"estimated": 0}
     if client is None:
@@ -298,10 +299,13 @@ def estimate_nutrition(session, client: anthropic.Anthropic | None = None, redo:
     return {"estimated": done, **({"not_estimated": len(pending) - done} if done < len(pending) else {})}
 
 
-def process_meals(session, client: anthropic.Anthropic | None = None, limit: int | None = None) -> dict:
-    """Everything that runs after new meals arrive: food tags and groups, then nutrition."""
-    result = tag_meals(session, client=client, limit=limit)
-    nutrition = estimate_nutrition(session, client=client)
+def process_meals(
+    session, client: anthropic.Anthropic | None = None, limit: int | None = None, newest: int | None = None
+) -> dict:
+    """Everything that runs after new meals arrive: food tags and groups, then nutrition. Logging one
+    meal passes `newest`, so a backlog cannot hold it up."""
+    result = tag_meals(session, client=client, limit=limit, newest=newest)
+    nutrition = estimate_nutrition(session, client=client, newest=newest)
     if "skipped" in nutrition and "skipped" in result:
         nutrition.pop("skipped")
     return {**result, **nutrition}

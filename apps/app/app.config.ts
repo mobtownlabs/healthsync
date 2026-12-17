@@ -30,6 +30,19 @@ const HEALTH_CONNECT_PERMISSIONS = [
 // Real hostnames never go in this file, because the repository is public.
 const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? '';
 
+// Android refuses plain http in a release build, and it must stay that way: sign-in and health data
+// go over the connection. Only the emulator test (.github/workflows/android.yml) sets this, to
+// reach a server on the same machine.
+function allowHttp(): boolean {
+  if (process.env.HEALTHSYNC_ALLOW_HTTP_FOR_TESTS !== '1') return false;
+  if (process.env.EAS_BUILD) {
+    throw new Error(
+      'HEALTHSYNC_ALLOW_HTTP_FOR_TESTS is for the emulator test, never in an EAS build.',
+    );
+  }
+  return true;
+}
+
 // Files other apps can send to healthsync ("Open in healthsync", Share). They open the Upload
 // screen, where the person confirms before anything is uploaded (src/lib/incomingFile.ts).
 const SHARED_MIME_TYPES = ['text/csv', 'text/comma-separated-values', 'application/pdf'];
@@ -38,7 +51,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'healthsync',
   slug: 'healthsync',
-  version: '0.2.3',
+  version: '0.3.0',
   orientation: 'default',
   icon: './assets/images/icon.png',
   // healthsync://auth/callback (sign-in) and healthsync://oura/callback (connecting Oura) depend on it.
@@ -110,11 +123,29 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // that literally. Before turning it on, run a release build on a phone.
     [
       'expo-build-properties',
-      { android: { minSdkVersion: 26, enableMinifyInReleaseBuilds: false } },
+      {
+        android: {
+          minSdkVersion: 26,
+          enableMinifyInReleaseBuilds: false,
+          ...(allowHttp() ? { usesCleartextTraffic: true } : {}),
+        },
+      },
     ],
     // Android Share sends the file in a way Linking cannot see; this hands it over as Open with.
     // It also sends Health Connect's privacy links to the in-app explanation screen.
     './plugins/with-incoming-intents',
+    // Photos of meals (src/lib/mealPhoto.ts). The camera is asked for when Take a photo is pressed.
+    // Choosing a photo needs no permission, and photos need no microphone, so that one is blocked.
+    [
+      'expo-image-picker',
+      {
+        cameraPermission:
+          'healthsync uses the camera when you take a photo of a meal to describe it.',
+        photosPermission: 'healthsync uses the photo of a meal you choose to describe it.',
+        microphonePermission: false,
+      },
+    ],
+    './plugins/with-optional-camera',
     // Local dose reminders (src/notifications). No push service is used.
     'expo-notifications',
     [

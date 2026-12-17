@@ -13,6 +13,8 @@ from datetime import datetime, timedelta
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from healthsync.words import count
+
 
 class BPReading(BaseModel):
     """One blood pressure reading."""
@@ -117,7 +119,7 @@ def add_and_log(session, readings: list[dict], dry_run: bool = False, kind: str 
             kind=kind,
             filename="",
             status="ok" if result["added"] or not result["rejected"] else "failed",
-            summary=f"{result['added']} blood pressure readings added, {result['already_stored']} already stored, "
+            summary=f"{count(result['added'], 'blood pressure reading')} added, {result['already_stored']} already stored, "
             f"{len(result['rejected'])} rejected.",
             error="; ".join(f"row {r['row']}: {r['reason']}" for r in result["rejected"][:10]),
         )

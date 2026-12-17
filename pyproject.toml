@@ -20,6 +20,8 @@ dependencies = [
     "anthropic>=1.0",
     "garminconnect>=0.3.21",
     "curl_cffi>=0.7",
+    "reportlab>=4.2,<6",
+    "pillow>=11",
 ]
 
 [project.optional-dependencies]

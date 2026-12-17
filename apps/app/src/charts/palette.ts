@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { useWindowDimensions } from 'react-native';
 
 import { useTheme, type Palette } from '@/theme';
 
@@ -17,6 +18,7 @@ export type ChartPalette = {
   band: string;
   span: string;
   border: string;
+  zones: Record<string, ZoneFill>;
 };
 
 const LIGHT = {
@@ -41,18 +43,26 @@ const DARK = {
   border: '#333333',
 };
 
-/** Zone fills: the status palette, the same in both modes, faint, and always labelled. */
-export const ZONE_FILL: Record<string, { color: string; opacity: number }> = {
-  good: { color: '#0aac23', opacity: 0.11 },
-  warning: { color: '#fbb315', opacity: 0.16 },
-  serious: { color: '#f18a59', opacity: 0.11 },
-  critical: { color: '#dc3c3d', opacity: 0.11 },
-};
+type ZoneFill = { color: string; opacity: number };
+
+/**
+ * Zone fills: the status palette, the same colours in both modes, faint, and always labelled. The
+ * website draws them on #191919 in dark mode. The app's cards are lighter, so the same opacity
+ * would come out heavier there. These steps give the website's result on the card.
+ */
+const zoneFills = (good: number, warning: number, other: number): Record<string, ZoneFill> => ({
+  good: { color: '#0aac23', opacity: good },
+  warning: { color: '#fbb315', opacity: warning },
+  serious: { color: '#f18a59', opacity: other },
+  critical: { color: '#dc3c3d', opacity: other },
+});
+const ZONES = { light: zoneFills(0.11, 0.16, 0.11), dark: zoneFills(0.075, 0.13, 0.08) };
 
 export function chartPalette(theme: Palette): ChartPalette {
   return {
     scheme: theme.scheme,
     surface: theme.surface,
+    zones: ZONES[theme.scheme],
     ...(theme.scheme === 'dark' ? DARK : LIGHT),
   };
 }
@@ -62,5 +72,17 @@ export function useChartPalette(): ChartPalette {
   return useMemo(() => chartPalette(theme), [theme]);
 }
 
-/** Type sizes inside the charts. */
-export const chartType = { tick: 12, annot: 12, zone: 11, label: 13, cat: 13, child: 12 } as const;
+/** Larger than this and a phone-wide chart has no room left for the data. */
+export const MAX_FONT_SCALE = 1.6;
+
+/** Text in the charts at the normal setting, the app's smallest size (see type in the theme). */
+export const TEXT_SIZE = 13;
+
+/** The size of the text in the charts for a system text size. SVG text does not follow it itself. */
+export function chartTextSize(fontScale = 1): number {
+  return TEXT_SIZE * Math.min(fontScale, MAX_FONT_SCALE);
+}
+
+export function useChartTextSize(): number {
+  return chartTextSize(useWindowDimensions().fontScale);
+}

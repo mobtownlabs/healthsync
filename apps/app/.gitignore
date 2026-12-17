@@ -39,3 +39,8 @@ yarn-error.*
 
 # typescript
 *.tsbuildinfo
+
+# Output of the Android emulator tests
+/launch-test
+/signed-in-test
+*.apk

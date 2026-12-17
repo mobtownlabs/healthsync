@@ -14,6 +14,8 @@ from importlib import resources
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
+from healthsync.words import count
+
 
 class LabRow(BaseModel):
     """One lab result. Only collected, analyte and value are required."""
@@ -239,7 +241,7 @@ def add_and_log(session, rows: list[dict], dry_run: bool = False, kind: str = "l
             kind=kind,
             filename="",
             status="ok" if result["added"] or not result["rejected"] else "failed",
-            summary=f"{result['added']} lab results added, {result['already_stored']} already stored, "
+            summary=f"{count(result['added'], 'lab result')} added, {result['already_stored']} already stored, "
             f"{len(result['rejected'])} rejected; {span}.",
             error="; ".join(f"row {r['row']}: {r['reason']}" for r in result["rejected"][:10]),
         )

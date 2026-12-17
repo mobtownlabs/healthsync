@@ -13,6 +13,8 @@ Summary tiles for the last 90 days (mean, GMI, time in 70 to 140 mg/dL and varia
 
 ## Meals
 
+On the website you can log a meal at the top of this tab, and change or delete the ones you logged.
+
 - **Rise by food.** The median glucose rise for each food group and each food within it. Meals are grouped by Claude from your descriptions.
 - **Before and after, by meal.** Breakfast, lunch and dinner, before the meal and at the 2-hour peak.
 - **Carbs and the glucose rise.** Each meal with a carb count, with a trend line.
