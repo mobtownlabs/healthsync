@@ -98,6 +98,25 @@ npm run export:web     # expo export --platform web, into dist/
 
 CI runs all of these in the `app` job.
 
+### On an Android emulator
+
+The unit tests replace the phone's native parts, so the Android workflow (`.github/workflows/android.yml`) builds a release APK on every pull request that changes the app and runs two tests on an Android 15 emulator.
+
+- `scripts/android-launch-test.sh` opens the app, leaves it, reopens it and opens the Health Connect privacy screen.
+- `scripts/android-e2e/signed_in_test.py` signs in through the Chrome tab and uses the app against a real server with made-up data. It reads every screen, logs a dose with the date and time pickers, turns on reminders, connects Health Connect, shares the readout as a PDF, restarts and signs out. `server.py` runs the server, joined on one port like Caddy does. `health-writer/` is a tiny app that puts test records in Health Connect. `phone.py` reads the screen and taps.
+
+The test build differs from the one that ships in one way. `HEALTHSYNC_ALLOW_HTTP_FOR_TESTS=1` lets it use plain http to reach the server on the same machine. A normal build never sets it and an EAS build refuses it.
+
+When a step fails the other steps still run. The run's `android-test` artifact has a screenshot and the screen's XML for each step, logcat for each failure, and the server's log. The artifact is public, so use made-up data only. Screens are matched on visible text, so changing a title or a button's text may need a change in `signed_in_test.py`. Every `ErrorBanner` has the testID `error-banner`, and the test fails on any screen that shows one.
+
+With an emulator or a test phone attached, from this folder (it uninstalls healthsync from the phone first):
+
+```bash
+pip install -e "../..[dev]" -r scripts/android-e2e/requirements.txt
+scripts/android-e2e/health-writer/build.sh health-writer.apk
+python scripts/android-e2e/signed_in_test.py app-release.apk health-writer.apk
+```
+
 ## API types
 
 `src/api/schema.ts` is generated from `apps/api/openapi.json` with openapi-typescript. When the server's API changes, run `healthsync openapi` at the repository root, then:

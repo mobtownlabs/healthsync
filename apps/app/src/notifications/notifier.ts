@@ -28,7 +28,10 @@ function stateOf(p: Notifications.NotificationPermissionsStatus): PermissionStat
   if (Platform.OS === 'ios' && p.ios?.status === IosAuthorizationStatus.PROVISIONAL) {
     return 'granted';
   }
-  return p.canAskAgain === false || p.status === 'denied' ? 'denied' : 'undetermined';
+  if (p.canAskAgain === false) return 'denied';
+  // Android 13 and later start with notifications off, and expo-notifications calls that denied
+  // before anyone was asked. While Android will still ask, it is undetermined.
+  return p.status === 'denied' && Platform.OS !== 'android' ? 'denied' : 'undetermined';
 }
 
 export async function getPermission(): Promise<PermissionState> {
