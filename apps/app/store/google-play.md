@@ -85,18 +85,28 @@ The app contains no ads.
 
 Data is encrypted in transit: Yes (HTTPS only).
 Users can ask for their data to be deleted: Yes (Profile, Delete account; or privacy@greenmountainsystems.ai).
-Data is shared with third parties: No. (Meal descriptions go to Anthropic only with the user's own API key, at the user's direction; Google treats user-initiated transfers and service providers acting for the developer as not "sharing". Recheck this if that changes.)
+Data is shared with third parties: No. (Meal descriptions, and photos of meals the user takes or chooses, go to Anthropic only with the user's own API key, at the user's direction; Google treats user-initiated transfers and service providers acting for the developer as not "sharing". Recheck this if that changes.)
 
-| Data type                                                                             | Collected                                    | Shared | Required or optional | Purposes                              |
-| ------------------------------------------------------------------------------------- | -------------------------------------------- | ------ | -------------------- | ------------------------------------- |
-| Personal info: Name                                                                   | Yes                                          | No     | Optional             | App functionality, Account management |
-| Personal info: Email address                                                          | Yes                                          | No     | Required             | Account management, App functionality |
-| Health and fitness: Health info                                                       | Yes                                          | No     | Required             | App functionality                     |
-| Health and fitness: Fitness info                                                      | Yes                                          | No     | Optional             | App functionality                     |
-| Files and docs                                                                        | Yes (Clarity and lab files the user uploads) | No     | Optional             | App functionality                     |
-| App activity, location, contacts, messages, photos, audio, financial info, device IDs | No                                           |        |                      |                                       |
+| Data type                                                                             | Collected                                         | Shared | Required or optional | Purposes                              |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------- | ------ | -------------------- | ------------------------------------- |
+| Personal info: Name                                                                   | Yes                                               | No     | Optional             | App functionality, Account management |
+| Personal info: Email address                                                          | Yes                                               | No     | Required             | Account management, App functionality |
+| Health and fitness: Health info                                                       | Yes                                               | No     | Required             | App functionality                     |
+| Health and fitness: Fitness info                                                      | Yes                                               | No     | Optional             | App functionality                     |
+| Files and docs                                                                        | Yes (Clarity and lab files the user uploads)      | No     | Optional             | App functionality                     |
+| Photos and videos: Photos                                                             | Yes (a photo of a meal the user takes or chooses) | No     | Optional             | App functionality                     |
+| App activity, location, contacts, messages, videos, audio, financial info, device IDs | No                                                |        |                      |                                       |
 
-From version 0.2.0 the Android app reads Health Connect, read only. The Health info and Fitness info rows cover it (collected, not shared, optional, App functionality); Health Connect data is never used for advertising, sold or shared. Health info now also includes glucose, blood pressure, nutrition and body measurements read from Health Connect, and Fitness info includes steps, workouts, heart rate, sleep and VO2 max. When the camera meal logging ships, add Photos (optional, app functionality).
+From version 0.2.0 the Android app reads Health Connect, read only. The Health info and Fitness info rows cover it (collected, not shared, optional, App functionality); Health Connect data is never used for advertising, sold or shared. Health info now also includes glucose, blood pressure, nutrition and body measurements read from Health Connect, and Fitness info includes steps, workouts, heart rate, sleep and VO2 max.
+
+The Photos row applies from the first release with photo meal logging. healthsync holds the photo in memory only while it is described and never stores it. Answer No to "processed ephemerally", because Anthropic receives it with the user's own key and may keep it for a time under its own terms. The app explains this, and the user agrees, before the first photo is sent. Location and other metadata are removed on the phone, so Location stays No.
+
+## Camera and photos
+
+- `CAMERA` is the only permission photo meal logging adds. It is asked for when the user presses Take a photo, after a plain explanation, and everything else works without it
+- The camera is declared as not required (`plugins/with-optional-camera.js`), so devices without one can install the app
+- Choosing a photo uses Android's photo picker and needs no permission. `READ_MEDIA_IMAGES` is not requested, so Play's photo and video permissions declaration does not apply
+- `RECORD_AUDIO` is blocked in `app.config.ts`. No video or sound is recorded
 
 ## Health apps declaration
 

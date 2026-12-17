@@ -1476,6 +1476,105 @@
         }
       }
     },
+    "/api/v1/meals/describe-photo": {
+      "post": {
+        "operationId": "describe_meal_photo",
+        "summary": "Suggest a meal description from a photo",
+        "tags": [
+          "Meals"
+        ],
+        "description": "Asks Claude with the person's own Anthropic key, and logs nothing. Show the description in a form, then save it with POST /meals. The photo is not stored, and its location and other metadata are removed before it is sent.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MealPhotoIn"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MealSuggestion"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid; message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Larger than 7 MB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Anthropic could not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Anthropic took too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/meals/{meal_id}": {
       "patch": {
         "operationId": "update_meal",
@@ -6200,6 +6299,48 @@
           }
         },
         "title": "MealPatch",
+        "type": "object"
+      },
+      "MealPhotoIn": {
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "description": "The photo as base64 (no data: prefix). JPEG, PNG or WebP, at most 5 MB before encoding",
+            "title": "Image",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image"
+        ],
+        "title": "MealPhotoIn",
+        "type": "object"
+      },
+      "MealSuggestion": {
+        "properties": {
+          "description": {
+            "description": "What the photo seems to show, for the person to check and edit",
+            "title": "Description",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A short question about something unclear, or null",
+            "title": "Note"
+          }
+        },
+        "required": [
+          "description",
+          "note"
+        ],
+        "title": "MealSuggestion",
         "type": "object"
       },
       "MealTrends": {

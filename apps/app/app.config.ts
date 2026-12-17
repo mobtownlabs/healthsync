@@ -115,6 +115,18 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // Android Share sends the file in a way Linking cannot see; this hands it over as Open with.
     // It also sends Health Connect's privacy links to the in-app explanation screen.
     './plugins/with-incoming-intents',
+    // Photos of meals (src/lib/mealPhoto.ts). The camera is asked for when Take a photo is pressed.
+    // Choosing a photo needs no permission, and photos need no microphone, so that one is blocked.
+    [
+      'expo-image-picker',
+      {
+        cameraPermission:
+          'healthsync uses the camera when you take a photo of a meal to describe it.',
+        photosPermission: 'healthsync uses the photo of a meal you choose to describe it.',
+        microphonePermission: false,
+      },
+    ],
+    './plugins/with-optional-camera',
     // Local dose reminders (src/notifications). No push service is used.
     'expo-notifications',
     [

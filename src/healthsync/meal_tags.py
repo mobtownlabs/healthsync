@@ -115,7 +115,7 @@ def existing_tags(session) -> list[str]:
     return sorted(tags)
 
 
-def _structured(client: anthropic.Anthropic, model: str, system: str, schema: dict, prompt: str, effort: str = "low") -> dict:
+def _structured(client: anthropic.Anthropic, model: str, system: str, schema: dict, prompt: str | list, effort: str = "low") -> dict:
     response = client.beta.messages.create(
         model=model,
         max_tokens=16000,

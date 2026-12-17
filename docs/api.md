@@ -110,6 +110,7 @@ All paths start with `/api/v1`. The OpenAPI document has every field.
 | `GET /glucose/by-hour` | Percentiles by hour of day (default 30 days) |
 | `GET /meals?sort=time` | Meals with glucose response and estimated nutrition. `without_glucose=true` also lists meals with no readings around them. `logged_here` marks the ones that can be changed |
 | `POST /meals` | Log a meal (`description`, and optionally `when` and `carbs_g`) |
+| `POST /meals/describe-photo` | Suggest a description from a photo of a meal. Nothing is saved |
 | `PATCH /meals/{id}` | Change a meal logged in healthsync. Send only the fields to change |
 | `DELETE /meals/{id}` | Delete a meal logged in healthsync |
 | `GET /meals/trends?period=week` | Eating and meal responses per day, week or month |
@@ -136,6 +137,21 @@ All paths start with `/api/v1`. The OpenAPI document has every field.
 `POST /meals` takes a `description` of up to 500 characters, `when` in local time (default now in the person's time zone, at most a day ahead) and `carbs_g` from 0 to 500. The meal is saved first. Then its foods, groups and nutrition are worked out with the person's own Anthropic key, which can take some seconds. If there is no key or Claude cannot be reached the meal is still saved, and `message` says so. A second meal within 2 minutes of one already logged comes back with `duplicate: true` and is not added.
 
 The same meal may also arrive from Dexcom Clarity, before or after it is logged. The two become one meal when they are within 2 minutes of each other, or within 30 minutes with descriptions that clearly overlap or with one that has none. The meal keeps the logged time, the logged carb count (Clarity's fills a blank) and the description that names more foods. Uploading the same export again changes nothing. After you change a meal, later uploads leave it as it is. Two meals logged in the same place are never combined beyond the 2 minute rule, so a snack and a meal 20 minutes apart both stay.
+
+`POST /meals/describe-photo` takes `{"image": "<base64>"}`, a JPEG, PNG or WebP of up to 5 MB and 25 megapixels, judged by its content. Claude describes it with the person's own Anthropic key, and the answer is `description` (up to 300 characters) and `note`, a short question about something unclear or null. It never includes carbs or nutrition. Show both in a form and save with `POST /meals` once the person has checked them. The photo and the answer are not stored or logged, and location and other metadata are removed before the photo is sent. The body is JSON because a form upload of this size would be written to a temporary file.
+
+When it cannot help, `code` is one of these, and `message` can be shown as it is.
+
+| Status | `code` | Why |
+|---|---|---|
+| 400 | `invalid_image` | Not a JPEG, PNG or WebP that can be read |
+| 400 | `no_food` | No food could be seen |
+| 400 | `no_api_key` | No Anthropic key on this account |
+| 400 | `api_key_refused` | Anthropic did not accept the key |
+| 413 | `too_large` | Over the size limit |
+| 429 | `too_many` | Over 30 photos in 24 hours, counted for each person in each web server process |
+| 502 | `describe_failed` | Anthropic could not be reached, or Claude gave no usable answer |
+| 504 | `timeout` | No answer within about 60 seconds |
 
 Only meals logged in healthsync (`source` is `web`, `app` or `mcp`) can be changed or deleted. For one that came from a Clarity upload the answer is 400. Deleting a meal that Clarity also has leaves it in your Clarity export, so uploading that export again brings it back.
 

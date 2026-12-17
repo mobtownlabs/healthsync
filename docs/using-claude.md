@@ -54,6 +54,7 @@ Read-only tools are marked so Claude can use them without asking each time. Tool
 ## Things to know
 
 - **Meal estimates are estimates.** Calories and macronutrients come from Claude reading short meal descriptions. They are good for trends, not for counting. A carb count you logged always wins.
+- **Photos of meals.** You can share a photo with Claude and ask it to log the meal, or use the photo buttons on the Meals screen of the healthsync app, which need your Anthropic API key. Either way only the description is kept, so check that it names what you ate.
 - **Logged meals only.** Intake figures cover the meals you logged. If you skip logging some meals, per-day totals drop; the per-meal figures stay steady.
 - **New tools.** When healthsync gains tools, remove and re-add the connector in Claude so it sees them.
 - **Revoking access.** Remove the connector in Claude. Resetting your healthsync password also signs Claude out.

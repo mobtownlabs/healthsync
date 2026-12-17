@@ -18,7 +18,7 @@ This page describes how healthsync tries to protect data. It is a description of
 
 ## What leaves the server
 
-- **To Anthropic, with your own API key.** Meal descriptions, and any carb count you typed, are sent to group meals into foods and estimate their nutrition. No dates, glucose readings, names or other data go with them.
+- **To Anthropic, with your own API key.** Meal descriptions, and any carb count you typed, are sent to group meals into foods and estimate their nutrition. No dates, glucose readings, names or other data go with them. If you use a photo to describe a meal in the app, the photo is sent too. The app shrinks it and leaves its location and other metadata on your device, and the server removes them again. The photo is held in memory only, never written to the database, S3 or the logs.
 - **To Claude, when you use the connector.** Whatever the tools return for your questions. That is governed by your Claude account's own data settings.
 - **To Oura and Garmin.** Only the requests needed to fetch your data.
 - **Email** (if set up) carries invite and reset links, nothing else.
