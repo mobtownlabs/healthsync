@@ -435,6 +435,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/meals/describe-photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suggest a meal description from a photo
+         * @description Asks Claude with the person's own Anthropic key, and logs nothing. Show the description in a form, then save it with POST /meals. The photo is not stored, and its location and other metadata are removed before it is sent.
+         */
+        post: operations["describe_meal_photo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/meals/{meal_id}": {
         parameters: {
             query?: never;
@@ -2063,6 +2083,27 @@ export interface components {
              * @default null
              */
             carbs_g: number | null;
+        };
+        /** MealPhotoIn */
+        MealPhotoIn: {
+            /**
+             * Image
+             * @description The photo as base64 (no data: prefix). JPEG, PNG or WebP, at most 5 MB before encoding
+             */
+            image: string;
+        };
+        /** MealSuggestion */
+        MealSuggestion: {
+            /**
+             * Description
+             * @description What the photo seems to show, for the person to check and edit
+             */
+            description: string;
+            /**
+             * Note
+             * @description A short question about something unclear, or null
+             */
+            note: string | null;
         };
         /** MealTrends */
         MealTrends: {
@@ -3990,6 +4031,84 @@ export interface operations {
             };
             /** @description Missing, expired or wrong access token */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    describe_meal_photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MealPhotoIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MealSuggestion"];
+                };
+            };
+            /** @description The request is not valid; message says why */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Larger than 7 MB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Anthropic could not answer */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Anthropic took too long */
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };

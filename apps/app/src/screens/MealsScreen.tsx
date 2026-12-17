@@ -116,6 +116,7 @@ export default function MealsScreen() {
         <Card>
           <AppText bold>Log a meal</AppText>
           <MealForm
+            photo
             saveLabel="Log meal"
             onSave={logMeal}
             onCancel={() => {

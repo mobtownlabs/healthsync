@@ -28,7 +28,7 @@ from flask import Blueprint, Response, after_this_request, current_app, jsonify,
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from healthsync import accounts, charts, connections, ingest, legal, queries, schedules, tenancy, uploads
+from healthsync import accounts, charts, connections, ingest, legal, meal_photo, queries, schedules, tenancy, uploads
 from healthsync import meals as meal_log
 from healthsync.db.models import session_scope
 from healthsync.labs import MAX_ROWS as MAX_LAB_ROWS
@@ -145,11 +145,11 @@ ROUTES: list[Route] = []
 def endpoint(method: str, path: str, *, summary: str, tag: str, auth: Literal["user", "admin", "none"] = "user",
              query: type[BaseModel] | None = None, body: type[BaseModel] | None = None, response: Any = None,
              status: int = 200, multipart: dict | None = None, produces: str | None = None, errors: list[int] | None = None,
-             max_body: int | None = None):
+             max_body: int | None = None, too_large: str | None = None):
     """Declare an API endpoint. The view gets path parameters, plus `q` (the parsed query model)
     and `body` (the parsed JSON body model) when declared, and `uid` and `session` for signed-in
     endpoints. It returns plain data (sent as JSON) or a Flask Response. With max_body, a larger
-    request body is refused with 413 before it is read."""
+    request body is refused with 413 before it is read, with the message too_large if given."""
 
     def deco(fn: Callable) -> Callable:
         flask_path = re.sub(r"\{(\w+)\}", r"<\1>", path)
@@ -201,8 +201,8 @@ def endpoint(method: str, path: str, *, summary: str, tag: str, auth: Literal["u
                 raise ApiError(400, "invalid", str(exc)) from None
             except RequestEntityTooLarge:
                 if max_body is not None:
-                    raise ApiError(413, "too_large", f"The request is larger than {max_body // (1024 * 1024)} MB. "
-                                                     "Send it in smaller batches.") from None
+                    raise ApiError(413, "too_large", too_large or f"The request is larger than {max_body // (1024 * 1024)} MB. "
+                                                                  "Send it in smaller batches.") from None
                 raise ApiError(413, "too_large", uploads.record_too_large(request.content_length) if uid else
                                f"File is larger than the {uploads.MAX_UPLOAD_MB} MB limit.") from None
 
@@ -550,6 +550,15 @@ class MealLogged(BaseModel):
     duplicate: bool = Field(description="True when a meal was already logged here within 2 minutes; nothing was added")
     message: str
     meal: LoggedMeal = Field(description="The meal as stored, or the earlier one when duplicate is true")
+
+
+class MealPhotoIn(Strict):
+    image: str = Field(description="The photo as base64 (no data: prefix). JPEG, PNG or WebP, at most 5 MB before encoding")
+
+
+class MealSuggestion(BaseModel):
+    description: str = Field(description="What the photo seems to show, for the person to check and edit")
+    note: str | None = Field(description="A short question about something unclear, or null")
 
 
 class MealTrendsQuery(Range):
@@ -1101,6 +1110,17 @@ def log_meal(uid, session, body: MealIn):
     return _meal_call(meal_log.log_and_group, **body.model_dump(), source="app")
 
 
+@endpoint("POST", "/meals/describe-photo", summary="Suggest a meal description from a photo", tag="Meals", body=MealPhotoIn,
+          response=MealSuggestion, max_body=meal_photo.MAX_BODY, too_large=meal_photo.TOO_LARGE, errors=[413, 429, 502, 504])
+def describe_meal_photo(uid, session, body: MealPhotoIn):
+    """Asks Claude with the person's own Anthropic key, and logs nothing. Show the description in a form, then save it
+    with POST /meals. The photo is not stored, and its location and other metadata are removed before it is sent."""
+    try:
+        return meal_photo.describe(body.image)
+    except meal_photo.PhotoError as exc:
+        raise ApiError(exc.status, exc.code, exc.message) from None
+
+
 @endpoint("PATCH", "/meals/{meal_id}", summary="Change a logged meal", tag="Meals", body=MealPatch, response=LoggedMeal,
           errors=[404])
 def update_meal(meal_id: str, uid, session, body: MealPatch):
@@ -1568,7 +1588,8 @@ def openapi() -> dict:
         for code in r.errors:
             limit = f"{r.max_body // (1024 * 1024)} MB" if r.max_body else f"{uploads.MAX_UPLOAD_MB} MB"
             responses[str(code)] = err({403: "Admins only", 404: "Not found", 410: "Expired or already used",
-                                        413: f"Larger than {limit}"}.get(code, "Error"))
+                                        413: f"Larger than {limit}", 429: "Too many requests",
+                                        502: "Anthropic could not answer", 504: "Anthropic took too long"}.get(code, "Error"))
         op["responses"] = responses
         paths.setdefault(PREFIX + r.path, {})[r.method.lower()] = op
 

@@ -23,8 +23,10 @@ src/navigation/tabs.ts  which tabs show, and the rule that only owners and admin
 src/theme/              light and dark palettes from the website, type sizes, spacing
 src/lib/upload.ts       POST /api/v1/uploads with progress
 src/lib/incomingFile.ts the file another app sent, waiting for the person to confirm it
+src/lib/mealPhoto.ts    takes or chooses a photo of a meal, shrinks it and drops its metadata before it is sent
 src/health/             Health Connect (Android): what is read, mapping, batching, cursors, sync, background
-plugins/                config plugin that hands Android Share, and Health Connect's privacy links, to the app
+plugins/                config plugins. One hands Android Share, and Health Connect's privacy links, to the app,
+                        the other says a camera is optional
 ```
 
 ## Run it

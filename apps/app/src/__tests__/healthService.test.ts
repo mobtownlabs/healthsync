@@ -22,6 +22,8 @@ import { HealthConnectStorage } from '@/health/storage';
 // The plugin is plain JavaScript run by Expo at prebuild.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { addIncomingIntents } = require('../../plugins/with-incoming-intents');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { addOptionalCamera } = require('../../plugins/with-optional-camera');
 
 const NOW = Date.UTC(2026, 11, 8, 12, 0);
 
@@ -344,5 +346,25 @@ describe('app.config.ts', () => {
     const declared = [...(config.android?.permissions ?? [])].sort();
     expect(declared).toEqual([...HC_MANIFEST_PERMISSIONS].sort());
     expect(declared.every((p) => p.includes('.READ_'))).toBe(true);
+  });
+
+  it('asks for the camera in plain words, and never for the microphone', () => {
+    const { plugins = [] } = appConfig({ config: {} } as never);
+    const picker = plugins.find((p) => Array.isArray(p) && p[0] === 'expo-image-picker');
+    expect(picker).toEqual([
+      'expo-image-picker',
+      {
+        cameraPermission: expect.stringMatching(/photo of a meal/),
+        photosPermission: expect.stringMatching(/photo of a meal/),
+        microphonePermission: false,
+      },
+    ]);
+  });
+
+  it('does not require a camera', () => {
+    const manifest = addOptionalCamera({});
+    const camera = { 'android:name': 'android.hardware.camera', 'android:required': 'false' };
+    expect(manifest['uses-feature']).toEqual([{ $: camera }]);
+    expect(addOptionalCamera(manifest)['uses-feature']).toHaveLength(1);
   });
 });

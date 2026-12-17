@@ -10,6 +10,8 @@ export type DoseLogged = S['DoseLogged'];
 
 /** Meals logged in healthsync. */
 export type MealIn = S['MealIn'];
+/** What Claude makes of a meal photo, for the person to check. */
+export type MealSuggestion = S['MealSuggestion'];
 
 export type UploadRecord = S['UploadRecord'];
 export type SyncSource = S['SyncSource'];
