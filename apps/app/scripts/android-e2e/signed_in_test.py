@@ -124,8 +124,9 @@ def every_screen(p: Phone) -> None:
 
 def open_from_more(p: Phone, item: str) -> None:
     p.go_to_tab("More")
-    p.tap_on(item, "More")
-    p.wait(f"{item} in place of More", lambda ns: first(ns, item, pkg=APP) if not first(ns, "Sign out", pkg=APP) or item == "Profile" else None)
+    row = p.tap_on(item, "More")
+    # The new screen has the same words in its title, and may open part way down.
+    p.wait_until(f"{item} in place of More", lambda: row not in p.nodes())
     p.to_top(item)
 
 

@@ -221,9 +221,11 @@ class Phone:
             self.swipe(up=True)
         raise Failed(f"{what} is not on {where}")
 
-    def tap_on(self, label: str, where: str, cls: str = "") -> None:
+    def tap_on(self, label: str, where: str, cls: str = "") -> Node:
         """Scroll to something with exactly this label and tap it."""
-        self.tap(self.scroll_to(f'"{label}"', lambda n: n.says(label) and cls in n.cls, where))
+        node = self.scroll_to(f'"{label}"', lambda n: n.says(label) and cls in n.cls, where)
+        self.tap(node)
+        return node
 
     def read(self, where: str, *expected: str) -> None:
         """Read a whole screen from where it is to the footer, as a person scrolling would. Fails
