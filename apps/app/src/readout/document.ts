@@ -1,6 +1,5 @@
+import type { Readout, ReadoutMeal } from '@/api/types';
 import { formatDate } from '@/lib/format';
-
-import type { Readout, ReadoutMeal } from './types';
 
 /**
  * The visit readout as headings, sentences and tables of finished text. The screen and the printed
@@ -16,9 +15,12 @@ export type ReadoutBlock =
 export type ReadoutSection = { title: string; blocks: ReadoutBlock[] };
 export type ReadoutDocument = { title: string; lede: string; sections: ReadoutSection[] };
 
-type Measure = [key: string, label: string, unit: string];
+type Measure<K extends string> = [key: K, label: string, unit: string];
+type WithData<T> = Extract<T, { has_data: true }>;
+/** The measures a section says the change of, so a field the server renames fails the type check. */
+type Compared<T extends { change: object }> = Extract<keyof T['change'], string>;
 
-const GLUCOSE: Measure[] = [
+const GLUCOSE: Measure<Compared<WithData<Readout['glucose']>> | 'readings'>[] = [
   ['mean_mg_dl', 'Mean glucose', ' mg/dL'],
   ['gmi_pct', 'GMI', '%'],
   ['time_70_140_pct', 'Time 70 to 140', '%'],
@@ -29,14 +31,14 @@ const GLUCOSE: Measure[] = [
   ['overnight_median_mg_dl', 'Overnight median, 2 to 6 am', ' mg/dL'],
   ['readings', 'Readings', ''],
 ];
-const WEIGHT: Measure[] = [
+const WEIGHT: Measure<Compared<WithData<Readout['weight']>>>[] = [
   ['weight_lb', 'Weight', ' lb'],
   ['bmi', 'BMI', ''],
   ['body_fat_pct', 'Body fat', '%'],
   ['muscle_mass_lb', 'Muscle mass', ' lb'],
   ['body_water_pct', 'Body water', '%'],
 ];
-const SLEEP: Measure[] = [
+const SLEEP: Measure<Compared<WithData<Readout['sleep']>>>[] = [
   ['sleep_hours', 'Sleep hours', ''],
   ['sleep_score', 'Sleep score', ''],
   ['readiness_score', 'Readiness score', ''],
@@ -46,7 +48,7 @@ const SLEEP: Measure[] = [
   ['lowest_overnight_hr_bpm', 'Lowest overnight heart rate', ' bpm'],
   ['resting_hr_bpm_garmin', 'Resting heart rate, Garmin', ' bpm'],
 ];
-const ACTIVITY: Measure[] = [
+const ACTIVITY: Measure<Compared<WithData<Readout['activity']>>>[] = [
   ['avg_steps', 'Steps per day', ''],
   ['intensity_minutes_per_week', 'Intensity minutes per week', ''],
   ['workouts', 'Workouts', ''],
@@ -75,16 +77,10 @@ function num(value: unknown, unit = '', signed = false): string {
   return `${signed && value > 0 ? '+' : ''}${value}${unit}`;
 }
 
-const day = (value: unknown) => (typeof value === 'string' ? formatDate(value) : NONE);
-
 /** This period, the period before and the change. Measures with no current value can be left out. */
-function comparison(
-  measures: Measure[],
-  s: {
-    current: Record<string, unknown>;
-    prior: Record<string, unknown>;
-    change: Record<string, unknown>;
-  },
+function comparison<K extends string>(
+  measures: Measure<K>[],
+  s: Record<'current' | 'prior' | 'change', Partial<Record<K, unknown>>>,
   skipEmpty = false,
 ): ReadoutBlock {
   return table(
@@ -102,7 +98,7 @@ function comparison(
 
 function glucose(g: Readout['glucose']): ReadoutBlock[] {
   if (!g.has_data) return [muted('No glucose readings in this period.')];
-  const hours = (list: { hour: number; mean: number | null }[]) =>
+  const hours = (list: { hour: number; mean: number }[]) =>
     list.map((h) => `${h.hour}:00 (mean ${num(h.mean)})`).join(', ');
   return [
     comparison(GLUCOSE, g),
@@ -122,7 +118,7 @@ function glucose(g: Readout['glucose']): ReadoutBlock[] {
         n('Below 70'),
       ],
       g.weekly.map((w) => [
-        day(w.period_start),
+        formatDate(w.period_start),
         num(w.mean_mg_dl),
         num(w.gmi_pct, '%'),
         num(w.cv_pct, '%'),
@@ -175,7 +171,7 @@ function meals(m: Readout['meals']): ReadoutBlock[] {
         n('Peaks above 140'),
       ],
       m.weekly.map((w) => [
-        day(w.period_start),
+        formatDate(w.period_start),
         num(w.meals_logged),
         num(w.days_logged),
         num(w.kcal_per_logged_day),
@@ -194,8 +190,8 @@ function weight(w: Readout['weight']): ReadoutBlock[] {
     table(
       [
         wide('Measure'),
-        n(`First, ${day(w.first.day)}`),
-        n(`Latest, ${day(w.latest.day)}`),
+        n(`First, ${formatDate(w.first.day)}`),
+        n(`Latest, ${formatDate(w.latest.day)}`),
         n('Change'),
       ],
       WEIGHT.filter(
@@ -224,7 +220,7 @@ function bloodPressure(b: Readout['blood_pressure']): ReadoutBlock[] {
   }
   return [
     text(
-      `${b.readings} readings, ${day(b.first)} to ${day(b.last)}. ` +
+      `${b.readings} readings, ${formatDate(b.first)} to ${formatDate(b.last)}. ` +
         `Average ${num(b.avg_systolic)}/${num(b.avg_diastolic)} mmHg (${b.avg_category.toLowerCase()})` +
         `${b.avg_pulse === null ? '' : `, pulse ${b.avg_pulse}`}.`,
     ),
@@ -273,12 +269,14 @@ function medications(m: Readout['medications']): ReadoutBlock[] {
           m.drugs.map((d) => [
             d.drug,
             String(d.doses),
-            day(d.first),
-            day(d.last),
+            formatDate(d.first),
+            formatDate(d.last),
             d.usual_interval_days === null ? 'too few doses' : `${d.usual_interval_days} days`,
-            d.dose_mg_changes.map((c) => `${c.dose_mg} mg from ${day(c.date)}`).join('; ') ||
+            d.dose_mg_changes.map((c) => `${c.dose_mg} mg from ${formatDate(c.date)}`).join('; ') ||
               'none logged',
-            d.gaps.map((g) => `${g.days} days, ${day(g.from)} to ${day(g.to)}`).join('; ') || NONE,
+            d.gaps
+              .map((g) => `${g.days} days, ${formatDate(g.from)} to ${formatDate(g.to)}`)
+              .join('; ') || NONE,
           ]),
         ),
       ]
@@ -334,8 +332,8 @@ export function readoutDocument(r: Readout, name?: string | null): ReadoutDocume
   return {
     title: `Health data readout${name ? ` for ${name}` : ''}`,
     lede:
-      `${day(p.start)} to ${day(p.end)}, ${p.days} days. Compared with the ${p.days} days before, ` +
-      `${day(p.prior_start)} to ${day(p.prior_end)}.`,
+      `${formatDate(p.start)} to ${formatDate(p.end)}, ${p.days} days. Compared with the ${p.days} days before, ` +
+      `${formatDate(p.prior_start)} to ${formatDate(p.prior_end)}.`,
     sections: [
       {
         title: 'About',

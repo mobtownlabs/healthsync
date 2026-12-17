@@ -1,11 +1,11 @@
 import { readoutDocument, type ReadoutBlock } from '@/readout/document';
 import { readoutHtml } from '@/readout/html';
-import type { Readout } from '@/readout/types';
+import type { Readout } from '@/api/types';
 
 // The server's answer for the made-up data in tests/test_readout.py.
 import fixture from '@/readout/__fixtures__/readout.json';
 
-const READOUT = fixture as unknown as Readout;
+const READOUT = fixture as Readout;
 
 function blocks(r: Readout, title: string): ReadoutBlock[] {
   return readoutDocument(r).sections.find((s) => s.title === title)!.blocks;
@@ -74,7 +74,7 @@ describe('readoutDocument', () => {
     const none = { has_data: false } as const;
     const empty: Readout = {
       ...READOUT,
-      profile: { age: null, sex: null, height_cm: null, medications: [] },
+      profile: { age: null, sex: null, height_cm: null, medications: [], timezone: 'UTC' },
       glucose: none,
       meals: none,
       weight: none,
