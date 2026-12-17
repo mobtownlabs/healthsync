@@ -221,8 +221,45 @@ def meal_nutrition(m: HealthEvent) -> dict:
         "est_protein_g": m.est_protein_g,
         "est_fat_g": m.est_fat_g,
         "est_fiber_g": m.est_fiber_g,
+        "est_foods": m.est_foods or [],
         "carbs_used_g": m.carbs_g if m.carbs_g is not None else m.est_carbs_g,
     }
+
+
+def meal_days(session: Session, start: date, end: date) -> list[dict]:
+    """What the logged meals of each day add up to, oldest day first. Days with no meal are left out.
+    Added up from the meals every time, so it follows every change. Carbs use the counted grams when
+    there are any. A total is null when no meal of the day has that value, and without_estimate says how
+    many meals the totals miss."""
+    days: dict[date, list[HealthEvent]] = defaultdict(list)
+    for m in session.scalars(
+        select(HealthEvent)
+        .where(
+            HealthEvent.kind == "meal",
+            HealthEvent.ts >= datetime.combine(start, time()),
+            HealthEvent.ts < datetime.combine(end + timedelta(days=1), time()),
+        )
+        .order_by(HealthEvent.ts)
+    ):
+        days[m.ts.date()].append(m)
+
+    def total(ms: list[HealthEvent], key: str) -> float | None:
+        known = [v for m in ms if (v := meal_nutrition(m)[key]) is not None]
+        return round(sum(known), 1) if known else None
+
+    return [
+        {
+            "day": day.isoformat(),
+            "meals": len(ms),
+            "without_estimate": sum(m.est_kcal is None for m in ms),
+            "kcal": total(ms, "est_kcal"),
+            "carbs_g": total(ms, "carbs_used_g"),
+            "protein_g": total(ms, "est_protein_g"),
+            "fat_g": total(ms, "est_fat_g"),
+            "fiber_g": total(ms, "est_fiber_g"),
+        }
+        for day, ms in days.items()
+    ]
 
 
 def _period_key(d: date, period: str) -> date:

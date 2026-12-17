@@ -30,7 +30,19 @@ from flask import Blueprint, Response, after_this_request, current_app, jsonify,
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from healthsync import accounts, charts, connections, ingest, legal, meal_photo, queries, schedules, tenancy, uploads
+from healthsync import (
+    accounts,
+    charts,
+    connections,
+    ingest,
+    legal,
+    meal_photo,
+    meal_text,
+    queries,
+    schedules,
+    tenancy,
+    uploads,
+)
 from healthsync import meals as meal_log
 from healthsync.db.models import session_scope
 from healthsync.labs import MAX_ROWS as MAX_LAB_ROWS
@@ -46,6 +58,8 @@ from healthsync.web.api_models import (
     GlucoseHour,
     GlucosePeriod,
     GlucoseStats,
+    MealDay,
+    MealFood,
     MealResponse,
     MealTrends,
     NoGlucose,
@@ -525,6 +539,7 @@ class MealIn(Strict):
     description: str = Field(max_length=meal_log.MAX_DESCRIPTION, description="What was eaten, in a few words")
     when: datetime | None = Field(None, description="Local time, e.g. 2026-12-05T12:30. Default now")
     carbs_g: float | None = Field(None, ge=0, le=meal_log.MAX_CARBS_G, description="Carbs in grams, if counted")
+    more_to_come: bool = Field(False, description="Another meal follows at once. Foods and nutrition are then worked out with the last one")
 
 
 class MealPatch(Strict):
@@ -544,6 +559,7 @@ class LoggedMeal(BaseModel):
     est_protein_g: float | None
     est_fat_g: float | None
     est_fiber_g: float | None
+    est_foods: list[MealFood]
     carbs_used_g: float | None = Field(description="The counted carbs, or the estimate when there are none")
     source: str = Field(description="Where it was logged: web, app or mcp (Claude)")
 
@@ -553,6 +569,7 @@ class MealLogged(BaseModel):
     duplicate: bool = Field(description="True when a meal was already logged here within 2 minutes; nothing was added")
     message: str
     meal: LoggedMeal = Field(description="The meal as stored, or the earlier one when duplicate is true")
+    day: MealDay = Field(description="That day's totals with this meal in them")
 
 
 class MealPhotoIn(Strict):
@@ -562,6 +579,21 @@ class MealPhotoIn(Strict):
 class MealSuggestion(BaseModel):
     description: str = Field(description="What the photo seems to show, for the person to check and edit")
     note: str | None = Field(description="A short question about something unclear, or null")
+
+
+class MealTextIn(Strict):
+    text: str = Field(max_length=meal_text.MAX_TEXT, description="What the person typed or said, e.g. eggs at 8, then a latte at 10")
+
+
+class MealRead(BaseModel):
+    description: str
+    when: str | None = Field(description="Local time, YYYY-MM-DDTHH:MM, or null when the text gives none")
+    time_sure: bool = Field(description="False when the time is a guess, such as 8 without am or pm, or the usual time of breakfast")
+    carbs_g: float | None = Field(description="Carbs the person mentioned")
+
+
+class MealsRead(BaseModel):
+    meals: list[MealRead]
 
 
 class MealTrendsQuery(Range):
@@ -1113,6 +1145,17 @@ def describe_meal_photo(uid, session, body: MealPhotoIn):
         raise ApiError(exc.status, exc.code, exc.message) from None
 
 
+@endpoint("POST", "/meals/read-text", summary="Read meals and their times from a sentence", tag="Meals", body=MealTextIn,
+          response=MealsRead, errors=[429, 502, 504])
+def read_meal_text(uid, session, body: MealTextIn):
+    """Asks Claude with the person's own Anthropic key, and logs nothing. Show the meals for the person to check, then
+    save each with POST /meals. Only the text is sent, and the server works out the dates."""
+    try:
+        return {"meals": meal_text.read(body.text)}
+    except meal_text.MealHelpError as exc:
+        raise ApiError(exc.status, exc.code, exc.message) from None
+
+
 @endpoint("PATCH", "/meals/{meal_id}", summary="Change a logged meal", tag="Meals", body=MealPatch, response=LoggedMeal,
           errors=[404])
 def update_meal(meal_id: str, uid, session, body: MealPatch):
@@ -1127,6 +1170,13 @@ def delete_meal(meal_id: str, uid, session):
     ident = _meal_id(meal_id)
     with session_scope() as s:
         return {"message": _meal_call(meal_log.delete, s, ident)}
+
+
+@endpoint("GET", "/meals/days", summary="Calories and nutrients per day", tag="Meals", query=Range, response=list[MealDay])
+def meal_days(uid, session, q: Range):
+    """What the logged meals of each day add up to, oldest first, for days with a meal. Default last 30 days."""
+    with session_scope() as s:
+        return queries.meal_days(s, *_span(q, 30))
 
 
 @endpoint("GET", "/meals/trends", summary="Eating and meal responses over time", tag="Meals", query=MealTrendsQuery,

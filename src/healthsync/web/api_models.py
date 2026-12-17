@@ -82,6 +82,31 @@ class GlucoseHour(BaseModel):
 # ---------------------------------------------------------------- meals
 
 
+class MealFood(BaseModel):
+    """One food of a meal, as estimated."""
+
+    food: str
+    amount: str = Field(description="The amount assumed, e.g. 1 cup")
+    kcal: float
+    carbs_g: float
+    protein_g: float
+    fat_g: float
+    fiber_g: float
+
+
+class MealDay(BaseModel):
+    """What the logged meals of one day add up to. Estimates, except carbs the person counted."""
+
+    day: str = Field(description="YYYY-MM-DD")
+    meals: int
+    without_estimate: int = Field(description="Meals the totals leave out because they have no estimate")
+    kcal: float | None
+    carbs_g: float | None
+    protein_g: float | None
+    fat_g: float | None
+    fiber_g: float | None
+
+
 class MealResponse(BaseModel):
     id: int
     logged_here: bool = Field(description="Logged in healthsync, so it can be changed and deleted by id")
@@ -94,6 +119,7 @@ class MealResponse(BaseModel):
     est_protein_g: float | None
     est_fat_g: float | None
     est_fiber_g: float | None
+    est_foods: list[MealFood] = Field(description="The estimate food by food. Empty before there is one, and for older meals")
     carbs_used_g: float | None = Field(description="The counted carbs, or the estimate when there are none")
     pre_mg_dl: float | None = Field(description="This and the next three are null with no glucose readings around the meal")
     peak_mg_dl: float | None

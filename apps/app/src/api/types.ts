@@ -10,7 +10,11 @@ export type DoseLogged = S['DoseLogged'];
 
 /** A meal with the glucose around it, and what is sent to log one. */
 export type MealResponse = S['MealResponse'];
-export type MealIn = S['MealIn'];
+export type MealIn = Omit<S['MealIn'], 'more_to_come'> & { more_to_come?: boolean };
+/** What one day's meals add up to. */
+export type MealDay = S['MealDay'];
+/** A meal read out of a sentence, for the person to check. */
+export type MealRead = S['MealRead'];
 /** What Claude makes of a meal photo, for the person to check. */
 export type MealSuggestion = S['MealSuggestion'];
 

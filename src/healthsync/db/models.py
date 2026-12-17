@@ -182,6 +182,9 @@ class HealthEvent(UserOwned, Base):
     est_protein_g: Mapped[float | None] = mapped_column(Float, nullable=True)
     est_fat_g: Mapped[float | None] = mapped_column(Float, nullable=True)
     est_fiber_g: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # The same estimate food by food: [{"food", "amount", "kcal", "carbs_g", "protein_g", "fat_g",
+    # "fiber_g"}]. The est_ columns are its sums. Meals estimated before migration 0014 have none.
+    est_foods: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
 
 
 class BloodPressure(UserOwned, Base):

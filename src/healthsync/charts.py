@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from healthsync import queries
-from healthsync.db.models import FoodGroup, GlucoseReading, LabResult, MedicationDose
+from healthsync.db.models import FoodGroup, GlucoseReading, HealthEvent, LabResult, MedicationDose
 from healthsync.words import count
 
 TABS = {"glucose": "Glucose", "meals": "Meals", "body": "Body and fitness", "labs": "Labs"}
@@ -238,15 +238,16 @@ def _rise_by_food(session: Session, meals: list[dict], overall: float, first: da
 
 
 def meals_tab(session: Session) -> list[dict]:
+    charts = _meal_day_charts(session)
     span = glucose_span(session)
     if not span:
-        return []
+        return charts
     first, end = span
     meals = queries.meal_responses(session, first, end)
     if not meals:
-        return []
+        return charts
     overall = statistics.median(m["rise_mg_dl"] for m in meals)
-    charts: list[dict] = []
+    charts.append({"type": "heading", "id": "meal-glucose", "title": "Meals and glucose"})
 
     charts.append(_rise_by_food(session, meals, overall, first, end))
 
@@ -327,6 +328,38 @@ def meals_tab(session: Session) -> list[dict]:
         }
     )
     return charts
+
+
+DAY_CHART_DAYS = 90
+
+
+def _meal_day_charts(session: Session) -> list[dict]:
+    """Totals for each day with a logged meal, for the 90 days up to the last one."""
+    last = session.scalar(select(func.max(HealthEvent.ts)).where(HealthEvent.kind == "meal", HealthEvent.est_kcal.is_not(None)))
+    if last is None:
+        return []
+    first = last.date() - timedelta(days=DAY_CHART_DAYS - 1)
+    days = [d for d in queries.meal_days(session, first, last.date()) if d["kcal"] is not None]
+    note = "Estimated by Claude from your meal descriptions, with your own carb count when you gave one. Only logged meals count."
+
+    def line(cid: str, name: str, unit: str, key: str) -> dict:
+        subtitle = f"{'Grams' if unit == 'g' else 'Total'} in the meals logged each day"
+        spec = _simple_line(cid, f"{name} each day", subtitle, name, unit, [[d["day"], d[key]] for d in days if d[key] is not None], list(columns))
+        spec["table"]["rows"] = [[d[k] for k in columns.values()] for d in reversed(days)]
+        spec["y"]["min"] = 0
+        spec["note"] = note
+        return spec
+
+    columns = {"Day": "day", "Calories": "kcal", "Carbs (g)": "carbs_g", "Protein (g)": "protein_g", "Fat (g)": "fat_g",
+               "Fiber (g)": "fiber_g", "Meals": "meals", "Meals with no estimate": "without_estimate"}
+    return [
+        {"type": "heading", "id": "meal-days", "title": "Totals by day"},
+        line("meal-kcal-daily", "Calories", "kcal", "kcal"),
+        line("meal-carbs-daily", "Carbs", "g", "carbs_g"),
+        line("meal-protein-daily", "Protein", "g", "protein_g"),
+        line("meal-fat-daily", "Fat", "g", "fat_g"),
+        line("meal-fiber-daily", "Fiber", "g", "fiber_g"),
+    ]
 
 
 LOGGED_NOTE = ("Counts only logged meals, so a week with fewer meals logged reads lower per day. "

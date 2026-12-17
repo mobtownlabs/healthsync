@@ -1,13 +1,15 @@
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import type { MealIn, MealSuggestion } from '@/api/types';
+import type { MealIn, MealRead, MealSuggestion } from '@/api/types';
 import { errorMessage } from '@/api/useApi';
 import { AppText, Button, DateTimeField, ErrorBanner, Notice, TextField } from '@/components/ui';
 import { localNowIso } from '@/lib/format';
+import { namesATime } from '@/lib/mealText';
 import { space } from '@/theme';
 
 import { MealPhoto } from './MealPhoto';
+import { MealReview } from './MealReview';
 
 /** What the form starts from. All of it is optional. */
 export type MealDraft = { description?: string; when?: string; carbsG?: number | null };
@@ -19,19 +21,25 @@ const MAX_CARBS_G = 500;
 /**
  * Log a meal, or change one. `onSave` throws when the server refuses, and the form says why. With
  * `photo`, Claude can suggest the description from a photo. It fills an empty description only, so
- * nothing the person typed is replaced unless they choose to.
+ * nothing the person typed is replaced unless they choose to. With `read`, a description that names
+ * a time or several meals is read by Claude first, unless the person set the time themselves, and
+ * the meals found are shown to check before `onSaveAll` saves them.
  */
 export function MealForm({
   initial,
   photo,
   saveLabel,
   onSave,
+  read,
+  onSaveAll,
   onCancel,
 }: {
   initial?: MealDraft;
   photo?: boolean;
   saveLabel: string;
   onSave: (body: MealIn) => Promise<void>;
+  read?: (text: string) => Promise<MealRead[]>;
+  onSaveAll?: (bodies: MealIn[], saved: () => void) => Promise<void>;
   onCancel: () => void;
 }) {
   const [description, setDescription] = useState(initial?.description ?? '');
@@ -44,6 +52,10 @@ export function MealForm({
   const typed = useRef(initial?.description ?? '');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [whenSet, setWhenSet] = useState(false);
+  const [found, setFound] = useState<MealRead[] | null>(null);
+  /** The text that could not be read. Saving it again goes ahead with the time in the form. */
+  const [unread, setUnread] = useState<string | null>(null);
 
   function describe(text: string) {
     typed.current = text;
@@ -74,6 +86,24 @@ export function MealForm({
     }
     setError(null);
     setSaving(true);
+    const text = description.trim();
+    if (read && onSaveAll && !whenSet && text !== unread && namesATime(text)) {
+      try {
+        const meals = await read(text);
+        const [first, ...others] = meals;
+        // A lone meal with no time in it, such as "leftover lunch", is saved as typed.
+        if (first && (others.length || first.when)) {
+          setFound(others.length ? meals : [{ ...first, carbs_g: grams ?? first.carbs_g }]);
+          setSaving(false);
+          return;
+        }
+      } catch (err) {
+        setUnread(text);
+        setError(`${errorMessage(err)} To save it as one meal, check When below and press again.`);
+        setSaving(false);
+        return;
+      }
+    }
     try {
       await onSave({ description: description.trim(), when, carbs_g: grams });
     } catch (err) {
@@ -83,6 +113,10 @@ export function MealForm({
     }
   }
 
+  if (found && onSaveAll) {
+    return <MealReview meals={found} onSave={onSaveAll} onBack={() => setFound(null)} />;
+  }
+
   return (
     <View style={styles.wrap} testID="meal-form">
       {photo ? <MealPhoto onSuggest={suggest} /> : null}
@@ -90,7 +124,8 @@ export function MealForm({
         label="What you ate"
         value={description}
         onChangeText={describe}
-        placeholder="Chicken salad with ranch"
+        placeholder={read ? 'Eggs and toast at 8, then a latte at 10' : 'Chicken salad with ranch'}
+        hint={read ? 'Type it, or use the microphone on your keyboard.' : undefined}
         maxLength={MAX_DESCRIPTION}
         multiline
       />
@@ -115,7 +150,14 @@ export function MealForm({
           />
         </View>
       ) : null}
-      <DateTimeField label="When" value={when} onChange={setWhen} />
+      <DateTimeField
+        label="When"
+        value={when}
+        onChange={(next) => {
+          setWhen(next);
+          setWhenSet(true);
+        }}
+      />
       <TextField
         label="Carbs in grams (optional)"
         value={carbs}
@@ -124,7 +166,12 @@ export function MealForm({
       />
       {error ? <ErrorBanner message={error} /> : null}
       <View style={styles.actions}>
-        <Button title={saveLabel} onPress={() => void save()} loading={saving} />
+        <Button
+          title={saveLabel}
+          onPress={() => void save()}
+          loading={saving}
+          loadingTitle={read ? 'Working out the meal' : undefined}
+        />
         <Button title="Cancel" variant="secondary" onPress={onCancel} disabled={saving} />
       </View>
     </View>

@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { unwrap } from '@/api/client';
+import { ApiError, unwrap } from '@/api/client';
 import type { MealIn, MealResponse } from '@/api/types';
 import { errorMessage, useApi } from '@/api/useApi';
 import { useAuth } from '@/auth/AuthProvider';
 import { ChartHeading, ChartList, type AnySpec } from '@/charts';
+import { MealDayCard } from '@/components/meals/MealDayCard';
+import { MealEstimate } from '@/components/meals/MealEstimate';
 import { MealForm } from '@/components/meals/MealForm';
 import {
   AppText,
@@ -18,11 +20,15 @@ import {
   type Feedback,
 } from '@/components/ui';
 import { confirmAction } from '@/lib/confirm';
-import { formatDateTime, formatNumber } from '@/lib/format';
+import { formatDate, formatDateTime, formatNumber, localNowIso } from '@/lib/format';
+import { nutritionLine, shiftDay } from '@/lib/nutrition';
 import { radius, space, useTheme } from '@/theme';
 
+/** How far back the day card's totals go. */
+const DAYS_BACK = 365;
+
 /**
- * The meals charts (rise by food, before and after, carbs, weekly trends), drawn from the same
+ * What one day adds up to, then the meals charts (rise by food, before and after, carbs, weekly trends), drawn from the same
  * specs as the website's Meals tab, then every meal with its glucose response. Meals can be logged
  * here, and the ones logged in healthsync changed or deleted.
  */
@@ -46,18 +52,62 @@ export default function MealsScreen() {
     unwrap(a.GET('/api/v1/charts/{tab}', { params: { path: { tab: 'meals' } } })),
   );
 
-  const refreshAll = () => Promise.all([reload(), charts.reload()]);
+  const today = localNowIso().slice(0, 10);
+  const [day, setDay] = useState(today);
+  /** Goes up with every change to the meals, so the day card loads its meals again. */
+  const [version, setVersion] = useState(0);
+  const days = useApi(
+    (a) => {
+      // A year around the day being shown, so paging back further still finds its totals.
+      const end = day < shiftDay(today, -DAYS_BACK) ? day : today;
+      const start = shiftDay(end, -DAYS_BACK);
+      return unwrap(a.GET('/api/v1/meals/days', { params: { query: { start, end } } }));
+    },
+    day < shiftDay(today, -DAYS_BACK) ? day : '',
+  );
+
+  const refreshAll = () => {
+    setVersion((v) => v + 1);
+    return Promise.all([reload(), charts.reload(), days.reload()]);
+  };
   const feedback = (at: 'form' | 'list' | number) => (
     <FeedbackBanner value={result?.at === at ? result.value : null} />
   );
 
   async function logMeal(body: MealIn) {
-    const res = await unwrap(api.POST('/api/v1/meals', { body }));
+    const res = await unwrap(api.POST('/api/v1/meals', { body: { ...body, more_to_come: false } }));
     // A second meal within 2 minutes is not stored. The form stays open and says so.
     setResult({ at: 'form', value: { ok: res.logged, message: res.message } });
     if (!res.logged) return;
     setAdding(false);
+    setDay(res.day.day);
     await refreshAll();
+  }
+
+  /** Save the meals read from one sentence. Their nutrition is worked out together, with the last. */
+  async function logMeals(bodies: MealIn[], saved: () => void) {
+    let done = 0;
+    try {
+      for (const body of bodies) {
+        const more_to_come = done < bodies.length - 1;
+        const res = await unwrap(api.POST('/api/v1/meals', { body: { ...body, more_to_come } }));
+        if (!res.logged) throw new ApiError(res.message, 409, 'duplicate');
+        done += 1;
+        saved();
+        if (more_to_come) continue;
+        const message =
+          done > 1 && res.meal.est_kcal !== null
+            ? `${done} meals logged. Total for ${formatDate(res.day.day)}: ${nutritionLine(res.day)}.`
+            : done > 1
+              ? `${done} meals logged. ${res.message}`
+              : res.message;
+        setResult({ at: 'form', value: { ok: true, message } });
+        setAdding(false);
+        setDay(res.day.day);
+      }
+    } finally {
+      if (done) await refreshAll();
+    }
   }
 
   async function changeMeal(id: number, body: MealIn) {
@@ -90,11 +140,13 @@ export default function MealsScreen() {
   return (
     <Screen
       title="Meals"
-      subtitle="Each logged meal with the glucose before it and its peak within 2 hours."
+      subtitle="What you ate, its estimated calories and nutrients, and the glucose around it."
       loading={loading && !data}
       refreshing={refreshing}
       onRefresh={() => {
         void charts.reload();
+        void days.reload();
+        setVersion((v) => v + 1);
         return reload({ refreshing: true });
       }}
     >
@@ -105,6 +157,10 @@ export default function MealsScreen() {
             photo
             saveLabel="Log meal"
             onSave={logMeal}
+            onSaveAll={logMeals}
+            read={async (text) =>
+              (await unwrap(api.POST('/api/v1/meals/read-text', { body: { text } }))).meals
+            }
             onCancel={() => {
               setAdding(false);
               setResult(null);
@@ -121,6 +177,16 @@ export default function MealsScreen() {
         />
       )}
       {feedback('form')}
+      {days.error ? <ErrorBanner message={days.error} onRetry={() => days.reload()} /> : null}
+      {days.data ? (
+        <MealDayCard
+          day={day}
+          today={today}
+          total={days.data.find((d) => d.day === day)}
+          version={version}
+          onDay={setDay}
+        />
+      ) : null}
       {charts.error ? <ErrorBanner message={charts.error} onRetry={() => charts.reload()} /> : null}
       {charts.data?.specs.length ? (
         <>
@@ -176,6 +242,7 @@ export default function MealsScreen() {
                     `, rise ${formatNumber(m.rise_mg_dl)} mg/dL`}
                 {m.carbs_g ? `. ${formatNumber(m.carbs_g)} g carbs logged` : ''}
               </AppText>
+              <MealEstimate meal={m} />
               {feedback(m.id)}
               {editing === m.id ? (
                 <MealForm

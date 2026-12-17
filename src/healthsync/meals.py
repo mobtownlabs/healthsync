@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from healthsync.db import dedupe
 from healthsync.db.dedupe import EVENT_WINDOW, LOGGED_MEAL_SOURCES, MEAL_WINDOW
 from healthsync.db.models import HealthEvent, session_scope
+from healthsync.words import count
 
 log = logging.getLogger(__name__)
 
@@ -74,6 +75,7 @@ def _forget_estimates(meal: HealthEvent, tags: bool = True) -> None:
     """Have the meal's nutrition, and with `tags` its food tags, worked out again."""
     if tags:
         meal.food_tags = None
+    meal.est_foods = None
     meal.est_kcal = meal.est_carbs_g = meal.est_protein_g = meal.est_fat_g = meal.est_fiber_g = None
 
 
@@ -341,21 +343,49 @@ def _read(meal_id: int) -> dict:
         return row(s.scalar(select(HealthEvent).where(HealthEvent.id == meal_id)))
 
 
-def log_and_group(description: str, when: datetime | None, carbs_g: float | None, source: str) -> dict:
+def log_and_group(description: str, when: datetime | None, carbs_g: float | None, source: str, more_to_come: bool = False) -> dict:
     """Log a meal for the current user, then work out its foods and nutrition. The one way in for
-    Claude ("mcp"), the website ("web") and the app ("app")."""
+    Claude ("mcp"), the website ("web") and the app ("app"). With more_to_come the foods and
+    nutrition wait for the next meal, so that saving several takes one round of calls."""
     with session_scope() as s:
         meal, outcome = store(s, description, when, carbs_g, source)
         meal_id, ts, detail = meal.id, meal.ts, meal.detail
     if outcome == "duplicate":
         message = (f"A meal was already logged at {_clock(ts)}, within 2 minutes ({detail}). Nothing was added. "
                    "Change that meal, or pick another time.")
+        if not more_to_come:
+            _group()  # for the meals saved just before this one; with none waiting it makes no call
     else:
         message = f"Meal logged for {_clock(ts)}."
         if outcome == "joined":
             message += " It was already imported from Clarity, so the two are kept as one meal."
-        message += _group()
-    return {"logged": outcome != "duplicate", "duplicate": outcome == "duplicate", "message": message, "meal": _read(meal_id)}
+        message += "" if more_to_come else _group()
+    saved, day = _read(meal_id), _day(ts)
+    if outcome != "duplicate":
+        message += _estimate_words(saved, day)
+    return {"logged": outcome != "duplicate", "duplicate": outcome == "duplicate", "message": message, "meal": saved, "day": day}
+
+
+def _day(ts: datetime) -> dict:
+    from healthsync.queries import meal_days
+
+    with session_scope() as s:
+        return meal_days(s, ts.date(), ts.date())[0]
+
+
+def _estimate_words(meal: dict, day: dict) -> str:
+    """The meal's estimate and its day's totals as sentences, or nothing before there is an estimate."""
+
+    def words(kcal, carbs, protein, fat, fiber) -> str:
+        return f"{kcal:,.0f} calories, {carbs:.0f} g carbs, {protein:.0f} g protein, {fat:.0f} g fat, {fiber:.0f} g fiber"
+
+    if meal["est_kcal"] is None:
+        return ""
+    one = words(meal["est_kcal"], meal["carbs_used_g"], meal["est_protein_g"], meal["est_fat_g"], meal["est_fiber_g"])
+    total = words(day["kcal"], day["carbs_g"], day["protein_g"], day["fat_g"], day["fiber_g"])
+    missing = day["without_estimate"]
+    return (f" Estimate: {one}. Total for {date.fromisoformat(day['day']):%b %d}, {count(day['meals'], 'meal')}: {total}."
+            + (f" The total leaves out {count(missing, 'meal')} with no estimate." if missing else ""))
 
 
 def change_and_group(meal_id: int, **fields) -> dict | None:

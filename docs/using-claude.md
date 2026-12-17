@@ -33,6 +33,7 @@ Read-only tools are marked so Claude can use them without asking each time. Tool
 | `glucose_by_hour` | Glucose by hour of day, with percentiles |
 | `meal_responses` | Each meal with the glucose before, its 2-hour peak and rise, plus estimated calories and macronutrients |
 | `meal_trends` | Meals per day, week or month: calories, carbs, protein, fat and fiber per logged day, and how glucose responded |
+| `nutrition_by_day` | Total calories, carbs, protein, fat and fiber for each day with a logged meal |
 | `sleep_recovery` | Oura sleep, readiness, HRV, heart rate and temperature per night |
 | `activity` | Steps, active calories, stress and resting heart rate per day |
 | `workouts` | Workouts from Oura and Garmin, merged |

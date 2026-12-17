@@ -46,7 +46,9 @@ def rich(web):
     later = datetime(LATER.year, LATER.month, LATER.day, 7)
     night = (later - timedelta(hours=8), later)
     with session_scope() as s:
-        s.add(HealthEvent(ts=noon, kind="meal", detail="Lentil soup", food_tags=["lentil soup"], est_kcal=450, est_carbs_g=50.5,
+        s.add(HealthEvent(ts=noon, kind="meal", detail="Lentil soup", food_tags=["lentil soup"], est_kcal=450,
+                          est_foods=[{"food": "Lentil soup", "amount": "1 bowl", "kcal": 450, "carbs_g": 50.5, "protein_g": 20,
+                                      "fat_g": 10, "fiber_g": 9}], est_carbs_g=50.5,
                           est_protein_g=20, est_fat_g=12.5, est_fiber_g=9, source="app"))
         s.add(MedicationDose(ts=noon, drug="othermed", dose_mg=None, note="with food", source="app"))
         s.add(LabResult(collected=DAY, test="Panel", analyte="Example analyte", value="Negative"))
@@ -136,6 +138,7 @@ ANSWERS = {
     f"/glucose/trend?period=day&{SPAN}": lambda s: queries.glucose_by_period(s, START, END, "day"),
     f"/glucose/by-hour?{SPAN}": lambda s: queries.glucose_by_hour(s, START, END),
     f"/meals?{SPAN}": lambda s: queries.meal_responses(s, START, END),
+    f"/meals/days?{SPAN}": lambda s: queries.meal_days(s, START, END),
     f"/meals?without_glucose=true&{SPAN}": lambda s: queries.meal_responses(s, START, END, without_glucose=True),
     f"/meals/trends?period=month&{SPAN}": lambda s: {"note": queries.MEAL_TREND_NOTE, "period": "month",
                                                      "rows": queries.meal_trends(s, START, END, "month")},

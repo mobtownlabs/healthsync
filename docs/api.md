@@ -128,6 +128,8 @@ The server stores only these inputs. It writes the report from the current data 
 | `POST /meals/describe-photo` | Suggest a description from a photo of a meal. Nothing is saved |
 | `PATCH /meals/{id}` | Change a meal logged in healthsync. Send only the fields to change |
 | `DELETE /meals/{id}` | Delete a meal logged in healthsync |
+| `POST /meals/read-text` | Read meals and their times from a sentence. Nothing is saved |
+| `GET /meals/days` | Calories, carbs, protein, fat and fiber for each day with a meal (default 30 days) |
 | `GET /meals/trends?period=week` | Eating and meal responses per day, week or month |
 | `GET /sleep` | Sleep and recovery per night |
 | `GET /activity` | Steps, calories, stress and resting heart rate per day |
@@ -150,6 +152,10 @@ The server stores only these inputs. It writes the report from the current data 
 ### Logged meals
 
 `POST /meals` takes a `description` of up to 500 characters, `when` in local time (default now in the person's time zone, at most a day ahead) and `carbs_g` from 0 to 500. The meal is saved first. Then its foods, groups and nutrition are worked out with the person's own Anthropic key, which can take some seconds. If there is no key or Claude cannot be reached the meal is still saved, and `message` says so. A second meal within 2 minutes of one already logged comes back with `duplicate: true` and is not added.
+
+Each meal keeps its estimate in `est_kcal`, `est_carbs_g`, `est_protein_g`, `est_fat_g` and `est_fiber_g`, and food by food in `est_foods`, with the amount that was assumed. The meal's numbers are the sums of its foods. Meals estimated before 0.4.0 have an empty `est_foods`. The answer to `POST /meals` also has `day`, what that day's meals add up to, as `GET /meals/days` gives it. Totals are added up from the meals on every request, so they follow every change. Carbs use the counted grams when there are any, and `without_estimate` says how many meals the totals leave out. When saving several meals at once, send `more_to_come: true` with all but the last, so they are worked out together.
+
+`POST /meals/read-text` takes `{"text": "eggs and toast at 8, then a latte at 10"}`, up to 1000 characters, and answers with `meals`, each a `description`, `when`, `time_sure` and `carbs_g`. Claude reads it with the person's own Anthropic key and is sent only the text. The server works out the dates and takes the latest time that has passed. `when` is null when the text names no time, and `time_sure` is false when it is a guess. Show the meals for the person to check, then save each with `POST /meals`. Nothing is stored or logged. It fails with the same codes as a photo, except `read_failed` in place of `describe_failed`, and is limited to 60 a day.
 
 The same meal may also arrive from Dexcom Clarity, before or after it is logged. The two become one meal when they are within 2 minutes of each other, or within 30 minutes with descriptions that clearly overlap or with one that has none. The meal keeps the logged time, the logged carb count (Clarity's fills a blank) and the description that names more foods. Uploading the same export again changes nothing. After you change a meal, later uploads leave it as it is. Two meals logged in the same place are never combined beyond the 2 minute rule, so a snack and a meal 20 minutes apart both stay.
 
