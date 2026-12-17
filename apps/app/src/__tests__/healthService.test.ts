@@ -1,4 +1,5 @@
 import appConfig from '../../app.config';
+import easConfig from '../../eas.json';
 
 import { memoryBackend } from '@/auth/tokenStore';
 import { HC_MANIFEST_PERMISSIONS } from '@/health/catalog';
@@ -199,5 +200,30 @@ describe('app.config.ts', () => {
     const declared = [...(config.android?.permissions ?? [])].sort();
     expect(declared).toEqual([...HC_MANIFEST_PERMISSIONS].sort());
     expect(declared.every((p) => p.includes('.READ_'))).toBe(true);
+  });
+
+  describe('plain http', () => {
+    const FLAG = 'HEALTHSYNC_ALLOW_HTTP_FOR_TESTS';
+    const build = () => JSON.stringify(appConfig({ config: {} } as never));
+    afterEach(() => {
+      delete process.env[FLAG];
+      delete process.env.EAS_BUILD;
+    });
+
+    it('is refused by a normal build, which never mentions it', () => {
+      expect(build()).not.toMatch(/cleartext/i);
+    });
+
+    it('is allowed only for the Android test on an emulator', () => {
+      process.env[FLAG] = '1';
+      expect(build()).toContain('"usesCleartextTraffic":true');
+    });
+
+    it('can never be allowed in an EAS build, and eas.json does not ask for it', () => {
+      process.env[FLAG] = '1';
+      process.env.EAS_BUILD = 'true';
+      expect(build).toThrow('never in an EAS build');
+      expect(JSON.stringify(easConfig)).not.toContain(FLAG);
+    });
   });
 });

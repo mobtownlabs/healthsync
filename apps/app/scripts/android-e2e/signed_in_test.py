@@ -1,0 +1,399 @@
+"""Sign in to the release app on an emulator and use it, against a real server with made-up data.
+
+    python signed_in_test.py app.apk health-writer.apk
+
+The unit tests replace everything native, so this is what finds a build that breaks after sign-in:
+the browser tab, the secure store, the date and time pickers, notifications, Health Connect, and
+making and sharing a PDF. Each step checks the screen, and the server's database where something is
+stored. When a step fails the others still run, so one run shows everything that is broken.
+
+The app must be built with EXPO_PUBLIC_API_URL=http://localhost:8099 and
+HEALTHSYNC_ALLOW_HTTP_FOR_TESTS=1 (see app.config.ts). Screenshots, the screen's XML, logcat and
+the server's log go to $OUT, signed-in-test by default.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+import traceback
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import server
+from phone import APP, Failed, Node, Phone
+
+PORT = 8099  # what the test build was made to talk to
+CHROME = "com.android.chrome"
+WRITER = "ai.greenmountainsystems.healthsync.testwriter"
+OUT = Path(os.environ.get("OUT", "signed-in-test")).resolve()
+DATA = OUT / "server"
+
+
+def rows(sql: str, *args) -> list[tuple]:
+    """Read the server's own database."""
+    db = sqlite3.connect(f"file:{DATA}/healthsync.sqlite?mode=ro", uri=True, timeout=10)
+    try:
+        return db.execute(sql, args).fetchall()
+    finally:
+        db.close()
+
+
+def first(nodes: list[Node], *labels: str, pkg: str = "") -> Node | None:
+    return next((n for label in labels for n in nodes if n.says(label) and n.enabled and n.pkg.startswith(pkg)), None)
+
+
+# ---------------------------------------------------------------- the steps
+
+
+def sign_in(p: Phone) -> None:
+    """Through the real browser tab, with Chrome's own first-run questions."""
+    p.open_app()
+    p.tap(p.wait("the Sign in button", lambda ns: first(ns, "Sign in", pkg=APP)))
+
+    asked = set()
+
+    def login_page(nodes: list[Node]) -> Node | None:
+        field = next((n for n in nodes if n.pkg == CHROME and "EditText" in n.cls and not n.password), None)
+        heading = next((n for n in nodes if n.has("Sign in to the healthsync app")), None)
+        if field and heading:
+            return field
+        question = first(nodes, "Use without an account", "Stay signed out", "Accept & continue", "No thanks", "Not now", "Got it",
+                         pkg=CHROME)
+        if question:
+            asked.add(question.text or question.desc)
+            p.tap(question)
+        return None
+
+    p.type_into(p.wait("the sign-in page in the browser tab", login_page, 120), server.EMAIL)
+    print(f"  Chrome asked first: {', '.join(sorted(asked)) or 'nothing'}")
+    p.type_into(p.wait("the password field", lambda ns: next((n for n in ns if n.pkg == CHROME and n.password), None)), server.PASSWORD)
+    p.save("sign-in-page")
+    p.tap(p.wait("the page's Sign in button", lambda ns: next(
+        (n for n in ns if n.pkg == CHROME and n.says("Sign in") and "Button" in n.cls), None)))
+    p.wait("Home with the account's name", lambda ns: first(ns, "Hello, Testy", pkg=APP), 60)
+    if not rows("select 1 from oauth_grants where client_id = 'healthsync-app' and kind = 'refresh'"):
+        raise Failed("the server has no sign-in for the app")
+
+
+def every_screen(p: Phone) -> None:
+    """Every tab and every item under More, read to the footer, with the made-up data on it."""
+    p.go_to_tab("Home", "Hello, Testy")
+    p.read("Home", "Glucose in range", "Steps", "Recent doses", server.SCHEDULED_DRUG, "Open the readout")
+
+    p.go_to_tab("Charts")
+    p.read("Charts, Glucose", "Mean glucose", "Glucose by hour of day")
+    p.to_top("Charts")
+    p.tap_on("Body and fitness", "Charts")
+    p.wait("the body charts", lambda ns: next((n for n in p.content(ns) if n.says("Body fat") or n.says("Weight")), None))
+    p.read("Charts, Body and fitness", "Weight", "Systolic blood pressure", "Sleep")
+    p.to_top("Charts")
+    p.tap_on("Labs", "Charts")
+    p.wait("the lab charts", lambda ns: next((n for n in p.content(ns) if n.says("Hemoglobin A1c")), None))
+    p.read("Charts, Labs", "Hemoglobin A1c")
+
+    p.go_to_tab("Meals")
+    p.read("Meals", "Breakfast", "Test breakfast 1")
+
+    p.go_to_tab("Doses")
+    p.read("Doses", "Add a schedule", "Log a dose", "Logged doses", f"{server.SCHEDULED_DRUG} 2.50 mg")
+
+    p.go_to_tab("More")
+    p.read("More", "Sign out", "Notifications")
+    for item, expected in {
+        "Connections": ("Oura", "Garmin", "Health Connect", f"http://localhost:{PORT}/mcp"),
+        "Readout": ("Share as PDF", "Glucose", "Blood pressure", "Hemoglobin A1c"),
+        "Upload": ("Choose file", "History"),
+        "Profile": (server.EMAIL, "Save profile", "Change password", "Export my data"),
+        "Admin": ("People", server.EMAIL, "Create invite"),
+    }.items():
+        open_from_more(p, item)
+        p.read(item, *expected)
+
+    p.go_to_tab("More")
+    p.tap_on("Read the disclaimer", "More")
+    p.wait("the disclaimer", lambda ns: next((n for n in ns if n.pkg == APP and n.has("provided “as is”")), None))
+    p.read("the disclaimer", "not a medical device")
+    p.key("BACK")
+    p.wait("More again", lambda ns: first(ns, "Read the disclaimer", pkg=APP))
+
+
+def open_from_more(p: Phone, item: str) -> None:
+    p.go_to_tab("More")
+    p.tap_on(item, "More")
+    p.wait(f"{item} in place of More", lambda ns: first(ns, item, pkg=APP) if not first(ns, "Sign out", pkg=APP) or item == "Profile" else None)
+    p.to_top(item)
+
+
+def log_a_dose(p: Phone) -> None:
+    """Yesterday at 9:30 in the morning, chosen on Android's calendar and clock."""
+    when = (datetime.now(timezone.utc) - timedelta(days=1)).replace(hour=9, minute=30)
+    p.go_to_tab("Doses")
+    p.tap_on(server.LOGGED_DRUG, "Doses")
+    p.type_into(p.scroll_to("the dose field", lambda n: n.says("Dose in mg (optional)") and "EditText" in n.cls, "Doses"), "5")
+
+    p.tap(p.scroll_to("the date", lambda n: n.desc.startswith("When, date"), "Doses"))
+    day = re.compile(f"0?{when.day} {when:%B %Y}")
+
+    def on_calendar(nodes: list[Node]) -> Node | None:
+        found = next((n for n in nodes if day.fullmatch(n.desc)), None)
+        back = first(nodes, "Previous month")
+        if not found and back and any(re.fullmatch(r"\d\d? \w+ \d{4}", n.desc) for n in nodes):
+            p.tap(back)
+        return found
+
+    p.tap(p.wait(f"{when:%d %B} on the calendar", on_calendar))
+    p.save("date-picker")
+    press_ok(p)
+    p.wait("the chosen date", lambda ns: next((n for n in ns if n.desc.startswith("When, date") and f"{when:%b} {when.day}," in n.desc), None))
+
+    p.tap(p.scroll_to("the time", lambda n: n.desc.startswith("When, time"), "Doses"))
+    p.tap(p.wait("9 on the clock", lambda ns: next((n for n in ns if n.says("9") and "android:id/" not in n.id), None)))
+    p.tap(p.wait("30 on the clock", lambda ns: next((n for n in ns if n.says("30") and "android:id/" not in n.id), None)))
+    p.tap(p.wait("AM", lambda ns: next((n for n in ns if n.id == "android:id/am_label"), None)))
+    p.save("time-picker")
+    press_ok(p)
+    p.wait("the chosen time", lambda ns: next((n for n in ns if n.desc.startswith("When, time") and "09:30" in n.desc), None))
+
+    p.tap_on("Log dose", "Doses")
+    stored = p.wait_until("the dose on the server", lambda: rows(
+        "select ts, dose_mg, source from medication_doses where drug = ?", server.LOGGED_DRUG))
+    if len(stored) != 1 or not stored[0][0].startswith(f"{when:%Y-%m-%d} 09:30:00") or stored[0][1] != 5:
+        raise Failed(f"the server stored {stored}, not 5 mg at {when:%Y-%m-%d} 09:30")
+    print(f"  the server has {server.LOGGED_DRUG}, 5 mg, {stored[0][0][:16]}")
+    p.scroll_to("the dose in the list", lambda n: n.has(f"{server.LOGGED_DRUG} 5"), "Doses")
+    p.no_error_banner("Doses")
+
+
+def press_ok(p: Phone) -> None:
+    p.tap(p.wait("OK", lambda ns: next((n for n in ns if n.id == "android:id/button1"), None)))
+
+
+def reminders(p: Phone) -> None:
+    """A daily schedule, Android's own permission question, and alarms for the server's plan."""
+    p.go_to_tab("Doses")
+    p.tap_on("Add a schedule", "Doses")
+    p.wait("the schedule form", lambda ns: first(ns, "Repeats", pkg=APP))
+    p.tap_on("Add schedule", "Doses")
+    saved = p.wait_until("the schedule on the server", lambda: rows("select drug, pattern, time_of_day from medication_schedules"))
+    if saved != [(server.SCHEDULED_DRUG, "daily", "08:00")]:
+        raise Failed(f"the server stored {saved}")
+    p.to_top("Doses")
+    p.tap_on("Turn on reminders", "Doses")
+    ask = p.wait("Android's notification question", lambda ns: next(
+        (n for n in ns if n.id.endswith(":id/permission_allow_button")), None))
+    p.save("notification-question")
+    p.tap(ask)
+    p.wait_until("the reminder card to go", lambda: not first(p.nodes(), "Turn on reminders"))
+
+    def alarms() -> set[int]:
+        found = re.findall(rf"Alarm\{{\S+ type \d+ origWhen (\d+) whenElapsed -?\d+ {re.escape(APP)}\}}", p.shell("dumpsys", "alarm"))
+        return {int(ms) // 1000 for ms in found}
+
+    plan = reminder_plan()
+    if len(plan) < 7:
+        raise Failed(f"the server plans only {len(plan)} reminders for a daily dose")
+    try:
+        p.wait_until("Android alarms for every reminder", lambda: plan <= alarms())
+    except Failed as exc:
+        raise Failed(f"{exc}. The server plans {sorted(plan)}, Android has {sorted(alarms())}") from None
+    print(f"  Android will wake the app for all {len(plan)} planned reminders")
+    p.no_error_banner("Doses")
+
+
+def reminder_plan() -> set[int]:
+    """What the server tells the app to remind of, in seconds since 1970."""
+    os.environ.update(server.settings_env(DATA, PORT))
+    from healthsync import schedules, tenancy
+    from healthsync.db.models import session_scope
+
+    user_id = rows("select id from users where email = ?", server.EMAIL)[0][0]
+    with tenancy.as_user(user_id), session_scope() as s:
+        return {int(datetime.fromisoformat(r["at"]).timestamp()) for row in schedules.status(s)["schedules"] for r in row["reminders"]}
+
+
+def write_health_records(p: Phone, steps: int) -> None:
+    """Another app on the phone (health-writer/) puts records in Health Connect."""
+    p.adb("logcat", "-c", "-b", "main")
+    p.shell("am", "start", "-W", "-n", f"{WRITER}/.WriterActivity", "--ei", "steps", str(steps))
+
+    def answer() -> str:
+        log = p.adb("logcat", "-d", "-s", "HealthWriter")
+        if "FAILED" in log:
+            raise Failed(f"could not add records to Health Connect. {log}")
+        return "wrote" if "WROTE" in log else ""
+
+    p.wait_until("the test records in Health Connect", answer)
+
+
+def health_connect(p: Phone) -> None:
+    """Real records, Android's own permission screens, and the rows they become on the server."""
+    write_health_records(p, 4321)
+    p.open_app()
+    open_from_more(p, "Connections")
+    p.tap_on("Connect Health Connect", "Connections")
+    p.tap_on("Continue", "Connections")
+    seen: set[str] = set()
+
+    def granted(nodes: list[Node]) -> Node | None:
+        done = next((n for n in nodes if n.pkg == APP and n.text.startswith("Allowed to read")), None)
+        dialog = [n for n in nodes if "healthconnect" in n.pkg]
+        if done and not dialog:
+            return done
+        if dialog:
+            if len(seen) < 6:
+                seen.add(next((n.text for n in dialog if n.text), ""))
+            switches = [n for n in dialog if "Switch" in n.cls]
+            off = next((n for n in switches if not n.checked), None)
+            button = first(dialog, "Get started", "Allow")
+            if button and button.text == "Get started":
+                p.tap(button)
+            elif off:
+                p.tap(off)
+            elif button:
+                p.save(f"health-connect-question-{len(seen)}")
+                p.tap(button)
+        return None
+
+    allowed = p.wait("Health Connect's permissions, allowed", granted, 120)
+    for label in ("Steps", "Heart rate", "Weight", "Blood pressure", "Sleep"):
+        if label not in allowed.text:
+            raise Failed(f'{label} was allowed, but the app says "{allowed.text}"')
+
+    expected = {("steps", 4321.0), ("weight", 176.37), ("blood_pressure", 121.0), ("resting_heart_rate", 57.0)}
+    wait_for_samples(p, expected)
+    p.scroll_to("the sync's result", lambda n: n.has("Last sync") and n.has("4 new"), "Connections")
+    p.no_error_banner("Connections")
+
+    # A record added later goes through Health Connect's list of changes instead of the first read.
+    write_health_records(p, 1234)
+    p.open_app()
+    p.tap_on("Sync now", "Connections")
+    wait_for_samples(p, {("steps", 1234.0)})
+    p.no_error_banner("Connections")
+
+
+def wait_for_samples(p: Phone, expected: set[tuple[str, float]]) -> None:
+    def stored() -> set[tuple[str, float]]:
+        return set(rows("select type, value from phone_samples where platform = 'health_connect'"))
+
+    try:
+        p.wait_until("the records on the server", lambda: expected <= stored(), 90)
+    except Failed as exc:
+        raise Failed(f"{exc}. Expected {sorted(expected)}, the server has {sorted(stored())}") from None
+    print(f"  the server has {sorted(expected)} from Health Connect")
+
+
+def share_readout(p: Phone) -> None:
+    """The PDF is made on the phone and Android's share sheet opens with it."""
+    open_from_more(p, "Readout")
+    p.tap_on("Share as PDF", "Readout")
+    p.wait_until("the share sheet", lambda: "Chooser" in p.in_front(), 60)
+    p.wait("the PDF in the share sheet", lambda ns: next((n for n in ns if n.has("healthsync-readout")), None))
+    p.save("share-sheet")
+    p.key("BACK")
+    p.wait("Readout after closing the share sheet", lambda ns: first(ns, "Share as PDF", pkg=APP))
+    p.no_error_banner("Readout")
+
+
+def stay_signed_in_then_sign_out(p: Phone) -> None:
+    """The stored sign-in survives a restart, and Sign out ends it."""
+    p.shell("am", "force-stop", APP)
+    p.open_app()
+    p.wait("Home after closing and reopening", lambda ns: first(ns, "Hello, Testy", pkg=APP))
+    p.go_to_tab("More")
+    p.tap_on("Sign out", "More")
+    p.wait("the welcome screen", lambda ns: first(ns, "Sign in", pkg=APP))
+
+
+STEPS = [sign_in, every_screen, log_a_dose, reminders, health_connect, share_readout, stay_signed_in_then_sign_out]
+
+
+# ---------------------------------------------------------------- running them
+
+
+def set_up_phone(p: Phone, app_apk: str, writer_apk: str) -> None:
+    p.adb("uninstall", APP, check=False)
+    p.adb("install", "-r", app_apk)
+    p.adb("install", "-r", writer_apk)
+    for kind in ("STEPS", "WEIGHT", "BLOOD_PRESSURE", "RESTING_HEART_RATE"):
+        p.shell("pm", "grant", WRITER, f"android.permission.health.WRITE_{kind}")
+    p.adb("reverse", f"tcp:{PORT}", f"tcp:{PORT}")
+    # A slow emulator's own apps may freeze. Their dialogs would cover the app, whose crashes and
+    # freezes are read from the log instead.
+    p.shell("settings", "put", "global", "hide_error_dialogs", "1")
+    p.adb("logcat", "-b", "all", "-c", check=False)
+
+
+def run(p: Phone) -> list[str]:
+    failures = []
+    for number, step in enumerate(STEPS, 1):
+        name = step.__name__.replace("_", " ")
+        print(f"--- {number}. {name}", flush=True)
+        started = time.monotonic()
+        try:
+            step(p)
+            p.no_crash(f"during {name}")
+        except Exception as exc:
+            if not isinstance(exc, Failed):
+                traceback.print_exc()
+            failures.append(f"{name}. {exc}")
+            print(f"FAILED {failures[-1]}", flush=True)
+            for save in (p.save, lambda to: save_logs(p, to)):
+                try:
+                    save(f"{number}-failed")
+                except Exception as again:
+                    print(f"  could not save the evidence, {again}")
+            if step is sign_in:
+                break  # nothing after it can work
+            p.adb("logcat", "-b", "all", "-c", check=False)
+            p.shell("am", "force-stop", APP, check=False)
+            p.open_app()
+        else:
+            p.save(f"{number}-passed")
+            print(f"ok, {time.monotonic() - started:.0f} seconds", flush=True)
+    return failures
+
+
+def save_logs(p: Phone, name: str) -> None:
+    (OUT / f"{name}-logcat.txt").write_text(p.adb("logcat", "-d", check=False))
+    crash = p.adb("logcat", "-b", "crash", "-d", check=False)
+    if APP in crash:
+        (OUT / f"{name}-crash.txt").write_text(crash)
+        print(crash[-6000:])
+
+
+def main() -> None:
+    app_apk, writer_apk = sys.argv[1:]
+    OUT.mkdir(parents=True, exist_ok=True)
+    with open(OUT / "server.log", "w") as log:
+        srv = subprocess.Popen([sys.executable, str(Path(server.__file__)), "--dir", str(DATA), "--port", str(PORT)],
+                               stdout=log, stderr=subprocess.STDOUT)
+        try:
+            for _ in range(120):
+                if "READY" in (OUT / "server.log").read_text():
+                    break
+                if srv.poll() is not None:
+                    break
+                time.sleep(0.5)
+            else:
+                srv.terminate()
+            if srv.poll() is not None:
+                raise SystemExit((OUT / "server.log").read_text())
+            phone = Phone(OUT)
+            set_up_phone(phone, app_apk, writer_apk)
+            failures = run(phone)
+        finally:
+            srv.terminate()
+            srv.wait(20)
+    if failures:
+        raise SystemExit("\nFAILED\n" + "\n".join(f"  {f}" for f in failures))
+    print("\nPASSED")
+
+
+if __name__ == "__main__":
+    main()

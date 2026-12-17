@@ -30,6 +30,19 @@ const HEALTH_CONNECT_PERMISSIONS = [
 // Real hostnames never go in this file, because the repository is public.
 const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? '';
 
+// Android refuses plain http in a release build, and it must stay that way: sign-in and health data
+// go over the connection. Only the emulator test (.github/workflows/android.yml) sets this, to
+// reach a server on the same machine.
+function allowHttp(): boolean {
+  if (process.env.HEALTHSYNC_ALLOW_HTTP_FOR_TESTS !== '1') return false;
+  if (process.env.EAS_BUILD) {
+    throw new Error(
+      'HEALTHSYNC_ALLOW_HTTP_FOR_TESTS is for the emulator test, never in an EAS build.',
+    );
+  }
+  return true;
+}
+
 // Files other apps can send to healthsync ("Open in healthsync", Share). They open the Upload
 // screen, where the person confirms before anything is uploaded (src/lib/incomingFile.ts).
 const SHARED_MIME_TYPES = ['text/csv', 'text/comma-separated-values', 'application/pdf'];
@@ -110,7 +123,13 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // that literally. Before turning it on, run a release build on a phone.
     [
       'expo-build-properties',
-      { android: { minSdkVersion: 26, enableMinifyInReleaseBuilds: false } },
+      {
+        android: {
+          minSdkVersion: 26,
+          enableMinifyInReleaseBuilds: false,
+          ...(allowHttp() ? { usesCleartextTraffic: true } : {}),
+        },
+      },
     ],
     // Android Share sends the file in a way Linking cannot see; this hands it over as Open with.
     // It also sends Health Connect's privacy links to the in-app explanation screen.
