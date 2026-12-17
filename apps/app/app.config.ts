@@ -38,7 +38,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'healthsync',
   slug: 'healthsync',
-  version: '0.2.0',
+  version: '0.2.1',
   orientation: 'default',
   icon: './assets/images/icon.png',
   // healthsync://auth/callback (sign-in) and healthsync://oura/callback (connecting Oura) depend on it.
@@ -103,7 +103,15 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // and the Android 14 VIEW_PERMISSION_USAGE activity alias, both to MainActivity.
     'react-native-health-connect',
     // Health Connect needs Android 8 (API 26) or later.
-    ['expo-build-properties', { android: { minSdkVersion: 26 } }],
+    //
+    // R8 stays off. It removed the constructor of WorkManager's Room database, which Android
+    // creates by name at startup, so 0.2.0 crashed on every launch. Room 2.6.1 (what WorkManager
+    // 2.10.5 uses) keeps the class but not its constructor, and the Android Gradle plugin 9 takes
+    // that literally. Before turning it on, run a release build on a phone.
+    [
+      'expo-build-properties',
+      { android: { minSdkVersion: 26, enableMinifyInReleaseBuilds: false } },
+    ],
     // Android Share sends the file in a way Linking cannot see; this hands it over as Open with.
     // It also sends Health Connect's privacy links to the in-app explanation screen.
     './plugins/with-incoming-intents',
