@@ -420,15 +420,43 @@ export interface paths {
         };
         /**
          * Meals with their glucose response
-         * @description Pre-meal glucose, 2 hour peak, rise and minutes to peak, with estimated nutrition. Default last 30 days.
+         * @description Pre-meal glucose, 2 hour peak, rise and minutes to peak, with estimated nutrition. Default last 30 days. `logged_here` is true for meals logged in healthsync, which can be changed and deleted by `id`.
          */
         get: operations["meals"];
         put?: never;
-        post?: never;
+        /**
+         * Log a meal
+         * @description Foods and nutrition are worked out with the person's own Anthropic key. The meal is saved whether or not that works, and message says so. A meal already imported from Clarity is joined rather than added twice.
+         */
+        post: operations["log_meal"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meals/{meal_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a logged meal
+         * @description Only meals logged in healthsync can be deleted, not imported ones.
+         */
+        delete: operations["delete_meal"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a logged meal
+         * @description Send only the fields to change. Only meals logged in healthsync can be changed, not imported ones.
+         */
+        patch: operations["update_meal"];
         trace?: never;
     };
     "/api/v1/meals/trends": {
@@ -1886,6 +1914,45 @@ export interface components {
              */
             link: string | null;
         };
+        /** LoggedMeal */
+        LoggedMeal: {
+            /** Id */
+            id: number;
+            /**
+             * Ts
+             * @description Local time, YYYY-MM-DDTHH:MM
+             */
+            ts: string;
+            /** Description */
+            description: string;
+            /**
+             * Carbs G
+             * @description Carbs the person counted
+             */
+            carbs_g: number | null;
+            /** Food Tags */
+            food_tags: string[];
+            /** Est Kcal */
+            est_kcal: number | null;
+            /** Est Carbs G */
+            est_carbs_g: number | null;
+            /** Est Protein G */
+            est_protein_g: number | null;
+            /** Est Fat G */
+            est_fat_g: number | null;
+            /** Est Fiber G */
+            est_fiber_g: number | null;
+            /**
+             * Carbs Used G
+             * @description The counted carbs, or the estimate when there are none
+             */
+            carbs_used_g: number | null;
+            /**
+             * Source
+             * @description Where it was logged: web, app or mcp (Claude)
+             */
+            source: string;
+        };
         /** Me */
         Me: {
             /** Id */
@@ -1942,6 +2009,60 @@ export interface components {
             has_api_key: boolean;
             /** Terms Version */
             terms_version: string | null;
+        };
+        /** MealIn */
+        MealIn: {
+            /**
+             * Description
+             * @description What was eaten, in a few words
+             */
+            description: string;
+            /**
+             * When
+             * @description Local time, e.g. 2026-12-05T12:30. Default now
+             * @default null
+             */
+            when: string | null;
+            /**
+             * Carbs G
+             * @description Carbs in grams, if counted
+             * @default null
+             */
+            carbs_g: number | null;
+        };
+        /** MealLogged */
+        MealLogged: {
+            /** Logged */
+            logged: boolean;
+            /**
+             * Duplicate
+             * @description True when a meal was already logged here within 2 minutes; nothing was added
+             */
+            duplicate: boolean;
+            /** Message */
+            message: string;
+            /** @description The meal as stored, or the earlier one when duplicate is true */
+            meal: components["schemas"]["LoggedMeal"];
+        };
+        /** MealPatch */
+        MealPatch: {
+            /**
+             * Description
+             * @default null
+             */
+            description: string | null;
+            /**
+             * When
+             * @description Local time
+             * @default null
+             */
+            when: string | null;
+            /**
+             * Carbs G
+             * @description null clears the carb count
+             * @default null
+             */
+            carbs_g: number | null;
         };
         /** MealTrends */
         MealTrends: {
@@ -3798,6 +3919,8 @@ export interface operations {
                 /** @description Last day, YYYY-MM-DD. Default today */
                 end?: string | null;
                 sort?: "time" | "rise";
+                /** @description Also list meals with no glucose readings around them, such as one just logged. Their glucose values are null */
+                without_glucose?: boolean;
             };
             header?: never;
             path?: never;
@@ -3825,6 +3948,141 @@ export interface operations {
             };
             /** @description Missing, expired or wrong access token */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    log_meal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MealIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MealLogged"];
+                };
+            };
+            /** @description The request is not valid; message says why */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_meal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_meal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MealPatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoggedMeal"];
+                };
+            };
+            /** @description The request is not valid; message says why */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

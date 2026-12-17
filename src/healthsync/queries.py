@@ -166,8 +166,11 @@ def glucose_by_hour(session: Session, start: date, end: date) -> list[dict]:
 # ---------------------------------------------------------------- meals
 
 
-def meal_responses(session: Session, start: date, end: date, window_min: int = 120) -> list[dict]:
-    """Each logged meal with its pre-meal glucose, 2-hour peak and rise."""
+def meal_responses(session: Session, start: date, end: date, window_min: int = 120, without_glucose: bool = False) -> list[dict]:
+    """Each logged meal with its pre-meal glucose, 2-hour peak and rise. Meals with no readings before
+    or after are left out, unless without_glucose, which lists them with those values empty."""
+    from healthsync.db.dedupe import LOGGED_MEAL_SOURCES
+
     meals = session.scalars(
         select(HealthEvent)
         .where(
@@ -182,24 +185,32 @@ def meal_responses(session: Session, start: date, end: date, window_min: int = 1
         rows = _readings(session, m.ts - timedelta(minutes=15), m.ts + timedelta(minutes=window_min))
         before = [r.mg_dl for r in rows if r.ts <= m.ts]
         after = [r for r in rows if r.ts > m.ts]
-        if not before or not after:
+        measured = bool(before and after)
+        if not measured and not without_glucose:
             continue
-        base = before[-1]
-        peak = max(after, key=lambda r: r.mg_dl)
+        base = before[-1] if measured else None
+        peak = max(after, key=lambda r: r.mg_dl) if measured else None
         out.append(
             {
+                "id": m.id,
+                "logged_here": m.source in LOGGED_MEAL_SOURCES,  # so the person can change or delete it
                 "ts": m.ts.isoformat(timespec="minutes"),
                 "description": m.detail,
                 "food_tags": m.food_tags or [],
                 "carbs_g": m.carbs_g,
                 **meal_nutrition(m),
                 "pre_mg_dl": base,
-                "peak_mg_dl": peak.mg_dl,
-                "rise_mg_dl": round(peak.mg_dl - base, 1),
-                "minutes_to_peak": int((peak.ts - m.ts).total_seconds() // 60),
+                "peak_mg_dl": peak.mg_dl if measured else None,
+                "rise_mg_dl": round(peak.mg_dl - base, 1) if measured else None,
+                "minutes_to_peak": int((peak.ts - m.ts).total_seconds() // 60) if measured else None,
             }
         )
     return out
+
+
+def largest_rise_first(meals: list[dict]) -> list[dict]:
+    """meal_responses rows by rise, those without glucose last."""
+    return sorted(meals, key=lambda r: (r["rise_mg_dl"] is None, -(r["rise_mg_dl"] or 0)))
 
 
 def meal_nutrition(m: HealthEvent) -> dict:
@@ -223,7 +234,7 @@ def _period_key(d: date, period: str) -> date:
 
 
 MEAL_TREND_NOTE = (
-    "Intake figures come only from meals logged in the glucose app, so they are per logged day and "
+    "Intake figures come only from logged meals, so they are per logged day and "
     "undercount days when meals went unlogged; compare meals_per_logged_day before reading a drop in "
     "calories as eating less, and prefer the per-meal figures when logging was uneven. Calories, protein, fat and fiber are estimated from the meal descriptions; "
     "carbs use the logged count when there is one, otherwise the estimate. Glucose response uses meals "

@@ -31,7 +31,7 @@ READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 
 def instructions(settings=None) -> str:
     return """The signed-in user's personal health data: Stelo CGM glucose (every 5 min), meals logged in
-Stelo with descriptions (with estimated calories and macros; meal_trends shows them over time), Oura sleep/readiness/HRV/activity/blood oxygen, Garmin steps, intensity
+Stelo or healthsync with descriptions (with estimated calories and macros; meal_trends shows them over time), Oura sleep/readiness/HRV/activity/blood oxygen, Garmin steps, intensity
 minutes, VO2 max, weight and body composition, blood pressure, medication doses and lab results.
 The healthsync phone app may also send Apple Health or Health Connect data. The tools already merge it,
 one source per day (Oura then Garmin for sleep, HRV and heart rate, Garmin for steps and weight,
@@ -45,7 +45,8 @@ or a cuff not synced automatically) go to add_blood_pressure. To prepare for a d
 ("get me ready for my endocrinology appointment"), call visit_readout and summarize it for a
 clinician without diagnosing. To make a PDF report to bring along, call make_visit_report. For "when is my next dose?" or "how long since my last dose?", call
 dose_schedule: it gives each scheduled drug's last dose, next due time (in the user's time zone) and
-whether it is due or overdue. This is personal health information, not for sharing."""
+whether it is due or overdue. When the user says what they ate, or shares a photo of a meal, and wants it
+logged, call log_meal. This is personal health information, not for sharing."""
 
 
 def _d(value: str | None, default: date) -> date:
@@ -156,15 +157,17 @@ input,button{{font:inherit;width:100%;padding:10px;margin-top:8px;box-sizing:bor
             return queries.glucose_by_hour(s, a, b)
 
     @server.tool(annotations=READ)
-    def meal_responses(start: str | None = None, end: str | None = None, sort: str = "time") -> list[dict]:
+    def meal_responses(start: str | None = None, end: str | None = None, sort: str = "time",
+                       without_glucose: bool = False) -> list[dict]:
         """Logged meals with pre-meal glucose, 2-hour peak, rise and minutes to peak, plus
         estimated calories, carbs, protein, fat and fiber (estimates from the description;
         carbs_used_g is the logged carb count when there is one).
-        sort: 'time' or 'rise' (largest rise first). Default last 30 days."""
+        sort: 'time' or 'rise' (largest rise first). Meals with no glucose readings around them, such
+        as one just logged, are left out unless without_glucose is true. Default last 30 days."""
         a, b = _range(start, end, 30)
         with session_scope() as s:
-            rows = queries.meal_responses(s, a, b)
-        return sorted(rows, key=lambda r: -r["rise_mg_dl"]) if sort == "rise" else rows
+            rows = queries.meal_responses(s, a, b, without_glucose=without_glucose)
+        return queries.largest_rise_first(rows) if sort == "rise" else rows
 
     @server.tool(annotations=READ)
     def meal_trends(start: str | None = None, end: str | None = None, period: str = "week") -> dict:
@@ -238,6 +241,25 @@ input,button{{font:inherit;width:100%;padding:10px;margin-top:8px;box-sizing:bor
         ts = datetime.fromisoformat(when)
         with session_scope() as s:
             return queries.log_dose(s, drug, ts, dose_mg, note, source="mcp")
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True))
+    def log_meal(description: str, when: str | None = None, carbs_g: float | None = None) -> dict:
+        """Record a meal or snack the user ate. `description` names the foods in a few words, with amounts
+        when known, e.g. 'Two eggs, rye toast with butter, black coffee'. If the user shares a photo of the
+        meal, describe what you see and pass that description; ask when something important is unclear.
+        healthsync never receives or stores the photo. `when` is ISO local time in the user's time zone,
+        e.g. 2026-12-05T12:30; leave it out for now. `carbs_g` is only for a count the user gives or reads
+        from a label. Do not estimate it, because healthsync estimates nutrition itself.
+        Log everything from one sitting as one meal. If a meal was already logged within 2 minutes, nothing
+        is added and the result has duplicate=true with that meal; tell the user rather than retrying. A
+        meal that also came from Dexcom Clarity is kept as one. Meals are changed or deleted on the
+        healthsync website or app. Tell the user what `message` says."""
+        from healthsync import meals
+
+        try:
+            return meals.log_and_group(description, datetime.fromisoformat(when) if when else None, carbs_g, "mcp")
+        except ValueError as exc:
+            return {"logged": False, "error": str(exc)}
 
     @server.tool(annotations=READ)
     def lab_results(analyte: str | None = None) -> list[dict]:

@@ -36,6 +36,7 @@ cd infra && npm ci && npx cdk synth
 | Every read query, shared by the web app and Claude's tools | `src/healthsync/queries.py` |
 | Chart specs and healthy ranges | `charts.py`, `lab_references.py`, `body_references.py` |
 | Meal grouping and nutrition estimates with Claude | `src/healthsync/meal_tags.py` |
+| Logging meals, and joining them to the same meal from Clarity | `src/healthsync/meals.py` |
 | Web app (Flask) | `src/healthsync/web/` |
 | Claude connector (MCP server with OAuth 2.1, also the app's sign-in) | `src/healthsync/mcp_server/` |
 | JSON API for the app, and its OpenAPI document (see [App API](api.html)) | `src/healthsync/web/api.py`, `apps/api/openapi.json` |

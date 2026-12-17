@@ -15,7 +15,15 @@ import pytest
 from starlette.testclient import TestClient
 
 from healthsync import accounts, meal_tags, tenancy
-from healthsync.db.models import GlucoseReading, LabResult, MedicationDose, OAuthGrant, Upload, session_scope
+from healthsync.db.models import (
+    GlucoseReading,
+    HealthEvent,
+    LabResult,
+    MedicationDose,
+    OAuthGrant,
+    Upload,
+    session_scope,
+)
 from healthsync.mcp_server.oauth import APP_CLIENT_ID, SCOPE, OwnerOAuthProvider, api_resource
 from tests.conftest import TEST_EMAIL, TEST_PASSWORD
 from tests.test_uploads import CLARITY, LABS
@@ -347,6 +355,50 @@ def test_doses_labs_and_blood_pressure(web, db):
     kinds = [u["kind"] for u in web.get("/api/v1/uploads", headers=h).json["uploads"]]
     assert kinds == ["bp_app", "labs_app"]
     assert web.get("/api/v1/uploads", headers=h).json["log_kinds"]["labs_app"] == "Lab results from the app"
+
+
+def test_meals_log_change_and_delete(web, two_users, monkeypatch):
+    monkeypatch.setattr(meal_tags, "api_key_for_current_user", lambda: "")
+    h, other = _h(_token(1)["access"]), _h(_token(two_users)["access"])
+    when = (datetime.now() - timedelta(minutes=50)).strftime("%Y-%m-%dT%H:%M")
+    r = web.post("/api/v1/meals", headers=h, json={"description": " Lentil  soup ", "when": when, "carbs_g": 30})
+    assert r.status_code == 200 and r.json["logged"] is True and "Profile" in r.json["message"]
+    meal = r.json["meal"]
+    assert (meal["description"], meal["ts"], meal["carbs_g"], meal["source"]) == ("Lentil soup", when, 30, "app")
+    again = web.post("/api/v1/meals", headers=h, json={"description": "Lentil soup", "when": when}).json
+    assert again["duplicate"] is True and again["meal"]["id"] == meal["id"]
+    for bad in ({"description": ""}, {"description": "x" * 501}, {"description": "Soup", "carbs_g": -1}, {"when": when},
+                {"description": "Soup", "when": "2999-01-01T12:00"}, {"description": "Soup", "photo": "x"}):
+        r = web.post("/api/v1/meals", headers=h, json=bad)
+        assert r.status_code == 400 and r.json["error"]["message"], bad
+    assert web.post("/api/v1/meals", json={"description": "Soup"}).status_code == 401
+
+    listed = web.get("/api/v1/meals", headers=h).json
+    assert [(m["id"], m["logged_here"]) for m in listed] == [(meal["id"], True)] and listed[0]["rise_mg_dl"] is not None
+    far = web.post("/api/v1/meals", headers=h, json={"description": "Apple", "when": f"{datetime.now() - timedelta(days=3):%Y-%m-%dT12:00}"})
+    assert len(web.get("/api/v1/meals", headers=h).json) == 1
+    both = web.get("/api/v1/meals?sort=rise&without_glucose=true", headers=h).json
+    assert [m["description"] for m in both] == ["Lentil soup", "Apple"] and both[1]["rise_mg_dl"] is None
+
+    url = f"/api/v1/meals/{meal['id']}"
+    for method in (web.patch, web.delete):  # another user's meal, and no meal at all
+        assert method(url, headers=other, json={"description": "Mine"}).status_code == 404
+        assert method("/api/v1/meals/999999", headers=h, json={}).status_code == 404
+        assert method("/api/v1/meals/nope", headers=h, json={}).status_code == 404
+    assert web.get("/api/v1/meals?without_glucose=true", headers=other).json == []
+    r = web.patch(url, headers=h, json={"carbs_g": None})
+    assert r.status_code == 200 and r.json["carbs_g"] is None and r.json["description"] == "Lentil soup"
+    assert web.patch(url, headers=h, json={"description": "  "}).status_code == 400
+    assert web.delete(url, headers=h).json == {"message": "Meal deleted."}
+    assert web.delete(url, headers=h).status_code == 404
+    with tenancy.as_user(1), session_scope() as s:
+        s.add(HealthEvent(ts=datetime.now(), kind="meal", detail="Imported", source="clarity_pdf"))
+        s.flush()
+        imported = s.query(HealthEvent.id).filter_by(source="clarity_pdf").scalar()
+    for method in (web.patch, web.delete):
+        r = method(f"/api/v1/meals/{imported}", headers=h, json={"description": "Mine"})
+        assert r.status_code == 400 and "Clarity" in r.json["error"]["message"]
+    assert far.status_code == 200
 
 
 def test_uploads_use_the_web_import(web, db):

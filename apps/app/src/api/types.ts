@@ -7,6 +7,10 @@ export type Role = Me['role'];
 export type Dashboard = S['Dashboard'];
 export type Dose = S['Dose'];
 export type DoseLogged = S['DoseLogged'];
+
+/** Meals logged in healthsync. */
+export type MealIn = S['MealIn'];
+
 export type UploadRecord = S['UploadRecord'];
 export type SyncSource = S['SyncSource'];
 export type Light = S['Light'];

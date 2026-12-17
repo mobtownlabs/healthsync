@@ -47,6 +47,7 @@ Read-only tools are marked so Claude can use them without asking each time. Tool
 | `upload_history` | Recent uploads and imports |
 | `run_sql` | A read-only SQL query over your own data, for questions no other tool answers |
 | `log_dose` | Adds a dose (adds data) |
+| `log_meal` | Adds a meal from what you tell Claude, or from its description of a photo you share. The photo itself is never sent to healthsync or stored (adds data) |
 | `add_blood_pressure` | Adds blood pressure readings (adds data) |
 | `lab_import_guide` | How to turn lab reports into rows for `add_lab_results` |
 | `add_lab_results` | Adds lab results, with a dry run to preview first (adds data) |
@@ -59,7 +60,7 @@ healthsync writes the figures, chart titles and bullets itself from your data. C
 
 ## Things to know
 
-- **Meal estimates are estimates.** Calories and macronutrients come from Claude reading short meal descriptions. They are good for trends, not for counting. A carb count you typed into the glucose app always wins.
+- **Meal estimates are estimates.** Calories and macronutrients come from Claude reading short meal descriptions. They are good for trends, not for counting. A carb count you logged always wins.
 - **Logged meals only.** Intake figures cover the meals you logged. If you skip logging some meals, per-day totals drop; the per-meal figures stay steady.
 - **New tools.** When healthsync gains tools, remove and re-add the connector in Claude so it sees them.
 - **Revoking access.** Remove the connector in Claude. Resetting your healthsync password also signs Claude out.

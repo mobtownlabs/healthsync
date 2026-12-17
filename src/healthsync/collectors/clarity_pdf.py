@@ -84,18 +84,25 @@ def load(path: str | Path, session, toleranceMin: int = 2) -> dict:
 
     CSV timestamps carry seconds and the PDF shows minutes, so a meal matches when
     the two are within ``toleranceMin`` minutes. A meal that already has a different note is
-    the same meal, so it is left alone. Meals with no match at all are added.
+    the same meal, so it is left alone. A meal that was also logged in healthsync joins that one
+    (healthsync.meals). Meals with no match at all are added.
     """
     from datetime import timedelta
 
     from sqlalchemy import select
 
+    from healthsync import meals
     from healthsync.db.models import HealthEvent
 
     notes = parse_file(path)
     matched = added = unchanged = 0
     window = timedelta(minutes=toleranceMin)
-    for note in notes:
+    joined = meals.absorb_imported(session, [{"ts": n.ts, "detail": n.description, "carbs_g": n.carbs_g} for n in notes])
+    for i, note in enumerate(notes):
+        if i in joined:
+            matched += joined[i]
+            unchanged += not joined[i]
+            continue
         candidates = session.scalars(
             select(HealthEvent).where(
                 HealthEvent.kind == "meal",

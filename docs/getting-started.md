@@ -56,6 +56,8 @@ Stelo readings and meals come from Dexcom Clarity exports. On the **Upload** pag
 
 Uploading the same file again is harmless; nothing is stored twice. After a meal upload, healthsync groups your meals into foods and estimates their nutrition with your API key.
 
+You can also log meals in healthsync itself, on the **Meals** tab of the Charts page, in the app or by telling Claude what you ate. A meal you log in both places is kept as one.
+
 ## 5. Add healthsync to Claude
 
 In Claude, open Settings, then Connectors, choose **Add custom connector**, and paste the connector address from the Claude card on your Connections page (it ends in `/mcp`). Claude opens a healthsync sign-in page; sign in with your healthsync email and password.
