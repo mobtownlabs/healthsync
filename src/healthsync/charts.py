@@ -331,7 +331,7 @@ def meals_tab(session: Session) -> list[dict]:
     return charts
 
 
-LOGGED_NOTE = ("Counts only meals logged in the glucose app, so a week with fewer meals logged reads lower per day. "
+LOGGED_NOTE = ("Counts only logged meals, so a week with fewer meals logged reads lower per day. "
                "The per-meal line holds steady when logging is uneven. Compare with meals logged per day below.")
 
 
@@ -680,7 +680,7 @@ def build(session: Session, tab: str) -> list[dict]:
 
 EMPTY = {
     "glucose": "No glucose readings yet. Upload a Clarity CSV export.",
-    "meals": "No meals with glucose readings yet. Upload the Clarity CSV, then the PDF report.",
+    "meals": "No meals with glucose readings yet. Log a meal here, or upload the Clarity CSV, then the PDF report.",
     "body": "No Oura or Garmin data yet. Connect them on the Connections page.",
     "labs": "No lab results yet. Upload a lab results CSV.",
 }

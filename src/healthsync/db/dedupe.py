@@ -2,6 +2,11 @@
 
 - Events: same kind within EVENT_WINDOW are one event. Keep the row with a description, then the
   CSV row, then the oldest. Fill its blanks from the others, never blank a filled field.
+- Meals from Clarity and meals logged in healthsync (healthsync.meals): one of each within
+  MEAL_WINDOW is one meal when their descriptions clearly overlap (`same_meal`) or one has none. The
+  logged row stays, with the richer description and the logged carbs. Two meals from the same side
+  only ever collapse by the EVENT_WINDOW rule. This is applied as meals arrive. The planners below
+  do not propose it, so `dedupe-report` never deletes by it.
 - Doses: names are trimmed, case-folded and mapped through DRUG_ALIASES. A second dose of the same
   drug within DOSE_WINDOW is a duplicate. The first one stays.
 - Glucose: readings from different devices within GLUCOSE_WINDOW are one reading. The
@@ -19,6 +24,8 @@ production without changing anything.
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from bisect import bisect_left
 from datetime import datetime, timedelta
 from typing import Callable, Iterable
@@ -27,6 +34,10 @@ EVENT_WINDOW = timedelta(minutes=2)
 DOSE_WINDOW = timedelta(hours=6)
 GLUCOSE_WINDOW = timedelta(minutes=2)
 BP_WINDOW = timedelta(minutes=5)
+MEAL_WINDOW = timedelta(minutes=30)
+
+# HealthEvent.source of a meal logged in healthsync. Every other meal was imported.
+LOGGED_MEAL_SOURCES = ("web", "app", "mcp")
 
 # Platforms the healthsync app sends samples from (healthsync.ingest).
 PHONE_PLATFORMS = ("apple_health", "health_connect")
@@ -42,6 +53,47 @@ def glucose_rank(source: str) -> int:
 def normalize_drug(name: str, aliases: dict[str, str] | None = None) -> str:
     key = " ".join((name or "").split()).casefold()
     return (aliases or {}).get(key, key)
+
+
+# Words that do not say what the food was.
+_NOT_FOOD = frozenset(
+    "a an the and or with without of on in for from to at my some few plus half one two three "
+    "breakfast lunch dinner supper snack meal small medium large big cup bowl plate piece slice glass g gram oz ounce ml "
+    "tbsp tsp tablespoon teaspoon".split()
+)
+
+
+def _singular(word: str) -> str:
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 4 and word.endswith("oes"):
+        return word[:-2]
+    return word[:-1] if len(word) > 3 and word.endswith("s") and not word.endswith("ss") else word
+
+
+def meal_words(text: str | None) -> set[str]:
+    """The food words of a meal description, without accents, plurals, amounts or filler words."""
+    plain = "".join(c for c in unicodedata.normalize("NFKD", (text or "").casefold()) if not unicodedata.combining(c))
+    words = {_singular(w) for w in re.findall(r"[^\W\d_]+", plain)}
+    return (words - _NOT_FOOD) or words
+
+
+def same_meal(a: str | None, b: str | None) -> bool:
+    """Do two descriptions clearly overlap? More than half of the shorter one's food words must be in
+    the other. A missing description agrees with anything."""
+    if not (a or "").strip() or not (b or "").strip():
+        return True
+    x, y = meal_words(a), meal_words(b)
+    if not x or not y:
+        return a.split() == b.split()
+    return len(x & y) * 2 > min(len(x), len(y))
+
+
+def richer(kept: str | None, other: str | None) -> str:
+    """The description that names more foods. `kept` wins a tie."""
+    if not (other or "").strip():
+        return kept or ""
+    return other if not (kept or "").strip() or len(meal_words(other)) > len(meal_words(kept)) else kept
 
 
 class TimeIndex:

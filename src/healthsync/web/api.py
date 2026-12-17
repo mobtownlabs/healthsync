@@ -29,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from healthsync import accounts, charts, connections, ingest, legal, queries, schedules, tenancy, uploads
+from healthsync import meals as meal_log
 from healthsync.db.models import session_scope
 from healthsync.labs import MAX_ROWS as MAX_LAB_ROWS
 from healthsync.labs import LabRow
@@ -513,6 +514,42 @@ class TrendQuery(Range):
 
 class MealsQuery(Range):
     sort: Literal["time", "rise"] = "time"
+    without_glucose: bool = Field(False, description="Also list meals with no glucose readings around them, such as one just "
+                                                     "logged. Their glucose values are null")
+
+
+class MealIn(Strict):
+    description: str = Field(max_length=meal_log.MAX_DESCRIPTION, description="What was eaten, in a few words")
+    when: datetime | None = Field(None, description="Local time, e.g. 2026-12-05T12:30. Default now")
+    carbs_g: float | None = Field(None, ge=0, le=meal_log.MAX_CARBS_G, description="Carbs in grams, if counted")
+
+
+class MealPatch(Strict):
+    description: str | None = Field(None, max_length=meal_log.MAX_DESCRIPTION)
+    when: datetime | None = Field(None, description="Local time")
+    carbs_g: float | None = Field(None, ge=0, le=meal_log.MAX_CARBS_G, description="null clears the carb count")
+
+
+class LoggedMeal(BaseModel):
+    id: int
+    ts: str = Field(description="Local time, YYYY-MM-DDTHH:MM")
+    description: str
+    carbs_g: float | None = Field(description="Carbs the person counted")
+    food_tags: list[str]
+    est_kcal: float | None
+    est_carbs_g: float | None
+    est_protein_g: float | None
+    est_fat_g: float | None
+    est_fiber_g: float | None
+    carbs_used_g: float | None = Field(description="The counted carbs, or the estimate when there are none")
+    source: str = Field(description="Where it was logged: web, app or mcp (Claude)")
+
+
+class MealLogged(BaseModel):
+    logged: bool
+    duplicate: bool = Field(description="True when a meal was already logged here within 2 minutes; nothing was added")
+    message: str
+    meal: LoggedMeal = Field(description="The meal as stored, or the earlier one when duplicate is true")
 
 
 class MealTrendsQuery(Range):
@@ -1034,10 +1071,50 @@ def glucose_by_hour(uid, session, q: Range):
 
 @endpoint("GET", "/meals", summary="Meals with their glucose response", tag="Meals", query=MealsQuery, response=list[dict])
 def meals(uid, session, q: MealsQuery):
-    """Pre-meal glucose, 2 hour peak, rise and minutes to peak, with estimated nutrition. Default last 30 days."""
+    """Pre-meal glucose, 2 hour peak, rise and minutes to peak, with estimated nutrition. Default last 30 days.
+    `logged_here` is true for meals logged in healthsync, which can be changed and deleted by `id`."""
     with session_scope() as s:
-        rows = queries.meal_responses(s, *_span(q, 30))
-    return sorted(rows, key=lambda r: -r["rise_mg_dl"]) if q.sort == "rise" else rows
+        rows = queries.meal_responses(s, *_span(q, 30), without_glucose=q.without_glucose)
+    return queries.largest_rise_first(rows) if q.sort == "rise" else rows
+
+
+def _meal_call(fn, *args, **fields):
+    try:
+        result = fn(*args, **fields)
+    except meal_log.MealError as exc:
+        raise ApiError(400, "invalid", str(exc)) from None
+    if result is None:
+        raise ApiError(404, "not_found", "No such meal.")
+    return result
+
+
+def _meal_id(value: str) -> int:
+    if not re.fullmatch(r"[0-9]{1,9}", value):
+        raise ApiError(404, "not_found", "No such meal.")
+    return int(value)
+
+
+@endpoint("POST", "/meals", summary="Log a meal", tag="Meals", body=MealIn, response=MealLogged)
+def log_meal(uid, session, body: MealIn):
+    """Foods and nutrition are worked out with the person's own Anthropic key. The meal is saved whether or not that
+    works, and message says so. A meal already imported from Clarity is joined rather than added twice."""
+    return _meal_call(meal_log.log_and_group, **body.model_dump(), source="app")
+
+
+@endpoint("PATCH", "/meals/{meal_id}", summary="Change a logged meal", tag="Meals", body=MealPatch, response=LoggedMeal,
+          errors=[404])
+def update_meal(meal_id: str, uid, session, body: MealPatch):
+    """Send only the fields to change. Only meals logged in healthsync can be changed, not imported ones."""
+    fields = body.model_dump(exclude_unset=True)
+    return _meal_call(meal_log.change_and_group, _meal_id(meal_id), **fields)
+
+
+@endpoint("DELETE", "/meals/{meal_id}", summary="Delete a logged meal", tag="Meals", response=Message, errors=[404])
+def delete_meal(meal_id: str, uid, session):
+    """Only meals logged in healthsync can be deleted, not imported ones."""
+    ident = _meal_id(meal_id)
+    with session_scope() as s:
+        return {"message": _meal_call(meal_log.delete, s, ident)}
 
 
 @endpoint("GET", "/meals/trends", summary="Eating and meal responses over time", tag="Meals", query=MealTrendsQuery,

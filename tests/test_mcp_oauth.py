@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 import pytest
 from starlette.testclient import TestClient
 
-from healthsync import config
+from healthsync import config, meal_tags
 from healthsync.security import hash_passphrase
 from tests.conftest import TEST_PASSWORD as PASS
 
@@ -84,7 +84,7 @@ def test_wrong_passphrase_gets_no_code(client):
     assert "HIPAA" in r.text and "/disclaimer" in r.text and "/terms" in r.text and "/privacy" in r.text
 
 
-def test_full_flow_and_tool_call(client):
+def test_full_flow_and_tool_call(client, monkeypatch):
     client_id = _register(client)
     r, verifier = _authorize(client, client_id, PASS)
     assert r.status_code == 302
@@ -160,6 +160,20 @@ def test_full_flow_and_tool_call(client):
     assert "124" in tool("blood_pressure", {"start": "2026-11-01", "end": "2026-11-30"})
     trends = json.loads(tool("meal_trends", {"period": "day"}))
     assert "logged" in trends["note"] and trends["rows"] == []
+
+    monkeypatch.setattr(meal_tags, "api_key_for_current_user", lambda: "")
+    meal = json.loads(tool("log_meal", {"description": " Lentil soup ", "when": "2026-12-01T12:30"}))
+    assert meal["logged"] and meal["meal"]["description"] == "Lentil soup" and meal["meal"]["source"] == "mcp"
+    assert json.loads(tool("log_meal", {"description": "Lentil soup", "when": "2026-12-01T12:31"}))["duplicate"]
+    assert "Describe" in json.loads(tool("log_meal", {"description": " "}))["error"]
+    span = {"start": "2026-12-01", "end": "2026-12-01"}
+    assert "Lentil" not in tool("meal_responses", span)
+    assert "Lentil soup" in tool("meal_responses", {**span, "without_glucose": True, "sort": "rise"})
+    tools = client.post("/mcp", headers=h, json={"jsonrpc": "2.0", "id": 99, "method": "tools/list", "params": {}}).text
+    listed = json.loads([line[5:] for line in tools.splitlines() if line.startswith("data:")][-1] if "data:" in tools else tools)
+    log_meal, log_dose = (next(t for t in listed["result"]["tools"] if t["name"] == n) for n in ("log_meal", "log_dose"))
+    assert log_meal["annotations"] == log_dose["annotations"]
+    assert "photo" in log_meal["description"] and "never receives or stores" in log_meal["description"]
 
 
 def test_readonly_sql_guard(db):

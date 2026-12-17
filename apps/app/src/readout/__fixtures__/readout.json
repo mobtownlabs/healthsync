@@ -334,7 +334,7 @@
         "pct_meals_peak_over_140": 100
       }
     ],
-    "note": "Intake figures come only from meals logged in the glucose app, so they are per logged day and undercount days when meals went unlogged; compare meals_per_logged_day before reading a drop in calories as eating less, and prefer the per-meal figures when logging was uneven. Calories, protein, fat and fiber are estimated from the meal descriptions; carbs use the logged count when there is one, otherwise the estimate. Glucose response uses meals with readings before and after: median rise to the 2-hour peak, and the share of meals peaking above 140 mg/dL."
+    "note": "Intake figures come only from logged meals, so they are per logged day and undercount days when meals went unlogged; compare meals_per_logged_day before reading a drop in calories as eating less, and prefer the per-meal figures when logging was uneven. Calories, protein, fat and fiber are estimated from the meal descriptions; carbs use the logged count when there is one, otherwise the estimate. Glucose response uses meals with readings before and after: median rise to the 2-hour peak, and the share of meals peaking above 140 mg/dL."
   },
   "weight": {
     "has_data": true,

@@ -108,7 +108,10 @@ All paths start with `/api/v1`. The OpenAPI document has every field.
 | `GET /glucose/summary` | CGM summary for a date range (default 14 days) |
 | `GET /glucose/trend?period=week` | Stats per day or week (default 90 days) |
 | `GET /glucose/by-hour` | Percentiles by hour of day (default 30 days) |
-| `GET /meals?sort=time` | Meals with glucose response and estimated nutrition |
+| `GET /meals?sort=time` | Meals with glucose response and estimated nutrition. `without_glucose=true` also lists meals with no readings around them. `logged_here` marks the ones that can be changed |
+| `POST /meals` | Log a meal (`description`, and optionally `when` and `carbs_g`) |
+| `PATCH /meals/{id}` | Change a meal logged in healthsync. Send only the fields to change |
+| `DELETE /meals/{id}` | Delete a meal logged in healthsync |
 | `GET /meals/trends?period=week` | Eating and meal responses per day, week or month |
 | `GET /sleep` | Sleep and recovery per night |
 | `GET /activity` | Steps, calories, stress and resting heart rate per day |
@@ -127,6 +130,14 @@ All paths start with `/api/v1`. The OpenAPI document has every field.
 | `GET /labs?analyte=` | Lab results |
 | `POST /labs` | Add lab results, with `dry_run` |
 | `GET /labs/guide` | The lab extraction prompt, as Markdown |
+
+### Logged meals
+
+`POST /meals` takes a `description` of up to 500 characters, `when` in local time (default now in the person's time zone, at most a day ahead) and `carbs_g` from 0 to 500. The meal is saved first. Then its foods, groups and nutrition are worked out with the person's own Anthropic key, which can take some seconds. If there is no key or Claude cannot be reached the meal is still saved, and `message` says so. A second meal within 2 minutes of one already logged comes back with `duplicate: true` and is not added.
+
+The same meal may also arrive from Dexcom Clarity, before or after it is logged. The two become one meal when they are within 2 minutes of each other, or within 30 minutes with descriptions that clearly overlap or with one that has none. The meal keeps the logged time, the logged carb count (Clarity's fills a blank) and the description that names more foods. Uploading the same export again changes nothing. After you change a meal, later uploads leave it as it is. Two meals logged in the same place are never combined beyond the 2 minute rule, so a snack and a meal 20 minutes apart both stay.
+
+Only meals logged in healthsync (`source` is `web`, `app` or `mcp`) can be changed or deleted. For one that came from a Clarity upload the answer is 400. Deleting a meal that Clarity also has leaves it in your Clarity export, so uploading that export again brings it back.
 
 ### Dose schedules and reminders
 

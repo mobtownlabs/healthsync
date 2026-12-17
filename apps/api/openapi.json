@@ -1313,7 +1313,7 @@
         "tags": [
           "Meals"
         ],
-        "description": "Pre-meal glucose, 2 hour peak, rise and minutes to peak, with estimated nutrition. Default last 30 days.",
+        "description": "Pre-meal glucose, 2 hour peak, rise and minutes to peak, with estimated nutrition. Default last 30 days. `logged_here` is true for meals logged in healthsync, which can be changed and deleted by `id`.",
         "parameters": [
           {
             "name": "start",
@@ -1363,6 +1363,16 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "name": "without_glucose",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            },
+            "description": "Also list meals with no glucose readings around them, such as one just logged. Their glucose values are null"
           }
         ],
         "security": [
@@ -1398,6 +1408,199 @@
           },
           "401": {
             "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "log_meal",
+        "summary": "Log a meal",
+        "tags": [
+          "Meals"
+        ],
+        "description": "Foods and nutrition are worked out with the person's own Anthropic key. The meal is saved whether or not that works, and message says so. A meal already imported from Clarity is joined rather than added twice.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MealIn"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MealLogged"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid; message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meals/{meal_id}": {
+      "patch": {
+        "operationId": "update_meal",
+        "summary": "Change a logged meal",
+        "tags": [
+          "Meals"
+        ],
+        "description": "Send only the fields to change. Only meals logged in healthsync can be changed, not imported ones.",
+        "parameters": [
+          {
+            "name": "meal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MealPatch"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoggedMeal"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid; message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_meal",
+        "summary": "Delete a logged meal",
+        "tags": [
+          "Meals"
+        ],
+        "description": "Only meals logged in healthsync can be deleted, not imported ones.",
+        "parameters": [
+          {
+            "name": "meal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -5640,6 +5843,130 @@
         "title": "LinkOut",
         "type": "object"
       },
+      "LoggedMeal": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "ts": {
+            "description": "Local time, YYYY-MM-DDTHH:MM",
+            "title": "Ts",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "carbs_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Carbs the person counted",
+            "title": "Carbs G"
+          },
+          "food_tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Food Tags",
+            "type": "array"
+          },
+          "est_kcal": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Kcal"
+          },
+          "est_carbs_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Carbs G"
+          },
+          "est_protein_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Protein G"
+          },
+          "est_fat_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Fat G"
+          },
+          "est_fiber_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Fiber G"
+          },
+          "carbs_used_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The counted carbs, or the estimate when there are none",
+            "title": "Carbs Used G"
+          },
+          "source": {
+            "description": "Where it was logged: web, app or mcp (Claude)",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ts",
+          "description",
+          "carbs_g",
+          "food_tags",
+          "est_kcal",
+          "est_carbs_g",
+          "est_protein_g",
+          "est_fat_g",
+          "est_fiber_g",
+          "carbs_used_g",
+          "source"
+        ],
+        "title": "LoggedMeal",
+        "type": "object"
+      },
       "Me": {
         "properties": {
           "id": {
@@ -5750,6 +6077,129 @@
           "terms_version"
         ],
         "title": "Me",
+        "type": "object"
+      },
+      "MealIn": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "What was eaten, in a few words",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "when": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Local time, e.g. 2026-12-05T12:30. Default now",
+            "title": "When"
+          },
+          "carbs_g": {
+            "anyOf": [
+              {
+                "maximum": 500,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Carbs in grams, if counted",
+            "title": "Carbs G"
+          }
+        },
+        "required": [
+          "description"
+        ],
+        "title": "MealIn",
+        "type": "object"
+      },
+      "MealLogged": {
+        "properties": {
+          "logged": {
+            "title": "Logged",
+            "type": "boolean"
+          },
+          "duplicate": {
+            "description": "True when a meal was already logged here within 2 minutes; nothing was added",
+            "title": "Duplicate",
+            "type": "boolean"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "meal": {
+            "$ref": "#/components/schemas/LoggedMeal",
+            "description": "The meal as stored, or the earlier one when duplicate is true"
+          }
+        },
+        "required": [
+          "logged",
+          "duplicate",
+          "message",
+          "meal"
+        ],
+        "title": "MealLogged",
+        "type": "object"
+      },
+      "MealPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Description"
+          },
+          "when": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Local time",
+            "title": "When"
+          },
+          "carbs_g": {
+            "anyOf": [
+              {
+                "maximum": 500,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "null clears the carb count",
+            "title": "Carbs G"
+          }
+        },
+        "title": "MealPatch",
         "type": "object"
       },
       "MealTrends": {
