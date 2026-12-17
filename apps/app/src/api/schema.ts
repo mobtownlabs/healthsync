@@ -2470,6 +2470,11 @@ export interface components {
              */
             time_sure: boolean;
             /**
+             * Day Said
+             * @description True when the text names the day or date. Otherwise a date the person picked should win
+             */
+            day_said: boolean;
+            /**
              * Carbs G
              * @description Carbs the person mentioned
              */

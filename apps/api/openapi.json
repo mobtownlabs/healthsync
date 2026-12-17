@@ -7790,6 +7790,11 @@
             "title": "Time Sure",
             "type": "boolean"
           },
+          "day_said": {
+            "description": "True when the text names the day or date. Otherwise a date the person picked should win",
+            "title": "Day Said",
+            "type": "boolean"
+          },
           "carbs_g": {
             "anyOf": [
               {
@@ -7807,6 +7812,7 @@
           "description",
           "when",
           "time_sure",
+          "day_said",
           "carbs_g"
         ],
         "title": "MealRead",

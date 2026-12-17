@@ -1,0 +1,1 @@
+Fixed: when you say or type a meal, dates such as December 16th are now understood, and the time and date in your words are used even if you had changed When by hand. A meal from yesterday can no longer be saved under today by mistake when you leave out the time.

@@ -8,12 +8,17 @@ import { Session } from '@/auth/session';
 import { memoryBackend, TokenStore } from '@/auth/tokenStore';
 import { MealForm } from '@/components/meals/MealForm';
 import { confirmAction } from '@/lib/confirm';
-import { localNowIso } from '@/lib/format';
+import { dateFromLocalIso, localNowIso } from '@/lib/format';
 import { namesATime, sameTime } from '@/lib/mealText';
 import { shiftDay } from '@/lib/nutrition';
 import MealsScreen from '@/screens/MealsScreen';
 
 jest.mock('@/lib/confirm', () => ({ confirmAction: jest.fn(async () => true) }));
+
+jest.mock('@react-native-community/datetimepicker', () => {
+  const { View } = jest.requireActual('react-native');
+  return { __esModule: true, default: (props: object) => <View testID="picker" {...props} /> };
+});
 
 const NO_ESTIMATE = {
   est_kcal: null,
@@ -273,14 +278,25 @@ describe('saying several meals at once', () => {
     description: 'Eggs and toast',
     when: `${TODAY}T08:00`,
     time_sure: true,
+    day_said: false,
     carbs_g: null,
   };
-  const LATTE = { description: 'Latte', when: `${TODAY}T10:00`, time_sure: false, carbs_g: 15 };
+  const LATTE = {
+    description: 'Latte',
+    when: `${TODAY}T10:00`,
+    time_sure: false,
+    day_said: false,
+    carbs_g: 15,
+  };
 
   async function say(text: string) {
     await fireEvent.press(screen.getByText('Log a meal'));
     await fireEvent.changeText(screen.getByLabelText('What you ate'), text);
     await fireEvent.press(screen.getByText('Log meal'));
+  }
+  /** Picks a time the way the phone's picker reports it. */
+  async function setWhen(iso: string) {
+    await fireEvent(screen.getByTestId('picker'), 'valueChange', {}, dateFromLocalIso(iso));
   }
   const saved = (calls: Call[]) =>
     calls.filter((c) => c.method === 'POST' && c.path === '/api/v1/meals').map((c) => c.body);
@@ -334,6 +350,50 @@ describe('saying several meals at once', () => {
     expect(saved(calls)[0]).toMatchObject({ description: TEXT });
   });
 
+  it('reads the sentence even when the time was set by hand', async () => {
+    const calls = await renderMeals(undefined, {
+      read: [{ ...EGGS, when: `${YESTERDAY}T09:00`, day_said: true }],
+    });
+    await fireEvent.press(screen.getByText('Log a meal'));
+    await fireEvent.changeText(
+      screen.getByLabelText('What you ate'),
+      'eggs and toast at 9 am, December 16th',
+    );
+    await setWhen(`${TODAY}T09:09`);
+    await fireEvent.press(screen.getByText('Log meal'));
+    await fireEvent.press(await screen.findByText('Save meal'));
+    await waitFor(() => expect(saved(calls)).toHaveLength(1));
+    expect(saved(calls)[0]).toMatchObject({
+      description: 'Eggs and toast',
+      when: `${YESTERDAY}T09:00`,
+    });
+  });
+
+  it('keeps the time set by hand when the sentence gives none or only a guess', async () => {
+    const calls = await renderMeals(undefined, { read: [{ ...EGGS, time_sure: false }] });
+    await fireEvent.press(screen.getByText('Log a meal'));
+    await fireEvent.changeText(screen.getByLabelText('What you ate'), 'eggs for breakfast');
+    await setWhen(`${TODAY}T07:20`);
+    await fireEvent.press(screen.getByText('Log meal'));
+    await fireEvent.press(await screen.findByText('Save meal'));
+    await waitFor(() => expect(saved(calls)).toHaveLength(1));
+    expect(saved(calls)[0]).toMatchObject({ when: `${TODAY}T07:20` });
+  });
+
+  it('keeps the date set by hand when the sentence names only a time', async () => {
+    const calls = await renderMeals(undefined, { read: [EGGS, LATTE] });
+    await fireEvent.press(screen.getByText('Log a meal'));
+    await fireEvent.changeText(screen.getByLabelText('What you ate'), TEXT);
+    await setWhen(`${YESTERDAY}T13:00`);
+    await fireEvent.press(screen.getByText('Log meal'));
+    await fireEvent.press(await screen.findByText('Save 2 meals'));
+    await waitFor(() => expect(saved(calls)).toHaveLength(2));
+    expect(saved(calls).map((b) => (b as MealIn).when)).toEqual([
+      `${YESTERDAY}T08:00`,
+      `${YESTERDAY}T10:00`,
+    ]);
+  });
+
   it('saves straight away when there is no time to read', async () => {
     const calls = await renderMeals(undefined, {
       read: [{ ...EGGS, description: 'Leftover lunch', when: null }],
@@ -350,6 +410,10 @@ it.each([
   ['eggs 8am', true],
   ['soup for lunch', true],
   ['coffee, then a bagel', true],
+  ['eggs on December 16th', true],
+  ['eggs on the 16th', true],
+  ['eggs 12/16', true],
+  ['1/2 cup of oats', false],
   ['two eggs and 1 slice of toast', false],
   ['7up and a 12 inch pizza', false],
   ['Test porridge', false],

@@ -17,8 +17,9 @@ URL = "/api/v1/meals/read-text"
 NOW = datetime(2026, 12, 17, 13, 20)  # a Thursday
 
 
-def meal(description="Eggs and toast", day="unsaid", hour=None, minute=0, half="unclear", usual="none", carbs_g=None):
-    return {"description": description, "day": day, "hour": hour, "minute": minute, "half": half, "usual": usual, "carbs_g": carbs_g}
+def meal(description="Eggs and toast", day="unsaid", hour=None, minute=0, half="unclear", usual="none", carbs_g=None, month=None, date=None):
+    return {"description": description, "day": day, "hour": hour, "minute": minute, "half": half, "usual": usual, "carbs_g": carbs_g,
+            "month": month, "date": date}
 
 
 @pytest.fixture
@@ -40,12 +41,12 @@ def send(web, claude):
 
 
 def test_two_meals_with_their_times(send, claude):
-    claude.answer = {"meals": [meal(hour=8, half="am"), meal("Latte", hour=10, half="am", carbs_g=15)]}
+    claude.answer = {"meals": [meal(hour=8, half="am"), meal("Latte", day="today", hour=10, half="am", carbs_g=15)]}
     r = send("eggs and toast at 8, then a latte at 10 with 15 g carbs")
     assert r.status_code == 200, r.text
     assert r.json == {"meals": [
-        {"description": "Eggs and toast", "when": "2026-12-17T08:00", "time_sure": True, "carbs_g": None},
-        {"description": "Latte", "when": "2026-12-17T10:00", "time_sure": True, "carbs_g": 15},
+        {"description": "Eggs and toast", "when": "2026-12-17T08:00", "time_sure": True, "day_said": False, "carbs_g": None},
+        {"description": "Latte", "when": "2026-12-17T10:00", "time_sure": True, "day_said": True, "carbs_g": 15},
     ]}
     assert claude.made == [{"api_key": "sk-ant-mine", "timeout": meal_text.CLAUDE_TIMEOUT_S, "max_retries": 0}]
 
@@ -67,7 +68,20 @@ def test_two_meals_with_their_times(send, claude):
     (dict(day="today", hour=7, half="pm"), "2026-12-17T19:00", True),  # said to be today, so kept
     (dict(usual="breakfast"), "2026-12-17T08:00", False),
     (dict(usual="dinner"), None, False),  # not eaten yet today, so the person says when
-    (dict(day="yesterday"), None, False),
+    (dict(day="yesterday"), "2026-12-16T12:00", False),  # the day is known, so it never lands on today
+    (dict(day="monday"), "2026-12-14T12:00", False),
+    (dict(day="today"), None, False),
+    (dict(day="date", month=12, date=16, hour=9, half="am"), "2026-12-16T09:00", True),
+    (dict(day="date", month=12, date=17, hour=9, half="am"), "2026-12-17T09:00", True),
+    (dict(day="date", month=12, date=16), "2026-12-16T12:00", False),
+    (dict(day="date", month=12, date=16, usual="dinner"), "2026-12-16T18:30", False),
+    (dict(day="date", date=16, hour=9, half="am"), "2026-12-16T09:00", True),  # "on the 16th"
+    (dict(day="date", date=30, hour=9, half="am"), "2026-11-30T09:00", True),
+    (dict(day="date", date=31, hour=9, half="am"), "2026-10-31T09:00", True),  # November has none
+    (dict(day="date", month=12, date=20, hour=9, half="am"), "2025-12-20T09:00", False),  # so long ago that it is worth a check
+    (dict(day="date", month=2, date=30, hour=9, half="am"), None, False),
+    (dict(day="date", month=2, date=29, hour=9, half="am"), "2024-02-29T09:00", False),
+    (dict(day="date", month=12, hour=9, half="am"), None, False),
     (dict(), None, False),
 ])
 def test_the_server_works_out_the_time(send, claude, said, when, sure):

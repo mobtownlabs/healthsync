@@ -589,6 +589,7 @@ class MealRead(BaseModel):
     description: str
     when: str | None = Field(description="Local time, YYYY-MM-DDTHH:MM, or null when the text gives none")
     time_sure: bool = Field(description="False when the time is a guess, such as 8 without am or pm, or the usual time of breakfast")
+    day_said: bool = Field(description="True when the text names the day or date. Otherwise a date the person picked should win")
     carbs_g: float | None = Field(description="Carbs the person mentioned")
 
 
