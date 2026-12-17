@@ -341,20 +341,23 @@ def _read(meal_id: int) -> dict:
         return row(s.scalar(select(HealthEvent).where(HealthEvent.id == meal_id)))
 
 
-def log_and_group(description: str, when: datetime | None, carbs_g: float | None, source: str) -> dict:
+def log_and_group(description: str, when: datetime | None, carbs_g: float | None, source: str, more_to_come: bool = False) -> dict:
     """Log a meal for the current user, then work out its foods and nutrition. The one way in for
-    Claude ("mcp"), the website ("web") and the app ("app")."""
+    Claude ("mcp"), the website ("web") and the app ("app"). With more_to_come the foods and
+    nutrition wait for the next meal, so that saving several takes one round of calls."""
     with session_scope() as s:
         meal, outcome = store(s, description, when, carbs_g, source)
         meal_id, ts, detail = meal.id, meal.ts, meal.detail
     if outcome == "duplicate":
         message = (f"A meal was already logged at {_clock(ts)}, within 2 minutes ({detail}). Nothing was added. "
                    "Change that meal, or pick another time.")
+        if not more_to_come:
+            _group()  # for the meals saved just before this one; with none waiting it makes no call
     else:
         message = f"Meal logged for {_clock(ts)}."
         if outcome == "joined":
             message += " It was already imported from Clarity, so the two are kept as one meal."
-        message += _group()
+        message += "" if more_to_come else _group()
     return {"logged": outcome != "duplicate", "duplicate": outcome == "duplicate", "message": message, "meal": _read(meal_id)}
 
 

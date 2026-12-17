@@ -16,7 +16,7 @@ import logging
 
 from PIL import Image, ImageOps
 
-from healthsync import tenancy
+from healthsync.meal_ai import MealHelpError, Task, ask, plain
 from healthsync.security import LoginThrottle
 
 log = logging.getLogger(__name__)
@@ -61,12 +61,10 @@ SCHEMA = {
 }
 
 
-class PhotoError(Exception):
-    """A photo that could not be described, with the HTTP status, a code and a sentence to show."""
+PhotoError = MealHelpError
 
-    def __init__(self, status: int, code: str, message: str):
-        super().__init__(message)
-        self.status, self.code, self.message = status, code, message
+TASK = Task(name="meal photo description", doing="Describing a photo", could_not="Claude could not describe this photo now.",
+            otherwise="type the meal", failed_code="describe_failed", timeout_s=CLAUDE_TIMEOUT_S)
 
 
 def clean(data: bytes) -> bytes:
@@ -93,61 +91,20 @@ def clean(data: bytes) -> bytes:
         raise PhotoError(400, "invalid_image", "This file is not a photo healthsync can read. Use a JPEG, PNG or WebP photo.") from None
 
 
-def _plain(text: object, limit: int) -> str:
-    """One line of printable text, cut at a word."""
-    words = "".join(c if c.isprintable() else " " for c in str(text or "")).split()
-    line = " ".join(words)
-    return line if len(line) <= limit else line[:limit + 1].rsplit(" ", 1)[0][:limit]
-
-
 def describe(image_base64: str) -> dict:
     """{"description", "note"} for the current user's photo. Raises PhotoError."""
-    from healthsync import meal_tags
-
     try:
         data = base64.b64decode(image_base64, validate=True)
     except (binascii.Error, ValueError):
         data = b""  # refused below as not a photo
     jpeg = clean(data)
-    key = meal_tags.api_key_for_current_user()
-    if not key:
-        raise PhotoError(400, "no_api_key", "Describing a photo needs your own Anthropic API key. Add one on the Profile page, or type the meal.")
-    who = f"user {tenancy.current_user_id()}"
-    if photo_throttle.blocked(who):
-        raise PhotoError(429, "too_many", "You have reached today's limit for describing photos. You can still type the meal.")
-    photo_throttle.fail(who)  # counted before the call, because a call that fails may still be billed
-    answer = _ask(key, jpeg)
-    if not answer.get("food_visible"):
-        raise PhotoError(400, "no_food", "No food could be seen in this photo. Try another photo, or type the meal.")
-    description = _plain(answer.get("description"), MAX_SUGGESTION)
-    if not description:
-        raise _failed()
-    return {"description": description, "note": _plain(answer.get("question"), MAX_NOTE) or None}
-
-
-def _failed(why: str = "Claude could not describe this photo now.") -> PhotoError:
-    return PhotoError(502, "describe_failed", f"{why} Try again, or type the meal.")
-
-
-def _ask(key: str, jpeg: bytes) -> dict:
-    import anthropic
-
-    from healthsync import meal_tags
-    from healthsync.config import get_settings
-
-    content = [
+    answer = ask(TASK, photo_throttle, SYSTEM, SCHEMA, [
         {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(jpeg).decode()}},
         {"type": "text", "text": "Describe this meal for my food log."},
-    ]
-    try:
-        client = anthropic.Anthropic(api_key=key, timeout=CLAUDE_TIMEOUT_S, max_retries=0)
-        return meal_tags._structured(client, get_settings().meal_tag_model, SYSTEM, SCHEMA, content)
-    except Exception as exc:
-        log.warning("meal photo description failed: %s", type(exc).__name__)  # the message could quote the meal
-        if isinstance(exc, (anthropic.AuthenticationError, anthropic.PermissionDeniedError)):
-            raise PhotoError(400, "api_key_refused", "Anthropic did not accept your API key. Check it on the Profile page, or type the meal.") from None
-        if isinstance(exc, anthropic.APITimeoutError):
-            raise PhotoError(504, "timeout", "Describing the photo took too long. Try again, or type the meal.") from None
-        if isinstance(exc, anthropic.BadRequestError):
-            raise _failed("Anthropic refused the request. Your Anthropic account may be out of credit.") from None
-        raise _failed() from None
+    ])
+    if not answer.get("food_visible"):
+        raise PhotoError(400, "no_food", "No food could be seen in this photo. Try another photo, or type the meal.")
+    description = plain(answer.get("description"), MAX_SUGGESTION)
+    if not description:
+        raise TASK.failed()
+    return {"description": description, "note": plain(answer.get("question"), MAX_NOTE) or None}
