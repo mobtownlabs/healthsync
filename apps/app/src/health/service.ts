@@ -15,6 +15,12 @@ import { HealthConnectStorage } from './storage';
 /** Opening the app syncs at most this often; Sync now always runs. */
 export const OPEN_SYNC_EVERY_MS = 15 * 60 * 1000;
 
+/**
+ * How long one request may take. React Native sets no limit on Android, so without this a stalled
+ * connection would leave the sync running for good. A request cut off here is tried again.
+ */
+export const REQUEST_LIMIT_MS = 60_000;
+
 export type SyncReason = 'manual' | 'open' | 'background' | 'connect';
 
 /** Why a run did not happen, as a sentence, or null when it ran. */
@@ -51,14 +57,16 @@ const getDeps = () => (deps ??= defaultDeps());
 export function setHealthConnectDeps(next: HealthConnectDeps | null) {
   deps = next;
   running = null;
+  live = { running: false, sent: 0, version: live.version + 1 };
 }
 
 // The state screens show, with listeners for useSyncExternalStore.
-type Live = { running: boolean; version: number };
-let live: Live = { running: false, version: 0 };
+type Live = { running: boolean; sent: number; version: number };
+let live: Live = { running: false, sent: 0, version: 0 };
 const listeners = new Set<() => void>();
-function emit(patch: Partial<Live>) {
-  live = { ...live, ...patch, version: live.version + 1 };
+/** `version` tells screens to read the state again, which progress alone does not need. */
+function emit(patch: Partial<Live>, reread = true) {
+  live = { ...live, ...patch, version: live.version + (reread ? 1 : 0) };
   for (const l of listeners) l();
 }
 export function subscribeHealthConnect(listener: () => void): () => void {
@@ -105,7 +113,7 @@ let running: Promise<SyncOutcome> | null = null;
  */
 export function syncHealthConnect(reason: SyncReason): Promise<SyncOutcome> {
   if (!running) {
-    emit({ running: true });
+    emit({ running: true, sent: 0 });
     running = doSync(reason).finally(() => {
       running = null;
       emit({ running: false });
@@ -147,17 +155,26 @@ async function doSync(reason: SyncReason): Promise<SyncOutcome> {
     // Health Connect itself keeps to 30 days unless the history permission was allowed.
     backfillDays: grants.history === false ? BACKFILL_DAYS : BACKFILL_DAYS_WITH_HISTORY,
     now: d.now,
-    post: (samples: Sample[]) =>
-      unwrap(
-        api.POST('/api/v1/ingest', {
-          body: {
-            platform: 'health_connect',
-            app_version: d.appVersion,
-            // Fields left out take the server's defaults.
-            samples: samples as components['schemas']['IngestIn']['samples'],
-          },
-        }),
-      ),
+    onProgress: (sent) => emit({ sent }, false),
+    post: async (samples: Sample[]) => {
+      const limit = new AbortController();
+      const timer = setTimeout(() => limit.abort(), REQUEST_LIMIT_MS);
+      try {
+        return await unwrap(
+          api.POST('/api/v1/ingest', {
+            body: {
+              platform: 'health_connect',
+              app_version: d.appVersion,
+              // Fields left out take the server's defaults.
+              samples: samples as components['schemas']['IngestIn']['samples'],
+            },
+            signal: limit.signal,
+          }),
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+    },
   });
   await d.storage.saveReport(report);
   return { report, skipped: null };

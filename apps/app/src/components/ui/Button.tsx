@@ -12,6 +12,7 @@ export function Button({
   variant = 'primary',
   disabled,
   loading,
+  loadingTitle,
   accessibilityHint,
   testID,
 }: {
@@ -20,6 +21,8 @@ export function Button({
   variant?: ButtonVariant;
   disabled?: boolean;
   loading?: boolean;
+  /** Shown beside the spinner, for work long enough to wonder about. */
+  loadingTitle?: string;
   accessibilityHint?: string;
   testID?: string;
 }) {
@@ -36,6 +39,7 @@ export function Button({
       disabled={inactive}
       accessibilityRole={variant === 'link' ? 'link' : 'button'}
       accessibilityState={{ disabled: !!inactive, busy: !!loading }}
+      accessibilityLabel={loading ? (loadingTitle ?? title) : undefined}
       accessibilityHint={accessibilityHint}
       hitSlop={variant === 'link' ? 8 : undefined}
       style={({ pressed }) => [
@@ -45,7 +49,14 @@ export function Button({
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={tone === 'onAccent' ? theme.onAccent : theme.link} />
+        <>
+          <ActivityIndicator color={tone === 'onAccent' ? theme.onAccent : theme.link} />
+          {loadingTitle ? (
+            <AppText tone={tone} bold>
+              {loadingTitle}
+            </AppText>
+          ) : null}
+        </>
       ) : (
         <AppText tone={tone} bold={variant !== 'link'} style={variant === 'link' && styles.under}>
           {title}
@@ -57,6 +68,8 @@ export function Button({
 
 const styles = StyleSheet.create({
   button: {
+    flexDirection: 'row',
+    gap: space.sm,
     minHeight: 44,
     paddingHorizontal: space.lg,
     paddingVertical: space.sm,

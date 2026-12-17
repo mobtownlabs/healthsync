@@ -19,6 +19,8 @@ export function useHealthConnectLive() {
 export function useHealthConnectState(): {
   state: HealthConnectState | null;
   running: boolean;
+  /** Samples sent so far by the sync that is running. */
+  sent: number;
   reload: () => Promise<void>;
 } {
   const live = useHealthConnectLive();
@@ -33,7 +35,7 @@ export function useHealthConnectState(): {
       current = false;
     };
   }, [live.version]);
-  return { state, running: live.running, reload };
+  return { state, running: live.running, sent: live.sent, reload };
 }
 
 /**

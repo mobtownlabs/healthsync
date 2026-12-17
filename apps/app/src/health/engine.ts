@@ -95,6 +95,8 @@ export type SyncOptions = {
   now?: () => number;
   maxSamples?: number;
   maxBytes?: number;
+  /** Called after each batch the server has accepted, with how many samples went so far. */
+  onProgress?: (sent: number) => void;
   /** Pause between tries. Tests replace it. */
   wait?: (ms: number) => Promise<void>;
 };
@@ -253,6 +255,7 @@ export async function runSync(opts: SyncOptions): Promise<SyncReport> {
     }
     report.batches += 1;
     report.sent += samples.length;
+    opts.onProgress?.(report.sent);
     report.stored += result.stored;
     report.duplicates += result.duplicates;
     report.rejected += result.rejected.length;

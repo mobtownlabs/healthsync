@@ -7,6 +7,7 @@ import type { HcGrants, HealthConnectNative } from '@/health/native.types';
 import {
   connectHealthConnect,
   disconnectHealthConnect,
+  REQUEST_LIMIT_MS,
   setHealthConnectDeps,
   syncHealthConnect,
   type HealthConnectDeps,
@@ -83,9 +84,12 @@ describe('Health Connect service', () => {
     const { report, skipped } = await syncHealthConnect('manual');
     expect(skipped).toBeNull();
     expect(report?.ok).toBe(true);
-    expect(POST).toHaveBeenCalledWith('/api/v1/ingest', {
-      body: { platform: 'health_connect', app_version: '0.2.0', samples: [] },
-    });
+    expect(POST).toHaveBeenCalledWith(
+      '/api/v1/ingest',
+      expect.objectContaining({
+        body: { platform: 'health_connect', app_version: '0.2.0', samples: [] },
+      }),
+    );
     expect((await storage.lastReport())?.finishedAt).toBe(NOW);
   });
 
@@ -93,6 +97,30 @@ describe('Health Connect service', () => {
     const { storage } = setup({ types: [], background: false, history: false });
     await connectHealthConnect();
     expect(await storage.isEnabled()).toBe(false);
+  });
+
+  it('cuts off a request that never answers, and tries again', async () => {
+    const { deps, storage, POST } = setup(ALL);
+    await storage.setEnabled(true);
+    const answer = POST.getMockImplementation()!;
+    POST.mockImplementationOnce(
+      (_path, init) =>
+        new Promise((_resolve, reject) => {
+          (init as unknown as { signal: AbortSignal }).signal.addEventListener('abort', () =>
+            reject(new Error('Aborted')),
+          );
+        }),
+    ).mockImplementation(answer);
+    setHealthConnectDeps(deps);
+    jest.useFakeTimers();
+    try {
+      const sync = syncHealthConnect('manual');
+      await jest.advanceTimersByTimeAsync(REQUEST_LIMIT_MS + 2_000);
+      expect((await sync).report?.ok).toBe(true);
+      expect(POST).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('runs one sync at a time', async () => {
@@ -162,7 +190,7 @@ class MainActivity : ReactActivity() {
 describe('app.config.ts', () => {
   it('declares exactly the Health Connect read permissions in the catalog', () => {
     const config = appConfig({ config: {} } as never);
-    expect(config.version).toBe('0.2.2');
+    expect(config.version).toBe('0.2.3');
     // R8 strips a constructor WorkManager needs at startup (see app.config.ts).
     expect(config.plugins).toContainEqual([
       'expo-build-properties',

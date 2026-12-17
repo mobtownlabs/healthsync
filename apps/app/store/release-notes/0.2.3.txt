@@ -1,0 +1,1 @@
+Health Connect: the Sync button now says when it is syncing and shows progress, old errors clear, stalled syncs recover by themselves, and swiping down syncs too.

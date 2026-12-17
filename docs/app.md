@@ -35,7 +35,7 @@ On an Android phone the app can read Health Connect, where apps such as Fitbit, 
 
 Open Connections and tap **Connect Health Connect**. The app says what it will do, then Health Connect asks which types healthsync may read. Every type is optional. Also allow **past data** (so the first sync can go back 90 days instead of 30) and **background access** (so it syncs without being opened). If Health Connect is missing or out of date, the card offers to install or update it from Google Play.
 
-The first sync sends the last 30 days, or 90 with past data allowed. After that the app sends only what is new, when you open it and about every 3 hours in the background. The card shows the types allowed, the last sync and how many records were new, and has **Sync now**. The status light comes from your server, green while batches keep arriving.
+The first sync sends the last 30 days, or 90 with past data allowed. After that the app sends only what is new, when you open it and about every 3 hours in the background. The card shows the types allowed, the last sync and how many records were new, and has **Sync now**. Swiping down on Connections syncs too. While it syncs, the button says Syncing and the card counts the records sent. Keep the app open during the first sync, which can take a few minutes. If it is interrupted, what was sent is saved and the next sync carries on. The status light comes from your server, green while batches keep arriving.
 
 **Disconnect** stops syncing on this phone and forgets where it had got to. Data already sent stays on your server (delete it from Profile if you want). To take back the permissions as well, remove healthsync in Health Connect's settings.
 
