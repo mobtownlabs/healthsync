@@ -32,7 +32,7 @@ A database dump goes to `s3://<bucket>/backups/` every night at 03:41 UTC and is
 aws s3 cp s3://<bucket>/backups/<file>.sql.gz - | gunzip | dc exec -T db psql -U healthsync healthsync
 ```
 
-Take a fresh backup before anything risky with `sudo bash /opt/healthsync/current/deploy/backup.sh`.
+Every deploy takes a backup first and stops if it fails. Take a fresh backup before anything else risky with `sudo bash /opt/healthsync/current/deploy/backup.sh`.
 
 ## Accounts
 

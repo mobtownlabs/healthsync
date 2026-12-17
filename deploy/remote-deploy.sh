@@ -11,6 +11,14 @@ mkdir -p "$REL"
 aws s3 cp "s3://$BUCKET/deploy/healthsync-$SHA.tgz" /tmp/healthsync.tgz
 tar -xzf /tmp/healthsync.tgz -C "$REL"
 rm -f /tmp/healthsync.tgz
+
+# Back up the database with the running release before anything changes. If the backup fails, the
+# deploy stops here and the running release stays as it is. A first deploy has nothing to back up.
+if [ -e "$ROOT/current/.env" ]; then
+  echo "Backing up the database before the deploy"
+  bash "$ROOT/current/deploy/backup.sh"
+fi
+
 ln -sfn "$REL" "$ROOT/current"
 
 bash "$ROOT/current/deploy/fetch-env.sh" "$ROOT/current/.env"
