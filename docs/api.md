@@ -101,6 +101,21 @@ All paths start with `/api/v1`. The OpenAPI document has every field.
 | `GET /readout?days=90` | The visit readout for a clinician (7 to 730 days) |
 | `GET /daily-summary?day=` | Everything for one day |
 
+### Visit reports
+
+| Method and path | What it does |
+|---|---|
+| `GET /visit-reports` | The person's reports, the latest visit first |
+| `POST /visit-reports` | Make a report |
+| `GET /visit-reports/{id}` | One report with its content, the same text and tables as the PDF |
+| `PATCH /visit-reports/{id}` | Change a report. Send only the fields to change |
+| `DELETE /visit-reports/{id}` | Delete a report. Health data is kept |
+| `GET /visit-reports/{id}/pdf` | Download the report as a PDF |
+
+A visit report is a PDF for a clinician. `visit_kind` and `visit_date` are required. `days` is the period, 7 to 365 (default 90), ending on the day of the visit, or today when the visit is still ahead. `questions` are `{"topic", "text"}`, grouped by topic. `symptoms` and `goals` are free text, and `labs_to_request` is a list. `summary` (an opening paragraph) and `findings` (`{"section", "text"}`) are optional added text, usually from Claude. They are shown as given and marked as added. All of it is plain text with length limits, listed in the OpenAPI document.
+
+The server stores only these inputs. It writes the report from the current data each time it is read or downloaded, with fixed rules and no call to any other service, and never stores the PDF. The website, the app and Claude all get the same file. In `content`, a chart comes as its title, subtitle and note, and the drawing is only in the PDF. A person can keep up to 200 reports.
+
 ### Health data
 
 | Method and path | What it does |

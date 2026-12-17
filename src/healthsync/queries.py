@@ -88,13 +88,14 @@ def _dig(doc: dict, *paths: str) -> Any:
 # ---------------------------------------------------------------- glucose
 
 
-def _readings(session: Session, start: datetime, end: datetime) -> list[GlucoseReading]:
+def _readings(session: Session, start: datetime, end: datetime) -> list:
+    """Rows with `ts` and `mg_dl` only, since a year of CGM readings as full objects takes a lot of memory."""
     stmt = (
-        select(GlucoseReading)
+        select(GlucoseReading.ts, GlucoseReading.mg_dl)
         .where(GlucoseReading.ts >= start, GlucoseReading.ts < end)
         .order_by(GlucoseReading.ts)
     )
-    return list(session.scalars(stmt))
+    return list(session.execute(stmt))
 
 
 def glucose_stats_from(values: list[float], overnight: list[float] | None = None) -> dict:
@@ -131,7 +132,7 @@ def glucose_stats(session: Session, start: date, end: date) -> dict:
 def glucose_by_period(session: Session, start: date, end: date, period: str = "week") -> list[dict]:
     """Stats per day or per week (weeks start Sunday, matching Clarity)."""
     rows = _readings(session, datetime.combine(start, time()), datetime.combine(end + timedelta(days=1), time()))
-    buckets: dict[date, list[GlucoseReading]] = defaultdict(list)
+    buckets: dict[date, list] = defaultdict(list)
     for r in rows:
         d = r.ts.date()
         key = d - timedelta(days=(d.weekday() + 1) % 7) if period == "week" else d
@@ -156,7 +157,9 @@ def glucose_by_hour(session: Session, start: date, end: date) -> list[dict]:
         if not vals:
             continue
         q = statistics.quantiles(vals, n=4) if len(vals) >= 4 else [vals[0], statistics.median(vals), vals[-1]]
-        out.append({"hour": hour, "n": len(vals), "mean": round(statistics.fmean(vals), 1), "p25": q[0], "median": q[1], "p75": q[2]})
+        tails = statistics.quantiles(vals, n=20, method="inclusive") if len(vals) >= 4 else [vals[0], vals[-1]]
+        out.append({"hour": hour, "n": len(vals), "mean": round(statistics.fmean(vals), 1), "p5": tails[0], "p25": q[0], "median": q[1],
+                    "p75": q[2], "p95": tails[-1]})
     return out
 
 
