@@ -52,10 +52,10 @@ export function niceTicks(lo: number, hi: number, count: number) {
 
 export type Tick = { t: number; label: string };
 
-/** Date ticks: years, months or weeks, at most one per 70 px. */
-export function dateTicks(lo: number, hi: number, width: number): Tick[] {
+/** Date ticks: years, months or weeks, at most one per 70 px, or per `room` for larger text. */
+export function dateTicks(lo: number, hi: number, width: number, room = 70): Tick[] {
   const days = (hi - lo) / DAY_MS;
-  const maxTicks = Math.max(2, Math.floor(width / 70));
+  const maxTicks = Math.max(2, Math.floor(width / room));
   const ticks: Tick[] = [];
   const first = new Date(lo);
   if (days > 3 * 365) {
@@ -91,15 +91,56 @@ export function dateTicks(lo: number, hi: number, width: number): Tick[] {
   return ticks;
 }
 
-/** Rough width of a label in px, for layout before the text is drawn. */
-export function textWidth(text: string, fontSize: number, bold = false): number {
-  return text.length * fontSize * (bold ? 0.62 : 0.56);
+/** The first and the last date, as months when they are far apart. */
+export function endTicks(lo: number, hi: number): Tick[] {
+  const label = (t: number) => {
+    const d = new Date(t);
+    return hi - lo > 120 * DAY_MS
+      ? `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`
+      : dayLabel(t, false);
+  };
+  return [lo, hi].map((t) => ({ t, label: label(t) }));
 }
 
-/** Cut a label to fit `px`, with an ellipsis. */
-export function fitText(text: string, px: number, fontSize: number): string {
-  const chars = Math.floor(px / (fontSize * 0.56));
-  return text.length > chars ? `${text.slice(0, Math.max(chars - 1, 4))}…` : text;
+/** Widths of letters as a share of the type size, about right for Helvetica, Roboto and San Francisco. */
+function letterWidth(c: string): number {
+  if ("iljI.,:;'|!".includes(c)) return 0.28;
+  if ('ftr()[]-/ '.includes(c)) return 0.35;
+  if ('mwMW%…'.includes(c)) return 0.88;
+  if ('ckosvxyz'.includes(c)) return 0.52;
+  return c >= 'A' && c <= 'Z' ? 0.7 : 0.56;
+}
+
+/** Rough width of a label in px, for layout before the text is drawn. A little over, not under. */
+export function textWidth(text: string, fontSize: number, bold = false): number {
+  let em = 0;
+  for (const c of text) em += letterWidth(c);
+  return em * fontSize * (bold ? 1.08 : 1);
+}
+
+/** Every tick, or every second, third and so on, so that no label touches the next. */
+export function thinTicks(ticks: Tick[], sx: (t: number) => number, fontSize: number): Tick[] {
+  const half = (t: Tick) => textWidth(t.label, fontSize) / 2;
+  for (let step = 1; ; step++) {
+    const kept = ticks.filter((_, i) => i % step === 0);
+    if (
+      kept.every((t, i) => !i || sx(t.t) - half(t) >= sx(kept[i - 1]!.t) + half(kept[i - 1]!) + 6)
+    )
+      return kept;
+  }
+}
+
+/** From the middle of a line of text down to its baseline. */
+export function toBaseline(fontSize: number): number {
+  return fontSize * 0.32;
+}
+
+/** Cut a label to fit `px`, with an ellipsis. At least a few letters stay. */
+export function fitText(text: string, px: number, fontSize: number, bold = false): string {
+  if (textWidth(text, fontSize, bold) <= px) return text;
+  let end = text.length - 1;
+  while (end > 4 && textWidth(`${text.slice(0, end)}…`, fontSize, bold) > px) end--;
+  return `${text.slice(0, end).trimEnd()}…`;
 }
 
 /** Spread labels at the given y positions so none is closer than `gap`, keeping their order. */
