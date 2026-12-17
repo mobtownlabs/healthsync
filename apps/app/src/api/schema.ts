@@ -455,6 +455,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/meals/read-text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read meals and their times from a sentence
+         * @description Asks Claude with the person's own Anthropic key, and logs nothing. Show the meals for the person to check, then save each with POST /meals. Only the text is sent, and the server works out the dates.
+         */
+        post: operations["read_meal_text"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/meals/{meal_id}": {
         parameters: {
             query?: never;
@@ -477,6 +497,26 @@ export interface paths {
          * @description Send only the fields to change. Only meals logged in healthsync can be changed, not imported ones.
          */
         patch: operations["update_meal"];
+        trace?: never;
+    };
+    "/api/v1/meals/days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Calories and nutrients per day
+         * @description What the logged meals of each day add up to, oldest first, for days with a meal. Default last 30 days.
+         */
+        get: operations["meal_days"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/meals/trends": {
@@ -2224,6 +2264,8 @@ export interface components {
             est_fat_g: number | null;
             /** Est Fiber G */
             est_fiber_g: number | null;
+            /** Est Foods */
+            est_foods: components["schemas"]["MealFood"][];
             /**
              * Carbs Used G
              * @description The counted carbs, or the estimate when there are none
@@ -2292,6 +2334,57 @@ export interface components {
             /** Terms Version */
             terms_version: string | null;
         };
+        /**
+         * MealDay
+         * @description What the logged meals of one day add up to. Estimates, except carbs the person counted.
+         */
+        MealDay: {
+            /**
+             * Day
+             * @description YYYY-MM-DD
+             */
+            day: string;
+            /** Meals */
+            meals: number;
+            /**
+             * Without Estimate
+             * @description Meals the totals leave out because they have no estimate
+             */
+            without_estimate: number;
+            /** Kcal */
+            kcal: number | null;
+            /** Carbs G */
+            carbs_g: number | null;
+            /** Protein G */
+            protein_g: number | null;
+            /** Fat G */
+            fat_g: number | null;
+            /** Fiber G */
+            fiber_g: number | null;
+        };
+        /**
+         * MealFood
+         * @description One food of a meal, as estimated.
+         */
+        MealFood: {
+            /** Food */
+            food: string;
+            /**
+             * Amount
+             * @description The amount assumed, e.g. 1 cup
+             */
+            amount: string;
+            /** Kcal */
+            kcal: number;
+            /** Carbs G */
+            carbs_g: number;
+            /** Protein G */
+            protein_g: number;
+            /** Fat G */
+            fat_g: number;
+            /** Fiber G */
+            fiber_g: number;
+        };
         /** MealIn */
         MealIn: {
             /**
@@ -2311,6 +2404,12 @@ export interface components {
              * @default null
              */
             carbs_g: number | null;
+            /**
+             * More To Come
+             * @description Another meal follows at once. Foods and nutrition are then worked out with the last one
+             * @default false
+             */
+            more_to_come: boolean;
         };
         /** MealLogged */
         MealLogged: {
@@ -2325,6 +2424,8 @@ export interface components {
             message: string;
             /** @description The meal as stored, or the earlier one when duplicate is true */
             meal: components["schemas"]["LoggedMeal"];
+            /** @description That day's totals with this meal in them */
+            day: components["schemas"]["MealDay"];
         };
         /** MealPatch */
         MealPatch: {
@@ -2353,6 +2454,26 @@ export interface components {
              * @description The photo as base64 (no data: prefix). JPEG, PNG or WebP, at most 5 MB before encoding
              */
             image: string;
+        };
+        /** MealRead */
+        MealRead: {
+            /** Description */
+            description: string;
+            /**
+             * When
+             * @description Local time, YYYY-MM-DDTHH:MM, or null when the text gives none
+             */
+            when: string | null;
+            /**
+             * Time Sure
+             * @description False when the time is a guess, such as 8 without am or pm, or the usual time of breakfast
+             */
+            time_sure: boolean;
+            /**
+             * Carbs G
+             * @description Carbs the person mentioned
+             */
+            carbs_g: number | null;
         };
         /** MealResponse */
         MealResponse: {
@@ -2388,6 +2509,11 @@ export interface components {
             /** Est Fiber G */
             est_fiber_g: number | null;
             /**
+             * Est Foods
+             * @description The estimate food by food. Empty before there is one, and for older meals
+             */
+            est_foods: components["schemas"]["MealFood"][];
+            /**
              * Carbs Used G
              * @description The counted carbs, or the estimate when there are none
              */
@@ -2416,6 +2542,14 @@ export interface components {
              * @description A short question about something unclear, or null
              */
             note: string | null;
+        };
+        /** MealTextIn */
+        MealTextIn: {
+            /**
+             * Text
+             * @description What the person typed or said, e.g. eggs at 8, then a latte at 10
+             */
+            text: string;
         };
         /** MealTrend */
         MealTrend: {
@@ -2461,6 +2595,11 @@ export interface components {
             period: "day" | "week" | "month";
             /** Rows */
             rows: components["schemas"]["MealTrend"][];
+        };
+        /** MealsRead */
+        MealsRead: {
+            /** Meals */
+            meals: components["schemas"]["MealRead"][];
         };
         /** Message */
         Message: {
@@ -5009,6 +5148,75 @@ export interface operations {
             };
         };
     };
+    read_meal_text: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MealTextIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MealsRead"];
+                };
+            };
+            /** @description The request is not valid; message says why */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Anthropic could not answer */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Anthropic took too long */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     delete_meal: {
         parameters: {
             query?: never;
@@ -5093,6 +5301,49 @@ export interface operations {
             };
             /** @description Not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    meal_days: {
+        parameters: {
+            query?: {
+                /** @description First day, YYYY-MM-DD, in the user's time zone */
+                start?: string | null;
+                /** @description Last day, YYYY-MM-DD. Default today */
+                end?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MealDay"][];
+                };
+            };
+            /** @description The request is not valid; message says why */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

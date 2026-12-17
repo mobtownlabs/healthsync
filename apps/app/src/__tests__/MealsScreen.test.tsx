@@ -2,15 +2,31 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createApiClient } from '@/api/client';
+import type { MealIn } from '@/api/types';
 import { AuthProvider } from '@/auth/AuthProvider';
 import { Session } from '@/auth/session';
 import { memoryBackend, TokenStore } from '@/auth/tokenStore';
 import { MealForm } from '@/components/meals/MealForm';
 import { confirmAction } from '@/lib/confirm';
+import { localNowIso } from '@/lib/format';
+import { namesATime, sameTime } from '@/lib/mealText';
+import { shiftDay } from '@/lib/nutrition';
 import MealsScreen from '@/screens/MealsScreen';
 
 jest.mock('@/lib/confirm', () => ({ confirmAction: jest.fn(async () => true) }));
 
+const NO_ESTIMATE = {
+  est_kcal: null,
+  est_carbs_g: null,
+  est_protein_g: null,
+  est_fat_g: null,
+  est_fiber_g: null,
+  est_foods: [],
+};
+const FOODS = [
+  { food: 'Oatmeal', amount: '1 cup', kcal: 160, carbs_g: 27, protein_g: 6, fat_g: 3, fiber_g: 4 },
+  { food: 'Berries', amount: '1 cup', kcal: 70, carbs_g: 18, protein_g: 1, fat_g: 0, fiber_g: 6 },
+];
 const NO_GLUCOSE = { pre_mg_dl: null, peak_mg_dl: null, rise_mg_dl: null, minutes_to_peak: null };
 const IMPORTED = {
   id: 1,
@@ -19,6 +35,13 @@ const IMPORTED = {
   description: 'Oatmeal with berries',
   food_tags: ['oatmeal'],
   carbs_g: 45,
+  est_kcal: 230,
+  est_carbs_g: 45,
+  est_protein_g: 7,
+  est_fat_g: 3,
+  est_fiber_g: 10,
+  est_foods: FOODS,
+  carbs_used_g: 45,
   pre_mg_dl: 95,
   peak_mg_dl: 133,
   rise_mg_dl: 38,
@@ -26,6 +49,7 @@ const IMPORTED = {
 };
 const LOGGED = {
   ...NO_GLUCOSE,
+  ...NO_ESTIMATE,
   id: 2,
   logged_here: true,
   ts: '2026-12-10T12:30',
@@ -34,9 +58,24 @@ const LOGGED = {
   carbs_g: 30,
 };
 
+const TODAY = localNowIso().slice(0, 10);
+const YESTERDAY = shiftDay(TODAY, -1);
+const total = (day: string, kcal: number, without_estimate = 0) => ({
+  day,
+  meals: 2,
+  without_estimate,
+  kcal,
+  carbs_g: 110.4,
+  protein_g: 60,
+  fat_g: 40,
+  fiber_g: 12,
+});
+
 type Call = { method: string; path: string; query: string; body: unknown };
 
-async function renderMeals(refuse?: string) {
+type Options = { read?: unknown; readFails?: string; refuseMeal?: string };
+
+async function renderMeals(refuse?: string, { read, readFails, refuseMeal }: Options = {}) {
   const calls: Call[] = [];
   const session = new Session(new TokenStore(memoryBackend()), 'http://test.invalid');
   const fetchFn = jest.fn(async (req: Request) => {
@@ -53,6 +92,15 @@ async function renderMeals(refuse?: string) {
         status: code,
         headers: { 'Content-Type': 'application/json' },
       });
+    if (url.pathname === '/api/v1/meals/days')
+      return reply([total(YESTERDAY, 1650, 1), total(TODAY, 1240)]);
+    if (url.pathname === '/api/v1/meals/read-text')
+      return readFails
+        ? reply({ error: { code: 'read_failed', message: readFails } }, 502)
+        : reply({ meals: read });
+    const sent = text ? JSON.parse(text) : {};
+    if (refuseMeal && sent.description === refuseMeal)
+      return reply({ error: { code: 'invalid', message: 'Refused.' } }, 400);
     if (url.pathname === '/api/v1/charts/meals') return reply({ specs: [] });
     if (req.method !== 'GET' && refuse)
       return reply({ error: { code: 'invalid', message: refuse } }, 400);
@@ -62,7 +110,10 @@ async function renderMeals(refuse?: string) {
         duplicate: false,
         message: 'Meal logged for Dec 10 12:30.',
         meal: LOGGED,
+        day: total(TODAY, 1240),
       });
+    if (url.pathname === '/api/v1/meals' && url.searchParams.get('start'))
+      return reply([{ ...IMPORTED, description: 'Oatmeal of the day' }]);
     if (url.pathname === '/api/v1/meals') return reply([IMPORTED, LOGGED]);
     if (url.pathname === '/api/v1/meals/2' && req.method === 'PATCH') return reply(LOGGED);
     if (url.pathname === '/api/v1/meals/2' && req.method === 'DELETE')
@@ -180,4 +231,133 @@ it('MealForm starts from a draft, so a photo can fill it later', async () => {
   expect(onSave).toHaveBeenCalledWith(
     expect.objectContaining({ description: 'Rice bowl', carbs_g: null }),
   );
+});
+
+describe('calories and nutrients', () => {
+  it('shows the estimate of a meal, and each food when asked', async () => {
+    await renderMeals();
+    const card = within(screen.getByTestId('meal-1'));
+    expect(
+      card.getByText('Estimate: 230 calories, 45 g carbs, 7 g protein, 3 g fat, 10 g fiber'),
+    ).toBeTruthy();
+    expect(card.queryByText(/Berries, 1 cup/)).toBeNull();
+    await fireEvent.press(card.getByText('Show each food'));
+    expect(
+      card.getByText('Berries, 1 cup: 70 calories, 18 g carbs, 1 g protein, 0 g fat, 6 g fiber'),
+    ).toBeTruthy();
+    expect(within(screen.getByTestId('meal-2')).queryByText(/Estimate/)).toBeNull();
+  });
+
+  it('adds up today, and looks back at earlier days', async () => {
+    const calls = await renderMeals();
+    const card = within(await screen.findByTestId('meal-day'));
+    expect(card.getByText('Today')).toBeTruthy();
+    expect(card.getByLabelText('Calories, 1240')).toBeTruthy();
+    expect(card.getByLabelText('Carbs, 110 g')).toBeTruthy();
+    expect(card.getByLabelText('Fiber, 12 g')).toBeTruthy();
+    expect(await card.findByText(/Oatmeal of the day\. 230 calories/)).toBeTruthy();
+    await fireEvent.press(card.getByText('Previous day'));
+    expect(await card.findByLabelText('Calories, 1650')).toBeTruthy();
+    expect(card.getByText(/1 meal has no estimate yet, so the totals are low/)).toBeTruthy();
+    expect(calls.some((c) => c.query.includes(`start=${YESTERDAY}&end=${YESTERDAY}`))).toBe(true);
+    await fireEvent.press(card.getByText('Previous day'));
+    expect(await card.findByText('No meals logged this day.')).toBeTruthy();
+    await fireEvent.press(card.getAllByText('Today')[0]!);
+    expect(await card.findByLabelText('Calories, 1240')).toBeTruthy();
+  });
+});
+
+describe('saying several meals at once', () => {
+  const TEXT = 'eggs and toast at 8, then a latte at 10';
+  const EGGS = {
+    description: 'Eggs and toast',
+    when: `${TODAY}T08:00`,
+    time_sure: true,
+    carbs_g: null,
+  };
+  const LATTE = { description: 'Latte', when: `${TODAY}T10:00`, time_sure: false, carbs_g: 15 };
+
+  async function say(text: string) {
+    await fireEvent.press(screen.getByText('Log a meal'));
+    await fireEvent.changeText(screen.getByLabelText('What you ate'), text);
+    await fireEvent.press(screen.getByText('Log meal'));
+  }
+  const saved = (calls: Call[]) =>
+    calls.filter((c) => c.method === 'POST' && c.path === '/api/v1/meals').map((c) => c.body);
+
+  it('shows what was understood, and saves only after it is checked', async () => {
+    const calls = await renderMeals(undefined, { read: [EGGS, LATTE] });
+    await say(TEXT);
+    const review = within(await screen.findByTestId('meal-review'));
+    expect(calls.find((c) => c.path === '/api/v1/meals/read-text')?.body).toEqual({ text: TEXT });
+    expect(saved(calls)).toEqual([]);
+    expect(review.getAllByText(/This time is a guess/)).toHaveLength(1);
+    await fireEvent.press(review.getByText('Save 2 meals'));
+    expect(await screen.findByText(/^2 meals logged\./)).toBeTruthy();
+    expect(saved(calls)).toEqual([
+      { description: 'Eggs and toast', when: EGGS.when, carbs_g: null, more_to_come: true },
+      { description: 'Latte', when: LATTE.when, carbs_g: 15, more_to_come: false },
+    ]);
+    expect(screen.queryByTestId('meal-review')).toBeNull();
+  });
+
+  it('does not save a meal twice after one of them is refused', async () => {
+    const calls = await renderMeals(undefined, { read: [EGGS, LATTE], refuseMeal: 'Latte' });
+    await say(TEXT);
+    await fireEvent.press(await screen.findByText('Save 2 meals'));
+    expect(await screen.findByText('Refused.')).toBeTruthy();
+    expect(screen.getAllByLabelText('What you ate').map((f) => f.props.value)).toEqual(['Latte']);
+    await fireEvent.press(screen.getByText('Save meal'));
+    await waitFor(() => expect(saved(calls)).toHaveLength(3));
+    expect(saved(calls).filter((b) => (b as MealIn).description === 'Eggs and toast')).toHaveLength(
+      1,
+    );
+  });
+
+  it('asks for different times when two meals have the same one', async () => {
+    const calls = await renderMeals(undefined, { read: [EGGS, { ...LATTE, when: EGGS.when }] });
+    await say(TEXT);
+    await fireEvent.press(await screen.findByText('Save 2 meals'));
+    expect(await screen.findByText(/have the same time/)).toBeTruthy();
+    expect(saved(calls)).toEqual([]);
+    await fireEvent.press(screen.getAllByText('Remove this meal')[1]!);
+    await fireEvent.press(screen.getByText('Save meal'));
+    await waitFor(() => expect(saved(calls)).toHaveLength(1));
+  });
+
+  it('can still be saved as typed when the text cannot be read', async () => {
+    const calls = await renderMeals(undefined, { readFails: 'Claude is away.' });
+    await say(TEXT);
+    expect(await screen.findByText(/Claude is away\. To save it as one meal/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Log meal'));
+    await waitFor(() => expect(saved(calls)).toHaveLength(1));
+    expect(saved(calls)[0]).toMatchObject({ description: TEXT });
+  });
+
+  it('saves straight away when there is no time to read', async () => {
+    const calls = await renderMeals(undefined, {
+      read: [{ ...EGGS, description: 'Leftover lunch', when: null }],
+    });
+    await say('leftover lunch');
+    await waitFor(() => expect(saved(calls)).toHaveLength(1));
+    expect(screen.queryByTestId('meal-review')).toBeNull();
+  });
+});
+
+it.each([
+  ['eggs at 8', true],
+  ['eggs 8:15', true],
+  ['eggs 8am', true],
+  ['soup for lunch', true],
+  ['coffee, then a bagel', true],
+  ['two eggs and 1 slice of toast', false],
+  ['7up and a 12 inch pizza', false],
+  ['Test porridge', false],
+])('%s names a time: %s', (text, yes) => {
+  expect(namesATime(text)).toBe(yes);
+});
+
+it('takes meals within two minutes as the same time', () => {
+  expect(sameTime(['2026-12-10T08:00', '2026-12-10T10:00', '2026-12-10T08:02'])).toBe(true);
+  expect(sameTime(['2026-12-10T08:00', '2026-12-10T08:03'])).toBe(false);
 });

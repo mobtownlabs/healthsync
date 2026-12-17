@@ -183,6 +183,17 @@ input,button{{font:inherit;width:100%;padding:10px;margin-top:8px;box-sizing:bor
         return {"note": queries.MEAL_TREND_NOTE, "period": period, "rows": rows}
 
     @server.tool(annotations=READ)
+    def nutrition_by_day(start: str | None = None, end: str | None = None) -> list[dict]:
+        """Total calories, carbs, protein, fat and fiber for each day with a logged meal, oldest first.
+        Estimates from the meal descriptions, except carbs the user counted. without_estimate is the
+        number of meals the totals leave out, and unlogged meals are never in them, so say so before
+        calling a day low. For the foods of each meal see est_foods in meal_responses.
+        Default last 30 days."""
+        a, b = _range(start, end, 30)
+        with session_scope() as s:
+            return queries.meal_days(s, a, b)
+
+    @server.tool(annotations=READ)
     def sleep_recovery(start: str | None = None, end: str | None = None) -> list[dict]:
         """Per night from Oura: sleep score, readiness, hours, HRV, lowest and average HR,
         temperature deviation. Default last 30 days."""

@@ -5,17 +5,20 @@
 Makes a fresh SQLite database in DIR, with the real migrations, one test account and some data.
 Then it runs `healthsync web` and `healthsync mcp` as they are, and joins them on one port the way
 deploy/Caddyfile does (the list of paths that go to the MCP server is read from that file).
+A stand-in for the Claude API gives fixed answers, so meals are read and estimated without a key.
 Everything here is made up, the password too. It listens on this machine only.
 """
 
 import argparse
 import http.client
+import json
 import os
 import re
 import shlex
 import signal
 import subprocess
 import sys
+import threading
 import time
 from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -40,6 +43,8 @@ def settings_env(folder: Path, port: int) -> dict[str, str]:
         "HEALTHSYNC_TOKEN_DIR": f"{folder}/tokens",
         "HEALTHSYNC_SECRET_KEY": "only-for-this-test",
         "HEALTHSYNC_TIMEZONE": "UTC",
+        "HEALTHSYNC_ANTHROPIC_API_KEY": "made-up",
+        "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port + 3}",  # claude(), so nothing reaches the real one
         "TZ": "UTC",  # the made-up data is placed around now in the account's time zone
     }
 
@@ -148,6 +153,42 @@ def proxy(port: int, web_port: int, mcp_port: int) -> ThreadingHTTPServer:
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)
 
 
+FOOD = {"food": "Test food", "amount": "1 cup", "kcal": 300, "carbs_g": 30, "protein_g": 20, "fat_g": 10, "fiber_g": 5}
+
+
+def claude_says(system: str, prompt: str) -> dict:
+    """The answer for each of healthsync's questions about meals, told apart by their instructions."""
+    ids = [int(m) for m in re.findall(r"^(\d+): ", prompt, re.M)]
+    if "food log and list the meals" in system:
+        said = {"day": "yesterday", "minute": 0, "half": "am", "usual": "none", "carbs_g": None}
+        return {"meals": [{"description": "Test eggs", "hour": 9, **said}, {"description": "Test latte", "hour": 11, **said}]}
+    if "estimate the nutrition" in system:
+        return {"meals": [{"id": i, "foods": [FOOD]} for i in ids]}
+    if "sort food tags" in system:
+        return {"tags": [{"tag": "test food", "group": "Test group"}]}
+    return {"meals": [{"id": i, "tags": ["test food"]} for i in ids]}
+
+
+def claude(port: int) -> ThreadingHTTPServer:
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            text = json.dumps(claude_says(asked["system"], str(asked["messages"][0]["content"])))
+            data = json.dumps({"id": "msg_test", "type": "message", "role": "assistant", "model": asked["model"],
+                               "content": [{"type": "text", "text": text}], "stop_reason": "end_turn", "stop_sequence": None,
+                               "usage": {"input_tokens": 1, "output_tokens": 1}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *args) -> None:
+            pass
+
+    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+
+
 def wait_for(port: int, path: str, child: subprocess.Popen) -> None:
     for _ in range(120):
         if child.poll() is not None:
@@ -181,6 +222,7 @@ def main() -> None:
     subprocess.run([*healthsync, "migrate"], check=True)
     seed()
 
+    threading.Thread(target=claude(opts.port + 3).serve_forever, daemon=True).start()
     web_port, mcp_port = opts.port + 1, opts.port + 2
     children = [
         subprocess.Popen([*healthsync, "web", "--port", str(web_port)]),

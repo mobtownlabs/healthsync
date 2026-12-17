@@ -8,8 +8,8 @@ tagged once and the tags are stored, so charts never call the API.
 Two tiers: each meal gets specific food tags ("eggs and toast"), and each tag is mapped once to a
 broad group ("Egg dishes") in the food_groups table. The meal chart shows both.
 
-Each meal also gets estimated calories, carbs, protein, fat and fiber (estimate_nutrition), so
-trends in intake can be charted. These are estimates from a short description, labelled as such
+Each meal also gets estimated calories, carbs, protein, fat and fiber (estimate_nutrition), food by
+food and as a total, so a day adds up and trends in intake can be charted. These are estimates from a short description, labelled as such
 everywhere they appear. A carb count the user logged is sent as a hint and always wins on charts.
 """
 
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 
 import anthropic
 from sqlalchemy import String, cast, null, or_, select, update
@@ -225,12 +226,15 @@ def tag_meals(session, client: anthropic.Anthropic | None = None, limit: int | N
 
 # ---------------------------------------------------------------- estimated nutrition
 
-NUTRITION_BATCH = 40
+# Every food gets its own line, so a call covers few meals and several calls run at once. An upload
+# with two weeks of meals then still fits in one web request.
+NUTRITION_BATCH = 6
+NUTRITION_CALLS = 6
 NUTRIENTS = ("kcal", "carbs_g", "protein_g", "fat_g", "fiber_g")
 
 NUTRITION_SYSTEM = """You estimate the nutrition of meals from short descriptions one person typed into a glucose-monitor app. The estimates feed charts of intake over time, so consistency from meal to meal matters more than precision.
 
-For each meal, estimate total calories (kcal) and grams of carbohydrate, protein, fat and fiber for the whole meal as described. Assume one ordinary adult portion of each item unless the description gives an amount, and assume typical restaurant or home preparation. When a meal line includes "logged carbs", the person counted the carbohydrate themselves, so use that number as the carbohydrate and keep the other values consistent with it. Give your best single estimate for every meal, even a vague one; never leave a value out. Round calories to the nearest 10 and grams to whole numbers."""
+For each meal, list each food and drink in it, at most 12, with its name, the amount you assumed ("2 large", "1 cup", "12 oz"), and its calories (kcal) and grams of carbohydrate, protein, fat and fiber for that amount. The meal's totals are the sum of its foods, so count nothing twice: list either a dish or its ingredients. Assume one ordinary adult portion of each item unless the description gives an amount, and assume typical restaurant or home preparation. When a meal line includes "logged carbs", the person counted the carbohydrate themselves, so make the carbohydrate of its foods add up to that number and keep the other values consistent with it. Give your best single estimate for every meal, even a vague one; never leave a value out. Round calories to the nearest 10 and grams to whole numbers."""
 
 NUTRITION_SCHEMA = {
     "type": "object",
@@ -239,8 +243,19 @@ NUTRITION_SCHEMA = {
             "type": "array",
             "items": {
                 "type": "object",
-                "properties": {"id": {"type": "integer"}, **{n: {"type": "number"} for n in NUTRIENTS}},
-                "required": ["id", *NUTRIENTS],
+                "properties": {
+                    "id": {"type": "integer"},
+                    "foods": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {"food": {"type": "string"}, "amount": {"type": "string"}, **{n: {"type": "number"} for n in NUTRIENTS}},
+                            "required": ["food", "amount", *NUTRIENTS],
+                            "additionalProperties": False,
+                        },
+                    },
+                },
+                "required": ["id", "foods"],
                 "additionalProperties": False,
             },
         }
@@ -253,20 +268,30 @@ NUTRITION_SCHEMA = {
 _LIMITS = {"kcal": 4000, "carbs_g": 500, "protein_g": 300, "fat_g": 300, "fiber_g": 100}
 
 
-def _ask_nutrition(client: anthropic.Anthropic, model: str, meals: list[HealthEvent]) -> dict[int, dict]:
-    lines = []
-    for m in meals:
-        hint = f" (logged carbs {m.carbs_g:g} g)" if m.carbs_g is not None else ""
-        lines.append(f"{m.id}: {' '.join(m.detail.split())}{hint}")
-    prompt = "Meals, one per line as id: description:\n" + "\n".join(lines)
-    data = _structured(client, model, NUTRITION_SYSTEM, NUTRITION_SCHEMA, prompt, effort="medium")
-    wanted = {m.id for m in meals}
-    out: dict[int, dict] = {}
-    for item in data["meals"]:
+def _foods(listed: object) -> list[dict] | None:
+    """The foods of one meal, checked, or None when any value is missing or the sum cannot be right."""
+    from healthsync.meal_ai import plain
+
+    out = []
+    for item in listed if isinstance(listed, list) else []:
         values = {n: item.get(n) for n in NUTRIENTS}
-        if item.get("id") in wanted and all(isinstance(v, (int, float)) and 0 <= v <= _LIMITS[n] for n, v in values.items()):
-            out[item["id"]] = values
-    return out
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0 for v in values.values()):
+            return None
+        out.append({"food": plain(item.get("food"), 100) or "Food", "amount": plain(item.get("amount"), 60),
+                    **{n: round(v, 1) for n, v in values.items()}})
+    return out if out and all(sum(f[n] for f in out) <= _LIMITS[n] for n in NUTRIENTS) else None
+
+
+def _ask_nutrition(client: anthropic.Anthropic, model: str, lines: dict[int, str]) -> dict[int, list[dict]]:
+    """The foods of each meal, for prompt lines by meal id. Touches no database, so it can run in a thread."""
+    prompt = "Meals, one per line as id: description:\n" + "\n".join(lines.values())
+    data = _structured(client, model, NUTRITION_SYSTEM, NUTRITION_SCHEMA, prompt, effort="medium")
+    return {m["id"]: foods for m in data["meals"] if m.get("id") in lines and (foods := _foods(m.get("foods")))}
+
+
+def _nutrition_line(m: HealthEvent) -> str:
+    hint = f" (logged carbs {m.carbs_g:g} g)" if m.carbs_g is not None else ""
+    return f"{m.id}: {' '.join(m.detail.split())}{hint}"
 
 
 def estimate_nutrition(session, client: anthropic.Anthropic | None = None, redo: bool = False, newest: int | None = None) -> dict:
@@ -285,18 +310,27 @@ def estimate_nutrition(session, client: anthropic.Anthropic | None = None, redo:
             return {"estimated": 0, "skipped": "No Anthropic API key on this account (add one on the Profile page)."}
         client = anthropic.Anthropic(api_key=key)
     model = get_settings().meal_tag_model
-    done = 0
-    for i in range(0, len(pending), NUTRITION_BATCH):
-        batch = pending[i : i + NUTRITION_BATCH]
-        result = _ask_nutrition(client, model, batch)
-        for meal in batch:
-            if meal.id in result:
-                v = result[meal.id]
-                meal.est_kcal, meal.est_carbs_g, meal.est_protein_g = v["kcal"], v["carbs_g"], v["protein_g"]
-                meal.est_fat_g, meal.est_fiber_g = v["fat_g"], v["fiber_g"]
-                done += 1
-        session.flush()
-    return {"estimated": done, **({"not_estimated": len(pending) - done} if done < len(pending) else {})}
+    by_id = {m.id: m for m in pending}
+    batches = [{m.id: _nutrition_line(m) for m in pending[i : i + NUTRITION_BATCH]} for i in range(0, len(pending), NUTRITION_BATCH)]
+    found: dict[int, list[dict]] = {}
+    failed: Exception | None = None
+    with ThreadPoolExecutor(max_workers=min(NUTRITION_CALLS, len(batches))) as pool:
+        for call in [pool.submit(_ask_nutrition, client, model, lines) for lines in batches]:
+            try:
+                found.update(call.result())
+            except Exception as exc:
+                failed = exc
+                log.warning("nutrition estimate failed: %s", type(exc).__name__)  # the message could quote a meal
+    if failed is not None and not found:
+        raise failed
+    for meal_id, foods in found.items():
+        meal = by_id[meal_id]
+        meal.est_foods = foods
+        for n in NUTRIENTS:
+            setattr(meal, f"est_{n}", round(sum(f[n] for f in foods), 1))
+    session.flush()
+    missing = len(pending) - len(found)
+    return {"estimated": len(found), **({"not_estimated": missing} if missing else {})}
 
 
 def process_meals(

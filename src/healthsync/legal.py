@@ -298,7 +298,9 @@ PRIVACY: list[Section] = [
         "data go with them. If you choose to have a meal described from a photo, the photo is sent too, after "
         "its location and other metadata are removed. Anything visible in the photo is part of what is sent. The "
         "Service does not store the photo, and it keeps the description only if you save the meal. Your "
-        "agreement with Anthropic governs how it handles what it receives.",
+        "agreement with Anthropic governs how it handles what it receives. If what you type or say for a meal "
+        "in the app names a time or several meals, those words are sent as you wrote them, so that the meals "
+        "and times can be filled in for you to check.",
         "Claude, when you use the connector. Whatever the healthsync tools return for your questions goes to "
         "Claude. That is governed by your Claude account and its data settings.",
         "Oura and Garmin. Only the requests needed to fetch your data, signed with your own credentials.",

@@ -350,10 +350,11 @@ MEAL_LOG = """{% macro fields(m) %}<input type=hidden name=csrf value="{{ csrf }
 <section class=card><div class=card-head><h2>Log a meal</h2></div>
 <form method=post action="{{ url_for('meal_log') }}">{{ fields({'description': '', 'ts': now, 'carbs_g': none}) }}
 <p><button>Log meal</button></p></form>
-<p class=muted>If the same meal also arrives in a Clarity upload, the two are kept as one. You can also tell Claude what you ate.</p>
+<p class=muted>If the same meal also arrives in a Clarity upload, the two are kept as one. You can also tell Claude what you ate. Each day's totals are in the charts below.</p>
 {% if logged %}<details{% if changed %} open{% endif %}><summary>Meals logged here in the last 30 days</summary>
 <ul class=plain>{% for m in logged %}<li><strong>{{ m.description }}</strong>
 <span class=muted>{{ m.ts|wall(false) }}{% if m.carbs_g is not none %}, {{ '%g' % m.carbs_g }} g carbs{% endif %}</span>
+{% if m.est_kcal is not none %}<br><span class=muted>Estimate: {{ '%.0f' % m.est_kcal }} calories, {{ '%.0f' % m.carbs_used_g }} g carbs, {{ '%.0f' % m.est_protein_g }} g protein, {{ '%.0f' % m.est_fat_g }} g fat, {{ '%.0f' % m.est_fiber_g }} g fiber</span>{% endif %}
 <details><summary>Change or delete</summary><form method=post action="{{ url_for('meal_change', meal_id=m.id) }}">{{ fields(m) }}
 <p><button>Save changes</button></p></form>
 <form method=post action="{{ url_for('meal_delete', meal_id=m.id) }}" onsubmit="return confirm('Delete this meal?')"><input type=hidden name=csrf value="{{ csrf }}">

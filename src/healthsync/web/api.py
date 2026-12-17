@@ -58,6 +58,8 @@ from healthsync.web.api_models import (
     GlucoseHour,
     GlucosePeriod,
     GlucoseStats,
+    MealDay,
+    MealFood,
     MealResponse,
     MealTrends,
     NoGlucose,
@@ -557,6 +559,7 @@ class LoggedMeal(BaseModel):
     est_protein_g: float | None
     est_fat_g: float | None
     est_fiber_g: float | None
+    est_foods: list[MealFood]
     carbs_used_g: float | None = Field(description="The counted carbs, or the estimate when there are none")
     source: str = Field(description="Where it was logged: web, app or mcp (Claude)")
 
@@ -566,6 +569,7 @@ class MealLogged(BaseModel):
     duplicate: bool = Field(description="True when a meal was already logged here within 2 minutes; nothing was added")
     message: str
     meal: LoggedMeal = Field(description="The meal as stored, or the earlier one when duplicate is true")
+    day: MealDay = Field(description="That day's totals with this meal in them")
 
 
 class MealPhotoIn(Strict):
@@ -1166,6 +1170,13 @@ def delete_meal(meal_id: str, uid, session):
     ident = _meal_id(meal_id)
     with session_scope() as s:
         return {"message": _meal_call(meal_log.delete, s, ident)}
+
+
+@endpoint("GET", "/meals/days", summary="Calories and nutrients per day", tag="Meals", query=Range, response=list[MealDay])
+def meal_days(uid, session, q: Range):
+    """What the logged meals of each day add up to, oldest first, for days with a meal. Default last 30 days."""
+    with session_scope() as s:
+        return queries.meal_days(s, *_span(q, 30))
 
 
 @endpoint("GET", "/meals/trends", summary="Eating and meal responses over time", tag="Meals", query=MealTrendsQuery,

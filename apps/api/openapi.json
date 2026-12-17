@@ -1585,6 +1585,95 @@
         }
       }
     },
+    "/api/v1/meals/read-text": {
+      "post": {
+        "operationId": "read_meal_text",
+        "summary": "Read meals and their times from a sentence",
+        "tags": [
+          "Meals"
+        ],
+        "description": "Asks Claude with the person's own Anthropic key, and logs nothing. Show the meals for the person to check, then save each with POST /meals. Only the text is sent, and the server works out the dates.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MealTextIn"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MealsRead"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid; message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Anthropic could not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Anthropic took too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/meals/{meal_id}": {
       "patch": {
         "operationId": "update_meal",
@@ -1710,6 +1799,96 @@
           },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meals/days": {
+      "get": {
+        "operationId": "meal_days",
+        "summary": "Calories and nutrients per day",
+        "tags": [
+          "Meals"
+        ],
+        "description": "What the logged meals of each day add up to, oldest first, for days with a meal. Default last 30 days.",
+        "parameters": [
+          {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "description": "First day, YYYY-MM-DD, in the user's time zone"
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "description": "Last day, YYYY-MM-DD. Default today"
+          }
+        ],
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MealDay"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid; message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
             "content": {
               "application/json": {
                 "schema": {
@@ -7153,6 +7332,13 @@
             ],
             "title": "Est Fiber G"
           },
+          "est_foods": {
+            "items": {
+              "$ref": "#/components/schemas/MealFood"
+            },
+            "title": "Est Foods",
+            "type": "array"
+          },
           "carbs_used_g": {
             "anyOf": [
               {
@@ -7182,6 +7368,7 @@
           "est_protein_g",
           "est_fat_g",
           "est_fiber_g",
+          "est_foods",
           "carbs_used_g",
           "source"
         ],
@@ -7300,6 +7487,137 @@
         "title": "Me",
         "type": "object"
       },
+      "MealDay": {
+        "description": "What the logged meals of one day add up to. Estimates, except carbs the person counted.",
+        "properties": {
+          "day": {
+            "description": "YYYY-MM-DD",
+            "title": "Day",
+            "type": "string"
+          },
+          "meals": {
+            "title": "Meals",
+            "type": "integer"
+          },
+          "without_estimate": {
+            "description": "Meals the totals leave out because they have no estimate",
+            "title": "Without Estimate",
+            "type": "integer"
+          },
+          "kcal": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kcal"
+          },
+          "carbs_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carbs G"
+          },
+          "protein_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protein G"
+          },
+          "fat_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fat G"
+          },
+          "fiber_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiber G"
+          }
+        },
+        "required": [
+          "day",
+          "meals",
+          "without_estimate",
+          "kcal",
+          "carbs_g",
+          "protein_g",
+          "fat_g",
+          "fiber_g"
+        ],
+        "title": "MealDay",
+        "type": "object"
+      },
+      "MealFood": {
+        "description": "One food of a meal, as estimated.",
+        "properties": {
+          "food": {
+            "title": "Food",
+            "type": "string"
+          },
+          "amount": {
+            "description": "The amount assumed, e.g. 1 cup",
+            "title": "Amount",
+            "type": "string"
+          },
+          "kcal": {
+            "title": "Kcal",
+            "type": "number"
+          },
+          "carbs_g": {
+            "title": "Carbs G",
+            "type": "number"
+          },
+          "protein_g": {
+            "title": "Protein G",
+            "type": "number"
+          },
+          "fat_g": {
+            "title": "Fat G",
+            "type": "number"
+          },
+          "fiber_g": {
+            "title": "Fiber G",
+            "type": "number"
+          }
+        },
+        "required": [
+          "food",
+          "amount",
+          "kcal",
+          "carbs_g",
+          "protein_g",
+          "fat_g",
+          "fiber_g"
+        ],
+        "title": "MealFood",
+        "type": "object"
+      },
       "MealIn": {
         "additionalProperties": false,
         "properties": {
@@ -7337,6 +7655,12 @@
             "default": null,
             "description": "Carbs in grams, if counted",
             "title": "Carbs G"
+          },
+          "more_to_come": {
+            "default": false,
+            "description": "Another meal follows at once. Foods and nutrition are then worked out with the last one",
+            "title": "More To Come",
+            "type": "boolean"
           }
         },
         "required": [
@@ -7363,13 +7687,18 @@
           "meal": {
             "$ref": "#/components/schemas/LoggedMeal",
             "description": "The meal as stored, or the earlier one when duplicate is true"
+          },
+          "day": {
+            "$ref": "#/components/schemas/MealDay",
+            "description": "That day's totals with this meal in them"
           }
         },
         "required": [
           "logged",
           "duplicate",
           "message",
-          "meal"
+          "meal",
+          "day"
         ],
         "title": "MealLogged",
         "type": "object"
@@ -7436,6 +7765,51 @@
           "image"
         ],
         "title": "MealPhotoIn",
+        "type": "object"
+      },
+      "MealRead": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "when": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Local time, YYYY-MM-DDTHH:MM, or null when the text gives none",
+            "title": "When"
+          },
+          "time_sure": {
+            "description": "False when the time is a guess, such as 8 without am or pm, or the usual time of breakfast",
+            "title": "Time Sure",
+            "type": "boolean"
+          },
+          "carbs_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Carbs the person mentioned",
+            "title": "Carbs G"
+          }
+        },
+        "required": [
+          "description",
+          "when",
+          "time_sure",
+          "carbs_g"
+        ],
+        "title": "MealRead",
         "type": "object"
       },
       "MealResponse": {
@@ -7532,6 +7906,14 @@
             ],
             "title": "Est Fiber G"
           },
+          "est_foods": {
+            "description": "The estimate food by food. Empty before there is one, and for older meals",
+            "items": {
+              "$ref": "#/components/schemas/MealFood"
+            },
+            "title": "Est Foods",
+            "type": "array"
+          },
           "carbs_used_g": {
             "anyOf": [
               {
@@ -7602,6 +7984,7 @@
           "est_protein_g",
           "est_fat_g",
           "est_fiber_g",
+          "est_foods",
           "carbs_used_g",
           "pre_mg_dl",
           "peak_mg_dl",
@@ -7636,6 +8019,22 @@
           "note"
         ],
         "title": "MealSuggestion",
+        "type": "object"
+      },
+      "MealTextIn": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "description": "What the person typed or said, e.g. eggs at 8, then a latte at 10",
+            "maxLength": 1000,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "MealTextIn",
         "type": "object"
       },
       "MealTrend": {
@@ -7820,6 +8219,22 @@
           "rows"
         ],
         "title": "MealTrends",
+        "type": "object"
+      },
+      "MealsRead": {
+        "properties": {
+          "meals": {
+            "items": {
+              "$ref": "#/components/schemas/MealRead"
+            },
+            "title": "Meals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "meals"
+        ],
+        "title": "MealsRead",
         "type": "object"
       },
       "Message": {

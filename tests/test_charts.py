@@ -311,7 +311,7 @@ def test_sleep_oxygen_activity_zones(monkeypatch):
 
 
 class NutritionClient:
-    """Fake Claude that estimates every meal as 500 kcal, 40 g carbs (or the logged count)."""
+    """Fake Claude that estimates every meal as 500 kcal, 40 g carbs (or the logged count), in two foods."""
 
     def __init__(self):
         self.calls = []
@@ -324,9 +324,10 @@ class NutritionClient:
             if not line[:1].isdigit():
                 continue
             logged = line.split("logged carbs ")[1].split(" g")[0] if "logged carbs" in line else None
-            meals.append({"id": int(line.split(":")[0]), "kcal": 500, "carbs_g": float(logged or 40),
-                          "protein_g": 30, "fat_g": 20, "fiber_g": 5})
-        meals.append({"id": 999999, "kcal": 1, "carbs_g": 1, "protein_g": 1, "fat_g": 1, "fiber_g": 1})  # not asked for
+            meals.append({"id": int(line.split(":")[0]), "foods": [
+                {"food": "Rice", "amount": "1 cup", "kcal": 300, "carbs_g": float(logged or 40), "protein_g": 5, "fat_g": 1, "fiber_g": 1},
+                {"food": "Chicken", "amount": "4 oz", "kcal": 200, "carbs_g": 0, "protein_g": 25, "fat_g": 19, "fiber_g": 4}]})
+        meals.append({"id": 999999, "foods": [{"food": "x", "amount": "", "kcal": 1, "carbs_g": 1, "protein_g": 1, "fat_g": 1, "fiber_g": 1}]})
         text = json.dumps({"meals": meals})
         return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=text)])
 
