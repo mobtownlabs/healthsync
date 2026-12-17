@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useRef } from 'react';
+import { createContext, useCallback, useContext, useRef, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -43,7 +43,7 @@ export function Screen({
   loading?: boolean;
 }) {
   const theme = useTheme();
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
   return (
     <SafeAreaView
