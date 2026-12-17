@@ -80,6 +80,7 @@ The plan lives in beads (`bd`, issue prefix `hs-`). It is public, like the rest 
 - Admin shows only for owners and admins (`src/navigation/tabs.ts`). Hide a tab with `tabBarButton: () => null`, never `href: null`, which removes the route so its URL falls back to Home.
 - Charts (hs-kuc.5), uploads from the app (hs-kuc.10), Apple Health and Health Connect, notifications and store release are separate tasks. The Readout screen and its printed page are both drawn from `src/readout/document.ts`, which mirrors `web/readout_page.py`, so change the two together.
 - Checks, run in CI's `app` job: `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, `npm run api:check`, `npx expo export --platform web`. The Deploy workflow does not build or ship the app.
+- Android releases: `.github/workflows/android.yml` opens a release build on an emulator for every app pull request. Merging a new `version` in `app.config.ts`, with `store/release-notes/<version>.txt`, builds it on Expo, opens that exact file on an emulator and sends it to Play internal testing (`android-release.yml`). Never send a build that has not passed the launch test. Public releases are made by hand in Play Console.
 
 ## Commands
 
