@@ -40,13 +40,13 @@ npm ci
 
 You need a healthsync server to sign in to. The app uses `http://localhost:8080` unless told otherwise.
 
-For a local server, run `healthsync web` (the API, port 8080) and `healthsync mcp` (the sign-in and token endpoints, port 8081) from the repository root, as in [`docs/development.md`](../../docs/development.md). In production Caddy puts both on one origin. Locally they are on different ports, and `GET /api/v1/auth/config` names `{PUBLIC_URL}/authorize` and `{PUBLIC_URL}/token`, so start both with the sign-in server's address as the public URL.
+For a local server, set up the database and an account as in [`docs/development.md`](../../docs/development.md), then run this from the repository root.
 
 ```bash
-export HEALTHSYNC_PUBLIC_URL=http://localhost:8081
-healthsync web &
-healthsync mcp --port 8081
+python scripts/local_server.py   # http://localhost:8080
 ```
+
+The API and the sign-in pages come from two servers, which Caddy joins in production. This script starts both and joins them on one address the same way, so sign-in works with nothing else to set. It is for development only. It answers only this machine, refuses to start with a real server's settings, and is not part of the production image.
 
 ### On the web
 
@@ -54,7 +54,7 @@ healthsync mcp --port 8081
 npm run web            # http://localhost:8090
 ```
 
-The dev server runs on port 8090 because 8081, Metro's usual port, is the MCP server's. The API answers cross-origin requests from `http://localhost` on any port in development, and sign-in returns to `http://localhost:8090/auth/callback`, which the server allows.
+The dev server runs on port 8090 because `healthsync mcp` uses 8081, Metro's usual port. The API answers cross-origin requests from `http://localhost` on any port in development, and sign-in returns to `http://localhost:8090/auth/callback`, which the server allows.
 
 ### On a phone
 
