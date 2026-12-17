@@ -404,7 +404,7 @@ def test_meals_log_change_and_delete(web, two_users, monkeypatch):
 def test_uploads_use_the_web_import(web, db):
     h = _h(_token(1)["access"])
     r = web.post("/api/v1/uploads", headers=h, data={"file": (io.BytesIO(CLARITY), "export.csv")}, content_type="multipart/form-data")
-    assert r.status_code == 200 and r.json["ok"] is True and "1 new readings" in r.json["message"]
+    assert r.status_code == 200 and r.json["ok"] is True and "1 new reading," in r.json["message"]
     assert r.json["upload"]["kind"] == "clarity_csv" and r.json["upload"]["status"] == "ok"
     r = web.post("/api/v1/uploads", headers=h, data={"file": (io.BytesIO(LABS), "labs.csv"), "kind": "clarity_csv"},
                  content_type="multipart/form-data")

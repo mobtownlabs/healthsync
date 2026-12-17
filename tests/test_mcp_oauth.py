@@ -154,7 +154,7 @@ def test_full_flow_and_tool_call(client, monkeypatch):
     real = json.loads(tool("add_lab_results", {"results": rows}))
     assert real["added"] == 1 and real["renamed_to_standard"] == ["LDL cholesterol"]
     log = tool("upload_history", {})
-    assert "labs_mcp" in log and "1 lab results added" in log
+    assert "labs_mcp" in log and "1 lab result added" in log
     bp = json.loads(tool("add_blood_pressure", {"readings": [{"when": "2026-11-20T07:30", "systolic": 124, "diastolic": 79, "pulse": 56}]}))
     assert bp["added"] == 1
     assert "124" in tool("blood_pressure", {"start": "2026-11-01", "end": "2026-11-30"})

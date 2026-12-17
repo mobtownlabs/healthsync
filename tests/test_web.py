@@ -53,7 +53,7 @@ def test_lab_upload(web):
         content_type="multipart/form-data",
         follow_redirects=True,
     )
-    assert b"Read 1 lab results" in r.data
+    assert b"Read 1 lab result:" in r.data
 
 
 def test_instructions_name_no_one(monkeypatch):
