@@ -25,7 +25,7 @@ REPO_URL = "https://github.com/mobtownlabs/healthsync"
 # Shown on both documents. Bump TERMS_VERSION whenever the Terms or the Privacy Policy change in
 # substance; each account records the version it accepted (users.terms_version).
 EFFECTIVE_DATE = "December 17, 2026"
-TERMS_VERSION = "2026-12-17"
+TERMS_VERSION = "2026-12-17.2"
 
 DISCLAIMER_SHORT = (
     f"healthsync is open-source software provided as is. {COMPANY} does not guarantee the security or "

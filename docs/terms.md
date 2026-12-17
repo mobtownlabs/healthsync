@@ -5,7 +5,7 @@ nav_order: 10
 
 # Terms of Use
 
-Effective December 17, 2026. Version 2026-12-17.
+Effective December 17, 2026. Version 2026-12-17.2.
 
 <!-- Generated from src/healthsync/legal.py by `python -m healthsync.legal --write-docs`. Edit that file, not this one. -->
 
