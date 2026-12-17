@@ -292,6 +292,63 @@ def wait_for_samples(p: Phone, expected: set[tuple[str, float]]) -> None:
     print(f"  the server has {sorted(expected)} from Health Connect")
 
 
+def keyboard_leaves_room(p: Phone) -> None:
+    """With the keyboard open on the form's last field, its button can still be scrolled into view."""
+    p.go_to_tab("Doses")
+    p.tap(p.scroll_to("the note field", lambda n: n.says("Note (optional)") and "EditText" in n.cls, "Doses"))
+
+    def keyboard_top() -> int:
+        tops = [n.box[1] for n in p.nodes() if "inputmethod" in n.pkg and n.height > p.height * 0.15]
+        return min(tops, default=0)
+
+    top = p.wait_until("the keyboard to open", keyboard_top)
+    p.save("keyboard")
+    x = str(p.width // 2)
+    for _ in range(6):
+        button = first(p.nodes(), "Log dose", pkg=APP)
+        if button and button.height > 24 and button.box[3] <= top:
+            p.hide_keyboard()
+            return
+        p.shell("input", "swipe", x, str(int(top * 0.85)), x, str(int(top * 0.45)), "600")
+    raise Failed("the keyboard covers Log dose, and it cannot be scrolled into view")
+
+
+def log_a_meal(p: Phone) -> None:
+    """A meal typed in the app, saved without an Anthropic key, then listed."""
+    p.go_to_tab("Meals")
+    p.tap_on("Log a meal", "Meals")
+    p.type_into(p.scroll_to("the description", lambda n: n.says("What you ate") and "EditText" in n.cls, "Meals"), "Test porridge")
+    p.type_into(p.scroll_to("the carbs", lambda n: n.says("Carbs in grams (optional)") and "EditText" in n.cls, "Meals"), "33")
+    p.tap_on("Log meal", "Meals")
+    stored = p.wait_until("the meal on the server", lambda: rows(
+        "select carbs_g, source from health_events where kind = 'meal' and detail = 'Test porridge'"))
+    if stored != [(33.0, "app")]:
+        raise Failed(f"the server stored {stored}")
+    p.no_error_banner("Meals")
+    p.scroll_to("the meal in the list", lambda n: n.has("Test porridge") and "EditText" not in n.cls, "Meals")
+
+
+def visit_report(p: Phone) -> None:
+    """A report with a question, saved on the server, and its PDF in Android's share sheet."""
+    open_from_more(p, "Readout")
+    p.tap_on("Visit reports", "Readout")
+    p.tap_on("Make a report", "Visit reports")
+    p.type_into(p.scroll_to("the kind of visit", lambda n: n.says("Kind of visit") and "EditText" in n.cls, "Visit reports"), "Test clinic")
+    p.type_into(p.scroll_to("the questions", lambda n: n.says("Questions for the visit") and "EditText" in n.cls, "Visit reports"),
+                "Is this a test")
+    p.tap_on("Save the report", "Visit reports")
+    stored = p.wait_until("the report on the server", lambda: rows("select visit_kind, questions, source from visit_reports"))
+    if len(stored) != 1 or stored[0][0] != "Test clinic" or "Is this a test" not in stored[0][1] or stored[0][2] != "app":
+        raise Failed(f"the server stored {stored}")
+    p.tap_on("Download PDF", "Visit reports")
+    p.wait_until("the share sheet", lambda: "Chooser" in p.in_front(), 60)
+    p.wait("the report in the share sheet", lambda ns: next((n for n in ns if n.has("visit-report")), None))
+    p.save("visit-report-share-sheet")
+    p.key("BACK")
+    p.wait("the report after closing the share sheet", lambda ns: first(ns, "Download PDF", pkg=APP))
+    p.no_error_banner("Visit reports")
+
+
 def share_readout(p: Phone) -> None:
     """The PDF is made on the phone and Android's share sheet opens with it."""
     open_from_more(p, "Readout")
@@ -314,7 +371,8 @@ def stay_signed_in_then_sign_out(p: Phone) -> None:
     p.wait("the welcome screen", lambda ns: first(ns, "Sign in", pkg=APP))
 
 
-STEPS = [sign_in, every_screen, log_a_dose, reminders, health_connect, share_readout, stay_signed_in_then_sign_out]
+STEPS = [sign_in, every_screen, log_a_dose, keyboard_leaves_room, reminders, health_connect, log_a_meal, share_readout, visit_report,
+         stay_signed_in_then_sign_out]
 
 
 # ---------------------------------------------------------------- running them
@@ -327,6 +385,8 @@ def set_up_phone(p: Phone, app_apk: str, writer_apk: str) -> None:
     for kind in ("STEPS", "WEIGHT", "BLOOD_PRESSURE", "RESTING_HEART_RATE"):
         p.shell("pm", "grant", WRITER, f"android.permission.health.WRITE_{kind}")
     p.adb("reverse", f"tcp:{PORT}", f"tcp:{PORT}")
+    # The emulator has a hardware keyboard, which hides the one on the screen unless told otherwise.
+    p.shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
     # A slow emulator's own apps may freeze. Their dialogs would cover the app, whose crashes and
     # freezes are read from the log instead.
     p.shell("settings", "put", "global", "hide_error_dialogs", "1")
