@@ -1,24 +1,32 @@
 import { memo, useMemo, useState } from 'react';
 import { Circle, G, Line, Text as SvgText } from 'react-native-svg';
 
-import { chartType, useChartPalette, type ChartPalette } from './palette';
+import { TEXT_SIZE, useChartPalette, useChartTextSize, type ChartPalette } from './palette';
 import { Plot, type Pointer, type Tip } from './Plot';
-import { fmt, niceTicks } from './scale';
+import { fmt, niceTicks, textWidth, thinTicks, toBaseline } from './scale';
 import type { ScatterSpec } from './types';
 
-const PAD = { top: 26, right: 20, bottom: 40, left: 44 };
 const HEIGHT = 280;
 
-export function scatterLayout(spec: ScatterSpec, width: number) {
+export function scatterLayout(spec: ScatterSpec, width: number, size: number = TEXT_SIZE) {
   const pts = spec.points ?? [];
   if (!pts.length) return null;
   const xt = niceTicks(0, Math.max(...pts.map((p) => p.x)), width < 420 ? 4 : 5);
   const yt = niceTicks(Math.min(0, ...pts.map((p) => p.y)), Math.max(...pts.map((p) => p.y)), 4);
-  const sx = (x: number) =>
-    PAD.left + ((x - xt.lo) / (xt.hi - xt.lo)) * (width - PAD.left - PAD.right);
-  const sy = (y: number) =>
-    PAD.top + (1 - (y - yt.lo) / (yt.hi - yt.lo)) * (HEIGHT - PAD.top - PAD.bottom);
-  return { pts, xt, yt, sx, sy, W: width, H: HEIGHT };
+  const H = Math.round(HEIGHT * (1 + (size / TEXT_SIZE - 1) / 2));
+  const left = Math.max(44, ...yt.ticks.map((t) => textWidth(fmt(t), size) + 8));
+  const right = 20;
+  // The y axis names its unit above the plot, the x axis under its numbers.
+  const top = size + 14;
+  const bottom = 2 * size + 16;
+  const sx = (x: number) => left + ((x - xt.lo) / (xt.hi - xt.lo)) * (width - left - right);
+  const sy = (y: number) => top + (1 - (y - yt.lo) / (yt.hi - yt.lo)) * (H - top - bottom);
+  const xticks = thinTicks(
+    xt.ticks.map((t) => ({ t, label: fmt(t) })),
+    sx,
+    size,
+  );
+  return { pts, xt, xticks, yt, sx, sy, W: width, H, left, right, top, size };
 }
 
 type Layout = NonNullable<ReturnType<typeof scatterLayout>>;
@@ -36,23 +44,23 @@ const ScatterStatic = memo(function ScatterStatic({
   L: Layout;
   palette: ChartPalette;
 }) {
-  const { sx, sy, xt, yt, W, H } = L;
+  const { sx, sy, xt, yt, W, H, left, right, top, size } = L;
   return (
     <G>
       {yt.ticks.map((t) => (
         <G key={`y${t}`}>
           <Line
-            x1={PAD.left}
-            x2={W - PAD.right}
+            x1={left}
+            x2={W - right}
             y1={sy(t)}
             y2={sy(t)}
             stroke={palette.grid}
             strokeWidth={1}
           />
           <SvgText
-            x={PAD.left - 6}
-            y={sy(t) + 4}
-            fontSize={chartType.tick}
+            x={left - 6}
+            y={sy(t) + toBaseline(size)}
+            fontSize={size}
             fill={palette.textSecondary}
             textAnchor="end"
           >
@@ -60,28 +68,28 @@ const ScatterStatic = memo(function ScatterStatic({
           </SvgText>
         </G>
       ))}
-      {xt.ticks.map((t) => (
+      {L.xticks.map(({ t, label }) => (
         <SvgText
           key={`x${t}`}
           x={sx(t)}
-          y={H - 22}
-          fontSize={chartType.tick}
+          y={H - size - 9}
+          fontSize={size}
           fill={palette.textSecondary}
           textAnchor="middle"
         >
-          {fmt(t)}
+          {label}
         </SvgText>
       ))}
       <SvgText
-        x={W - PAD.right}
+        x={W - right}
         y={H - 4}
-        fontSize={chartType.tick}
+        fontSize={size}
         fill={palette.textSecondary}
         textAnchor="end"
       >
         {spec.x.unit}
       </SvgText>
-      <SvgText x={PAD.left} y={PAD.top - 6} fontSize={chartType.tick} fill={palette.textSecondary}>
+      <SvgText x={left} y={top - toBaseline(size) - 5} fontSize={size} fill={palette.textSecondary}>
         {spec.y.unit}
       </SvgText>
       {spec.trend ? (
@@ -114,7 +122,8 @@ const ScatterStatic = memo(function ScatterStatic({
 
 export function ScatterChart({ spec, width }: { spec: ScatterSpec; width: number }) {
   const palette = useChartPalette();
-  const L = useMemo(() => scatterLayout(spec, width), [spec, width]);
+  const size = useChartTextSize();
+  const L = useMemo(() => scatterLayout(spec, width, size), [spec, width, size]);
   const [pointer, setPointer] = useState<Pointer | null>(null);
   if (!L) return null;
   // The nearest point within reach of a finger.

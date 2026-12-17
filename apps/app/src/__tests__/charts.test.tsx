@@ -5,8 +5,10 @@ import body from '@/charts/__fixtures__/body.json';
 import glucose from '@/charts/__fixtures__/glucose.json';
 import labs from '@/charts/__fixtures__/labs.json';
 import meals from '@/charts/__fixtures__/meals.json';
+import { dumbbellLayout } from '@/charts/DumbbellChart';
 import { hbarLayout } from '@/charts/HbarChart';
 import { lineLayout, lineTip } from '@/charts/LineChart';
+import { chartPalette, chartTextSize, MAX_FONT_SCALE } from '@/charts/palette';
 import {
   dateTicks,
   fitText,
@@ -14,10 +16,22 @@ import {
   niceTicks,
   parseDay,
   spreadLabels,
+  textWidth,
   weekLabel,
 } from '@/charts/scale';
 import { scatterLayout } from '@/charts/ScatterChart';
-import type { HbarSpec, LineSpec, ScatterSpec } from '@/charts/types';
+import type { DumbbellSpec, HbarSpec, LineSpec, ScatterSpec } from '@/charts/types';
+import { palettes } from '@/theme';
+
+// The test renderer reports a text size setting of 2. These tests choose their own.
+let mockFontScale = 1;
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => ({ width: 390, height: 844, scale: 3, fontScale: mockFontScale }),
+}));
+afterEach(() => {
+  mockFontScale = 1;
+});
 
 // The fixtures are charts.build output for made-up data (tests/app_chart_fixtures.py).
 const TABS = { glucose, meals, body, labs } as unknown as Record<string, AnySpec[]>;
@@ -263,5 +277,185 @@ describe('cards', () => {
     expect(screen.getByText('Example')).toBeTruthy();
     expect(screen.getByText('1.3')).toBeTruthy();
     expect(screen.getByText('No data yet.')).toBeTruthy();
+  });
+});
+
+describe('text size', () => {
+  const SCALES = [1, 1.3, MAX_FONT_SCALE];
+  const WIDTHS = [254, 326, 900];
+  const each = <T extends AnySpec>(type: string, check: (s: T, w: number, scale: number) => void) =>
+    (ALL.filter((x) => x.type === type) as T[]).forEach((s) =>
+      WIDTHS.forEach((w) => SCALES.forEach((scale) => check(s, w, scale))),
+    );
+
+  function fontSizes(): number[] {
+    const out: number[] = [];
+    const walk = (node: unknown) => {
+      if (Array.isArray(node)) return node.forEach(walk);
+      if (!node || typeof node !== 'object') return;
+      const n = node as { children?: unknown; props?: { font?: { fontSize?: unknown } } };
+      const size = Number(n.props?.font?.fontSize);
+      if (size) out.push(size);
+      walk(n.children);
+    };
+    walk(screen.toJSON());
+    return out;
+  }
+
+  it('is never under 13, and follows the system setting up to a limit', async () => {
+    expect(chartTextSize()).toBe(13);
+    expect(chartTextSize(1.3)).toBeCloseTo(16.9);
+    expect(chartTextSize(3)).toBe(chartTextSize(MAX_FONT_SCALE));
+    for (const id of ['glucose-weekly', 'rise-by-food', 'meal-slots', 'carbs-vs-rise']) {
+      mockFontScale = 1;
+      const normal = await render(<ChartCard spec={spec(id)} width={326} />);
+      const small = fontSizes();
+      await normal.unmount();
+      mockFontScale = 1.3;
+      const big = await render(<ChartCard spec={spec(id)} width={326} />);
+      const large = fontSizes();
+      await big.unmount();
+      expect(small.length).toBeGreaterThan(3);
+      expect(Math.min(...small)).toBeGreaterThanOrEqual(13);
+      expect(Math.max(...large)).toBeGreaterThan(Math.max(...small) * 1.2);
+    }
+  });
+
+  it('keeps axis and end labels of line charts inside, and apart', async () => {
+    each<LineSpec>('line', (s, w, scale) => {
+      const size = chartTextSize(scale);
+      const L = lineLayout(s, w, size)!;
+      for (const t of L.yticks) expect(L.left - 6 - textWidth(fmt(t), size)).toBeGreaterThan(0);
+      L.xticks.slice(1).forEach((t, i) => {
+        const prev = L.xticks[i]!;
+        const room = L.sx(t.t) - L.sx(prev.t);
+        expect(room).toBeGreaterThan((textWidth(t.label, size) + textWidth(prev.label, size)) / 2);
+      });
+      for (const e of L.ends) {
+        expect(e.x + textWidth(e.text, size, true)).toBeLessThanOrEqual(w + 1);
+      }
+      expect(L.plotW).toBeGreaterThan(w * 0.3);
+    });
+  });
+
+  it('drops hour labels evenly', async () => {
+    const L = lineLayout(spec('glucose-by-hour') as LineSpec, 326, chartTextSize(1.3))!;
+    const gaps = L.xticks.slice(1).map((t, i) => t.t - L.xticks[i]!.t);
+    expect(new Set(gaps).size).toBe(1);
+  });
+
+  it('keeps zone and span labels inside the plot, clear of each other and of the points', async () => {
+    each<LineSpec>('line', (s, w, scale) => {
+      const L = lineLayout(s, w, chartTextSize(scale))!;
+      const labels = [...L.zoneLabels, ...L.spanLabels].filter((l) => l !== null);
+      labels.forEach((a, i) => {
+        expect(a.box.x0).toBeGreaterThanOrEqual(L.left);
+        expect(a.box.x1).toBeLessThanOrEqual(w - L.right + 0.01);
+        for (const b of labels.slice(i + 1)) {
+          const apart =
+            a.box.x1 <= b.box.x0 ||
+            b.box.x1 <= a.box.x0 ||
+            a.box.y1 <= b.box.y0 ||
+            b.box.y1 <= a.box.y0;
+          if (!apart) throw new Error(`${s.id} ${w} ${scale}: ${a.text} on ${b.text}`);
+        }
+      });
+      // On the narrowest phones with larger text a long name and the first dot can still meet.
+      if (w < 300 && scale > 1) return;
+      // A dot is 5 px with its ring.
+      if (s.series.some((x) => x.points.length > 16)) return;
+      for (const p of L.series.flatMap((x) => x.pts)) {
+        const [x, y] = [L.sx(p[0]), L.sy(p[1])];
+        for (const l of L.zoneLabels.filter((z) => z !== null)) {
+          const dx = Math.max(l.box.x0 - x, 0, x - l.box.x1);
+          const dy = Math.max(l.box.y0 - y, 0, y - l.box.y1);
+          if (Math.hypot(dx, dy) <= 5) throw new Error(`${s.id} ${w} ${scale}: ${l.text} on a dot`);
+        }
+      }
+    });
+  });
+
+  it('keeps bar, dumbbell and scatter labels inside', async () => {
+    each<HbarSpec>('hbar', (s, w, scale) => {
+      const L = hbarLayout(s, w, chartTextSize(scale))!;
+      for (const r of L.rows) {
+        expect(
+          r.valueX + textWidth(fmt(r.row.value), chartTextSize(scale), true),
+        ).toBeLessThanOrEqual(w + 1);
+        // Enough of the name to read it.
+        expect(r.label.length).toBeGreaterThanOrEqual(Math.min(r.row.label.length, 10));
+      }
+    });
+    each<DumbbellSpec>('dumbbell', (s, w, scale) => {
+      const size = chartTextSize(scale);
+      const L = dumbbellLayout(s, w, size)!;
+      for (const r of L.rows) expect(textWidth(r.label, size)).toBeLessThanOrEqual(L.labelW);
+      L.ticks.slice(1).forEach((t, i) => {
+        const room = L.sx(t) - L.sx(L.ticks[i]!);
+        expect(room).toBeGreaterThan(textWidth(fmt(t), size));
+      });
+    });
+    each<ScatterSpec>('scatter', (s, w, scale) => {
+      const size = chartTextSize(scale);
+      const L = scatterLayout(s, w, size)!;
+      for (const t of L.yt.ticks) expect(L.left - 6 - textWidth(fmt(t), size)).toBeGreaterThan(0);
+    });
+  });
+});
+
+describe('what does not fit', () => {
+  it('names a cut span in the tooltip', async () => {
+    const s = spec('glucose-weekly') as LineSpec;
+    const span = s.spans![0]!;
+    const at = (size: number) => {
+      const L = lineLayout(s, 326, size)!;
+      const x = L.xsAll.find((t) => t >= L.xv(span.x0) && t <= L.xv(span.x1))!;
+      return lineTip(s, L, x);
+    };
+    expect(at(chartTextSize(MAX_FONT_SCALE))).toContain(span.label);
+    expect(at(chartTextSize(1))).not.toContain(span.label);
+  });
+
+  it('names both ends when only one date fits', async () => {
+    const L = lineLayout(spec('lab-glucose') as LineSpec, 326, chartTextSize(MAX_FONT_SCALE))!;
+    expect(L.xticks.map((t) => t.label)).toEqual(['Mar 2025', 'Sep 2026']);
+  });
+
+  it('puts bar names above the bars for larger text on a phone', async () => {
+    const s = spec('rise-by-food') as HbarSpec;
+    const row = hbarLayout(s, 326, chartTextSize(1.3))!.rows[0]!;
+    expect(row.labelY).toBeLessThan(row.barY);
+    expect(hbarLayout(s, 900, chartTextSize(1.3))!.rows[0]!.labelX).toBe(0);
+    expect(hbarLayout(s, 326)!.rows[0]!.labelY).toBeGreaterThan(hbarLayout(s, 326)!.rows[0]!.barY);
+  });
+});
+
+describe('zone fills', () => {
+  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const over = (color: string, opacity: number, surface: string) =>
+    rgb(surface).map((c, i) => c + (rgb(color)[i]! - c) * opacity);
+  // charts.css: one opacity for both modes, on a dark page of #191919.
+  const SITE: Record<string, [string, number]> = {
+    good: ['#0aac23', 0.11],
+    warning: ['#fbb315', 0.16],
+    serious: ['#f18a59', 0.11],
+    critical: ['#dc3c3d', 0.11],
+  };
+
+  it.each(Object.keys(SITE))('%s looks as on the website, light and dark', async (level) => {
+    const [color, opacity] = SITE[level]!;
+    for (const [theme, page] of [
+      [palettes.light, '#ffffff'],
+      [palettes.dark, '#191919'],
+    ] as const) {
+      const p = chartPalette(theme);
+      const zone = p.zones[level]!;
+      expect(zone.color).toBe(color);
+      const app = over(zone.color, zone.opacity, p.surface);
+      const site = over(color, opacity, page);
+      // Within what the lighter card alone makes of the weakest channel.
+      app.forEach((c, i) => expect(Math.abs(c - site[i]!)).toBeLessThanOrEqual(8));
+      expect(Math.max(...app)).toBeLessThanOrEqual(Math.max(...site) + 3);
+    }
   });
 });
