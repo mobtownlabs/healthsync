@@ -162,7 +162,7 @@ class MainActivity : ReactActivity() {
 describe('app.config.ts', () => {
   it('declares exactly the Health Connect read permissions in the catalog', () => {
     const config = appConfig({ config: {} } as never);
-    expect(config.version).toBe('0.2.1');
+    expect(config.version).toBe('0.2.2');
     // R8 strips a constructor WorkManager needs at startup (see app.config.ts).
     expect(config.plugins).toContainEqual([
       'expo-build-properties',

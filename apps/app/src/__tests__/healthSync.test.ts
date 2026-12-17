@@ -1,3 +1,4 @@
+import { ApiError } from '@/api/client';
 import { memoryBackend } from '@/auth/tokenStore';
 import { toBatches, utf8Length } from '@/health/batch';
 import type { HcRecordType } from '@/health/catalog';
@@ -64,6 +65,19 @@ function steps(id: string, day: number): AnyRecord {
     startZoneOffset: { totalSeconds: 0 },
     count: 100,
     metadata: { id, dataOrigin: 'com.example.tracker' },
+  };
+}
+
+function accepted(samples: Sample[]): IngestResult {
+  return {
+    platform: 'health_connect',
+    received: samples.length,
+    stored: samples.length,
+    duplicates: 0,
+    rejected: [],
+    stored_by_type: {},
+    glucose_readings_added: 0,
+    blood_pressure_added: 0,
   };
 }
 
@@ -239,6 +253,59 @@ describe('runSync', () => {
     expect(second).toMatchObject({ sent: 2, stored: 0, duplicates: 2 });
     expect(server.seen.size).toBe(2);
     expect(cursors.map.get('Steps')?.token).toBeTruthy();
+  });
+
+  describe('when the connection drops', () => {
+    const offline = () => new ApiError('Could not reach the healthsync server.', 0, 'offline');
+
+    async function run(failures: (() => Error)[], waits: number[] = []) {
+      const sent: string[][] = [];
+      let calls = 0;
+      const report = await runSync({
+        reader: fakeReader({ window: [steps('a', 1), steps('b', 2), steps('c', 3)] }),
+        cursors: new MemoryCursors(),
+        granted: new Set<HcRecordType>(['Steps']),
+        now: () => NOW,
+        maxSamples: 1,
+        wait: async (ms) => {
+          waits.push(ms);
+        },
+        post: async (samples) => {
+          const failure = calls++ >= 1 ? failures.shift() : undefined;
+          if (failure) throw failure();
+          sent.push(samples.map((x) => x.external_id));
+          return accepted(samples);
+        },
+      });
+      return { report, sent, waits, calls };
+    }
+
+    it('sends the same batch again after a pause and finishes', async () => {
+      const { report, sent, waits } = await run([offline, offline]);
+      expect(report).toMatchObject({ ok: true, batches: 3, stored: 3 });
+      expect(sent.flat()).toHaveLength(3);
+      expect(waits).toHaveLength(2);
+      expect(waits[1]!).toBeGreaterThan(waits[0]!);
+    });
+
+    it('tries again when the server is briefly unavailable', async () => {
+      const { report } = await run([() => new ApiError('Busy', 503, 'http_503')]);
+      expect(report.ok).toBe(true);
+    });
+
+    it('gives up in the end, and says what was sent is safe', async () => {
+      const { report } = await run(Array.from({ length: 50 }, () => offline));
+      expect(report).toMatchObject({ ok: false, stored: 1 });
+      expect(report.error).toBe(
+        'The connection dropped partway. What was sent is saved, and the next sync carries on.',
+      );
+    });
+
+    it('does not repeat a request the server refused', async () => {
+      const { report, calls } = await run([() => new ApiError('Sign in again.', 401, 'http_401')]);
+      expect(report).toMatchObject({ ok: false, error: 'Sign in again.' });
+      expect(calls).toBe(2);
+    });
   });
 
   it('sends one empty batch when there is nothing new', async () => {

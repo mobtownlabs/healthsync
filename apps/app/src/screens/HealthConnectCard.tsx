@@ -236,7 +236,7 @@ function AndroidCard({ data, onChange }: { data: Connections; onChange: () => Pr
           <AppText variant="small" tone="secondary">
             {describeReport(state.lastReport)}
           </AppText>
-          {state.lastReport && !state.lastReport.ok && state.lastReport.error ? (
+          {state.lastReport?.error && state.lastReport.error !== feedback?.message ? (
             <AppText variant="small" tone="danger">
               {state.lastReport.error}
             </AppText>
