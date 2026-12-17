@@ -1,14 +1,19 @@
 import appConfig from '../../app.config';
 
+import { ApiError } from '@/api/client';
 import { memoryBackend } from '@/auth/tokenStore';
 import { HC_MANIFEST_PERMISSIONS } from '@/health/catalog';
 import type { HealthConnectReader } from '@/health/engine';
 import type { HcGrants, HealthConnectNative } from '@/health/native.types';
 import {
+  BACKGROUND_RUN_MS,
   connectHealthConnect,
   disconnectHealthConnect,
+  getLiveState,
+  PROGRESS_EVERY_MS,
   REQUEST_LIMIT_MS,
   setHealthConnectDeps,
+  subscribeHealthConnect,
   syncHealthConnect,
   type HealthConnectDeps,
 } from '@/health/service';
@@ -55,18 +60,23 @@ function setup(grants: HcGrants, opts: { signedIn?: boolean } = {}) {
     response: new Response('{}', { status: 200 }),
   }));
   const storage = new HealthConnectStorage(memoryBackend());
+  const clock = { now: NOW };
+  const pace: { minutes: number | null } = { minutes: null };
   const deps: HealthConnectDeps = {
     native,
     storage,
     api: () => ({ POST }) as never,
     signedIn: async () => opts.signedIn ?? true,
     appVersion: '0.2.0',
-    registerBackground: jest.fn(async () => undefined),
+    registerBackground: jest.fn(async (minutes: number) => {
+      pace.minutes = minutes;
+    }),
+    backgroundEvery: async () => pace.minutes,
     unregisterBackground: jest.fn(async () => undefined),
-    now: () => NOW,
+    now: () => clock.now,
   };
   setHealthConnectDeps(deps);
-  return { deps, native, storage, POST };
+  return { deps, native, storage, POST, clock, pace, reader };
 }
 
 afterEach(() => setHealthConnectDeps(null));
@@ -164,6 +174,141 @@ describe('Health Connect service', () => {
     expect(await storage.get('Steps')).toBeNull();
     expect(deps.unregisterBackground).toHaveBeenCalled();
     expect((await syncHealthConnect('manual')).skipped).toMatch(/not connected/);
+  });
+});
+
+describe('a sync that is not finished', () => {
+  const steps = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      startTime: new Date(NOW - (i + 1) * 60_000).toISOString(),
+      endTime: new Date(NOW - i * 60_000).toISOString(),
+      count: 5,
+      metadata: { id: `s${i}` },
+    }));
+  const refused = async () => {
+    throw new ApiError('Sign in again.', 401, 'http_401');
+  };
+  async function ready(grants = ALL) {
+    const s = setup(grants);
+    await s.storage.setEnabled(true);
+    (s.reader.readRecords as jest.Mock).mockImplementation(async (type: string) => ({
+      records: type === 'Steps' ? steps(2500) : [],
+    }));
+    return s;
+  }
+
+  it('runs the background task more often until it is done, then as usual', async () => {
+    const { deps, POST, pace } = await ready();
+    const answer = POST.getMockImplementation()!;
+    POST.mockImplementationOnce(answer).mockImplementationOnce(refused);
+    await syncHealthConnect('manual');
+    expect(pace.minutes).toBe(15);
+    await syncHealthConnect('manual');
+    expect(pace.minutes).toBe(180);
+    expect(deps.registerBackground).toHaveBeenLastCalledWith(180);
+  });
+
+  it('does not when background access is not allowed', async () => {
+    const { deps, POST } = await ready({ ...ALL, background: false });
+    POST.mockImplementationOnce(refused);
+    await syncHealthConnect('manual');
+    expect(deps.registerBackground).not.toHaveBeenCalled();
+  });
+
+  it('does not for a type that cannot be read', async () => {
+    const { reader, pace } = await ready();
+    (reader.readRecords as jest.Mock).mockRejectedValue(new Error('SecurityException'));
+    await syncHealthConnect('manual');
+    expect(pace.minutes).toBe(180);
+  });
+
+  it('carries on at once when the app opens, even minutes after a good sync', async () => {
+    const { storage, native } = await ready({ ...ALL, types: ['Weight'] });
+    await syncHealthConnect('open');
+    expect((await syncHealthConnect('open')).skipped).toMatch(/few minutes/);
+    (native.grants as jest.Mock).mockResolvedValue(ALL); // Steps allowed too
+    const { report } = await syncHealthConnect('open');
+    expect(report).toMatchObject({ ok: true, sent: 2500 });
+    expect(await storage.unfinished(ALL.types)).toEqual([]);
+  });
+
+  it('in the background stops before Android would, and goes on in the next run', async () => {
+    const { storage, POST, clock, pace, deps } = await ready();
+    pace.minutes = 15;
+    const answer = POST.getMockImplementation()!;
+    POST.mockImplementation(async (path, init) => {
+      clock.now += BACKGROUND_RUN_MS / 2 + 1;
+      return answer(path, init);
+    });
+    const first = (await syncHealthConnect('background')).report;
+    expect(first).toMatchObject({ ok: true, more: true, batches: 2 });
+    expect(await storage.unfinished(ALL.types)).toEqual(['Steps', 'Weight']);
+    POST.mockImplementation(answer);
+    expect((await syncHealthConnect('background')).report).toMatchObject({ ok: true });
+    expect(await storage.unfinished(ALL.types)).toEqual([]);
+
+    // Nothing left, so the frequent runs do nothing until 3 hours have passed.
+    POST.mockClear();
+    clock.now += 15 * 60_000;
+    expect((await syncHealthConnect('background')).skipped).toMatch(/3 hours/);
+    expect(POST).not.toHaveBeenCalled();
+    clock.now += 3 * 60 * 60_000;
+    expect((await syncHealthConnect('background')).report?.ok).toBe(true);
+    // A new interval would cancel the task that is running.
+    expect(deps.registerBackground).not.toHaveBeenCalled();
+  });
+
+  it('in the background does not wait to try again, because timers do not run there', async () => {
+    const { POST } = await ready();
+    POST.mockRejectedValue(new ApiError('Offline', 0, 'offline') as never);
+    expect((await syncHealthConnect('background')).report?.ok).toBe(false);
+    expect(POST).toHaveBeenCalledTimes(1);
+  });
+
+  it('coming back to the app ends the pause before the next try', async () => {
+    const { POST } = await ready();
+    const answer = POST.getMockImplementation()!;
+    POST.mockImplementation(async () => {
+      throw new ApiError('Offline', 0, 'offline');
+    });
+    jest.useFakeTimers();
+    try {
+      const sync = syncHealthConnect('manual');
+      await jest.advanceTimersByTimeAsync(1_000 + 3_000 + 10_000);
+      expect(POST).toHaveBeenCalledTimes(4); // now in the 30 second pause
+      POST.mockImplementation(answer);
+      expect(syncHealthConnect('open')).toBe(sync);
+      await jest.advanceTimersByTimeAsync(1);
+      expect((await sync).report).toMatchObject({ ok: true, sent: 2500 });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('tells the screen about each type, and the count at most once a second', async () => {
+    const { clock, POST } = await ready();
+    const answer = POST.getMockImplementation()!;
+    const tick = { ms: 10 };
+    POST.mockImplementation(async (path, init) => {
+      clock.now += tick.ms;
+      return answer(path, init);
+    });
+    const run = async () => {
+      const seen: string[] = [];
+      const stop = subscribeHealthConnect(() => {
+        const { sending, sent } = getLiveState();
+        const now = `${sending} ${sent}`;
+        if (sending && seen.at(-1) !== now) seen.push(now);
+      });
+      await syncHealthConnect('manual');
+      stop();
+      return seen;
+    };
+    expect(await run()).toEqual(['Steps 0']);
+    await disconnectHealthConnect();
+    await connectHealthConnect();
+    tick.ms = PROGRESS_EVERY_MS;
+    expect(await run()).toEqual(['Steps 0', 'Steps 1000', 'Steps 2000', 'Steps 2500']);
   });
 });
 

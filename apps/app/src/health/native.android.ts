@@ -93,7 +93,8 @@ const reader: HealthConnectReader = {
     await initialize();
     const res = await readRecords(type, {
       timeRangeFilter: { operator: 'between', startTime: iso(startMs), endTime: iso(endMs) },
-      ascendingOrder: true,
+      // Newest first, by start time. The engine saves its place by that order.
+      ascendingOrder: false,
       pageSize: 1000,
       pageToken,
     });

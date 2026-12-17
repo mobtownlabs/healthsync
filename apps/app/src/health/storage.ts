@@ -1,6 +1,12 @@
 import type { KeyValueBackend } from '@/auth/tokenStore';
 
-import { SYNCED_TYPES, type Cursor, type CursorStore, type SyncReport } from './engine';
+import {
+  SYNCED_TYPES,
+  type Cursor,
+  type CursorStore,
+  type Pending,
+  type SyncReport,
+} from './engine';
 import type { HcRecordType } from './catalog';
 
 const PREFIX = 'healthsync.hc';
@@ -8,14 +14,30 @@ const ENABLED_KEY = `${PREFIX}.enabled`;
 const REPORT_KEY = `${PREFIX}.lastReport`;
 const cursorKey = (type: HcRecordType) => `${PREFIX}.cursor.${type}`;
 
+const isTime = (value: unknown): value is number => Number.isFinite(value);
+
+function isPending(value: unknown): value is Pending {
+  const p = value as Partial<Pending> | null;
+  if (!p || !isTime(p.before)) return false;
+  return p.mode === 'backfill' || (p.mode === 'window' && isTime(p.from));
+}
+
+/**
+ * Versions up to 0.2.3 saved only token and syncedAt, once a type was done, and that still reads
+ * as done. When the unfinished part is damaged the whole cursor is dropped and the type starts
+ * over, because without it the cursor would claim that everything was sent.
+ */
 function parseCursor(raw: string | null): Cursor | null {
   if (!raw) return null;
   try {
     const c = JSON.parse(raw) as Partial<Cursor>;
-    return {
+    const cursor: Cursor = {
       token: typeof c.token === 'string' && c.token ? c.token : null,
-      syncedAt: typeof c.syncedAt === 'number' ? c.syncedAt : 0,
+      syncedAt: isTime(c.syncedAt) ? c.syncedAt : 0,
     };
+    if (c.pending === undefined) return cursor;
+    if (!isPending(c.pending) || !isTime(c.syncedAt)) return null;
+    return { ...cursor, pending: c.pending };
   } catch {
     return null;
   }
@@ -23,7 +45,8 @@ function parseCursor(raw: string | null): Cursor | null {
 
 /**
  * What the Health Connect sync keeps on the phone: whether it is switched on, a cursor per record
- * type (Health Connect's changes token and when that type last synced), and the last run's report.
+ * type (Health Connect's changes token, when that type last synced and how far an unfinished
+ * read has come), and the last run's report.
  * Each value is small and kept under its own key, in the keystore on Android.
  */
 export class HealthConnectStorage implements CursorStore {
@@ -39,6 +62,17 @@ export class HealthConnectStorage implements CursorStore {
 
   async set(type: HcRecordType, cursor: Cursor): Promise<void> {
     await this.backend.setItem(cursorKey(type), JSON.stringify(cursor));
+  }
+
+  /** Of these types, the ones whose first read (or a read after an expired token) is not done. */
+  async unfinished(types: readonly HcRecordType[]): Promise<HcRecordType[]> {
+    const left: HcRecordType[] = [];
+    for (const type of SYNCED_TYPES) {
+      if (!types.includes(type)) continue;
+      const cursor = await this.get(type);
+      if (!cursor?.token || cursor.pending) left.push(type);
+    }
+    return left;
   }
 
   async isEnabled(): Promise<boolean> {
