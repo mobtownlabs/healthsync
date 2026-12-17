@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
 
+import type { HcRecordType } from './catalog';
 import {
   ensureBackgroundSync,
   getHealthConnectState,
@@ -21,6 +22,8 @@ export function useHealthConnectState(): {
   running: boolean;
   /** Samples sent so far by the sync that is running. */
   sent: number;
+  /** The type it is sending, null before the first batch. */
+  sending: HcRecordType | null;
   reload: () => Promise<void>;
 } {
   const live = useHealthConnectLive();
@@ -35,12 +38,12 @@ export function useHealthConnectState(): {
       current = false;
     };
   }, [live.version]);
-  return { state, running: live.running, sent: live.sent, reload };
+  return { state, running: live.running, sent: live.sent, sending: live.sending, reload };
 }
 
 /**
  * While signed in on Android: sync when the app opens and each time it comes back to the
- * foreground (at most every 15 minutes), and keep the background task registered.
+ * foreground (at most every 15 minutes, or at once when there is more to send), and keep the background task registered.
  */
 export function useHealthConnectAutoSync(signedIn: boolean) {
   useEffect(() => {

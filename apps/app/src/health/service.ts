@@ -5,7 +5,14 @@ import type { components } from '@/api/schema';
 import { appApiClient, appSession } from '@/auth/appSession';
 import { persistentBackend } from '@/auth/backend';
 
-import { registerBackgroundSync, unregisterBackgroundSync } from './background';
+import {
+  BACKGROUND_INTERVAL_MINUTES,
+  backgroundSyncEvery,
+  CATCH_UP_INTERVAL_MINUTES,
+  registerBackgroundSync,
+  unregisterBackgroundSync,
+} from './background';
+import type { HcRecordType } from './catalog';
 import { BACKFILL_DAYS, BACKFILL_DAYS_WITH_HISTORY, runSync, type SyncReport } from './engine';
 import type { Sample } from './mapping';
 import { healthConnect } from './native';
@@ -21,6 +28,12 @@ export const OPEN_SYNC_EVERY_MS = 15 * 60 * 1000;
  */
 export const REQUEST_LIMIT_MS = 60_000;
 
+/** Android stops a background task after 10 minutes, so end a little before that. */
+export const BACKGROUND_RUN_MS = 8 * 60 * 1000;
+
+/** The card's count moves at most this often while a sync sends. */
+export const PROGRESS_EVERY_MS = 1000;
+
 export type SyncReason = 'manual' | 'open' | 'background' | 'connect';
 
 /** Why a run did not happen, as a sentence, or null when it ran. */
@@ -32,7 +45,10 @@ export type HealthConnectDeps = {
   api: () => ApiClient;
   signedIn: () => Promise<boolean>;
   appVersion: string;
-  registerBackground: () => Promise<void>;
+  /** Register the background task to run about every so many minutes, or change how often. */
+  registerBackground: (minutes: number) => Promise<void>;
+  /** How often it is registered to run, null when it is not. */
+  backgroundEvery: () => Promise<number | null>;
   unregisterBackground: () => Promise<void>;
   now: () => number;
 };
@@ -45,6 +61,7 @@ function defaultDeps(): HealthConnectDeps {
     signedIn: async () => (await appSession().accessToken()) !== null,
     appVersion: Constants.expoConfig?.version ?? '',
     registerBackground: registerBackgroundSync,
+    backgroundEvery: backgroundSyncEvery,
     unregisterBackground: unregisterBackgroundSync,
     now: Date.now,
   };
@@ -57,12 +74,18 @@ const getDeps = () => (deps ??= defaultDeps());
 export function setHealthConnectDeps(next: HealthConnectDeps | null) {
   deps = next;
   running = null;
-  live = { running: false, sent: 0, version: live.version + 1 };
+  live = { running: false, sent: 0, sending: null, version: live.version + 1 };
 }
 
 // The state screens show, with listeners for useSyncExternalStore.
-type Live = { running: boolean; sent: number; version: number };
-let live: Live = { running: false, sent: 0, version: 0 };
+type Live = {
+  running: boolean;
+  sent: number;
+  /** The type being sent, null before the first batch. */
+  sending: HcRecordType | null;
+  version: number;
+};
+let live: Live = { running: false, sent: 0, sending: null, version: 0 };
 const listeners = new Set<() => void>();
 /** `version` tells screens to read the state again, which progress alone does not need. */
 function emit(patch: Partial<Live>, reread = true) {
@@ -106,14 +129,30 @@ export async function getHealthConnectState(): Promise<HealthConnectState> {
 
 let running: Promise<SyncOutcome> | null = null;
 
+// Ends the pause before a failed batch is tried again, when there is one.
+let endPause: (() => void) | null = null;
+const pause = (ms: number) =>
+  new Promise<void>((resolve) => {
+    const end = () => {
+      clearTimeout(timer);
+      endPause = null;
+      resolve();
+    };
+    const timer = setTimeout(end, ms);
+    endPause = end;
+  });
+
 /**
  * Sync Health Connect to the server, once at a time: a second call while one runs gets the same
- * result. Skips quietly when Health Connect is off, missing, not allowed, or the person is signed
- * out. Failures are kept in the last report and retried on the next run.
+ * result, and a run waiting to try again does so at once, so that coming back to the app carries
+ * on without a wait. Skips quietly when Health Connect is off, missing, not allowed, or the person
+ * is signed out. Failures are kept in the last report and retried on the next run.
  */
 export function syncHealthConnect(reason: SyncReason): Promise<SyncOutcome> {
-  if (!running) {
-    emit({ running: true, sent: 0 });
+  if (running) {
+    endPause?.();
+  } else {
+    emit({ running: true, sent: 0, sending: null });
     running = doSync(reason).finally(() => {
       running = null;
       emit({ running: false });
@@ -129,12 +168,6 @@ async function doSync(reason: SyncReason): Promise<SyncOutcome> {
   if (!d.native.supported) return skip('Health Connect is only on Android.');
   if (!(await d.storage.isEnabled())) return skip('Health Connect is not connected.');
   if (!(await d.signedIn())) return skip('Sign in to sync.');
-  if (reason === 'open') {
-    const last = await d.storage.lastReport();
-    if (last?.ok && d.now() - last.finishedAt < OPEN_SYNC_EVERY_MS) {
-      return skip('Synced a few minutes ago.');
-    }
-  }
   if ((await d.native.availability()) !== 'available') {
     return skip('Health Connect is not available on this phone.');
   }
@@ -147,7 +180,33 @@ async function doSync(reason: SyncReason): Promise<SyncOutcome> {
     return skip('Background access is not allowed, so syncing waits until the app is open.');
   }
 
+  // A half-finished first sync is never held back: it carries on as soon as it may.
+  const unfinished = await d.storage.unfinished(grants.types);
+  const last = await d.storage.lastReport();
+  if (last?.ok && !last.more && !unfinished.length) {
+    const ago = d.now() - last.finishedAt;
+    if (reason === 'open' && ago < OPEN_SYNC_EVERY_MS) return skip('Synced a few minutes ago.');
+    // The task still runs often from when there was more to send. Only opening the app can slow it
+    // down again (see registerBackgroundSync), so until then keep to the usual pace here.
+    if (
+      reason === 'background' &&
+      ago < BACKGROUND_INTERVAL_MINUTES * 60_000 &&
+      (await d.backgroundEvery().catch(() => null)) === CATCH_UP_INTERVAL_MINUTES
+    ) {
+      return skip('Synced less than 3 hours ago.');
+    }
+  }
+  const setPace = async (types: HcRecordType[]) => {
+    if (reason === 'background' || !grants.background) return;
+    const minutes = types.length ? CATCH_UP_INTERVAL_MINUTES : BACKGROUND_INTERVAL_MINUTES;
+    await d.registerBackground(minutes).catch(() => undefined);
+  };
+  // Before the run, because it may be cut off at any moment.
+  await setPace(unfinished);
+
   const api = d.api();
+  const startedAt = d.now();
+  let shownAt = 0;
   const report = await runSync({
     reader: d.native.reader,
     cursors: d.storage,
@@ -155,7 +214,17 @@ async function doSync(reason: SyncReason): Promise<SyncOutcome> {
     // Health Connect itself keeps to 30 days unless the history permission was allowed.
     backfillDays: grants.history === false ? BACKFILL_DAYS : BACKFILL_DAYS_WITH_HISTORY,
     now: d.now,
-    onProgress: (sent) => emit({ sent }, false),
+    onProgress: (sent, sending) => {
+      if (sending === live.sending && d.now() - shownAt < PROGRESS_EVERY_MS) return;
+      shownAt = d.now();
+      emit({ sent, sending }, false);
+    },
+    wait: pause,
+    // React Native runs no timers while the app is in the background, so a pause there would
+    // never end. The next run tries again instead.
+    ...(reason === 'background'
+      ? { retryWaits: [], shouldStop: () => d.now() - startedAt > BACKGROUND_RUN_MS }
+      : {}),
     post: async (samples: Sample[]) => {
       const limit = new AbortController();
       const timer = setTimeout(() => limit.abort(), REQUEST_LIMIT_MS);
@@ -177,6 +246,9 @@ async function doSync(reason: SyncReason): Promise<SyncOutcome> {
     },
   });
   await d.storage.saveReport(report);
+  // A type that cannot be read is no reason to wake the phone more often.
+  const left = await d.storage.unfinished(grants.types);
+  await setPace(left.filter((type) => !report.byType[type]?.error));
   return { report, skipped: null };
 }
 
@@ -191,7 +263,7 @@ export async function connectHealthConnect(): Promise<HcGrants> {
   if (!grants.types.length) return grants;
   await d.storage.setEnabled(true);
   emit({});
-  await d.registerBackground().catch(() => undefined);
+  await d.registerBackground(BACKGROUND_INTERVAL_MINUTES).catch(() => undefined);
   return grants;
 }
 
@@ -213,7 +285,9 @@ export function openHealthConnectSettings(): void {
 /** At start-up: keep the background task registered while syncing is on. */
 export async function ensureBackgroundSync(): Promise<void> {
   const d = getDeps();
-  if (d.native.supported && (await d.storage.isEnabled())) {
-    await d.registerBackground().catch(() => undefined);
+  if (!d.native.supported || !(await d.storage.isEnabled())) return;
+  // Leave the pace alone when it is registered, the next sync sets it.
+  if ((await d.backgroundEvery().catch(() => null)) === null) {
+    await d.registerBackground(BACKGROUND_INTERVAL_MINUTES).catch(() => undefined);
   }
 }

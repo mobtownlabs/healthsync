@@ -1,7 +1,7 @@
 import { ApiError } from '@/api/client';
 import type { components } from '@/api/schema';
 
-import { toBatches } from './batch';
+import { BATCH_MAX_SAMPLES, toBatches } from './batch';
 import { HC_DATA_TYPES, type HcRecordType } from './catalog';
 import { mapRecord, type Sample } from './mapping';
 import type { AnyRecord, WorkoutTotals } from './records';
@@ -18,7 +18,7 @@ export const WINDOW_OVERLAP_MS = DAY_MS;
 
 /** What the engine needs from Health Connect. src/health/native.android.ts provides it. */
 export interface HealthConnectReader {
-  /** One page of records whose time falls in [startMs, endMs). */
+  /** One page of records whose start time falls in [startMs, endMs), the newest first. */
   readRecords(
     type: HcRecordType,
     startMs: number,
@@ -47,8 +47,25 @@ export interface HealthConnectReader {
 export type Cursor = {
   /** Health Connect's changes token: the next sync asks only for what changed after it. */
   token: string | null;
-  /** When the last successful sync of this type ran, in ms since the epoch. */
+  /**
+   * When the last successful sync of this type ran, in ms since the epoch. While `pending` is
+   * there, when the token was taken.
+   */
   syncedAt: number;
+  /** A read back in time that is not finished. Nothing here means it is done. */
+  pending?: Pending;
+};
+
+/**
+ * How far a read back in time has come. It goes from the newest record to the oldest, so one time
+ * says it all: everything that starts at `before` or later is on the server.
+ */
+export type Pending = {
+  /** backfill: the first read; window: read again because a token had expired. */
+  mode: 'backfill' | 'window';
+  before: number;
+  /** Where a window ends. A backfill ends its length before syncedAt, so the length can change. */
+  from?: number;
 };
 
 export interface CursorStore {
@@ -75,6 +92,8 @@ export type SyncReport = {
   ok: boolean;
   /** Why the run stopped, a sentence for the person. */
   error?: string;
+  /** Stopped before everything was sent, because its time was up. The next run carries on. */
+  more?: boolean;
   batches: number;
   sent: number;
   stored: number;
@@ -95,10 +114,17 @@ export type SyncOptions = {
   now?: () => number;
   maxSamples?: number;
   maxBytes?: number;
-  /** Called after each batch the server has accepted, with how many samples went so far. */
-  onProgress?: (sent: number) => void;
-  /** Pause between tries. Tests replace it. */
+  /**
+   * Called before a type's first batch and after each batch the server has accepted, with how many
+   * samples went so far and which type is being sent.
+   */
+  onProgress?: (sent: number, type: HcRecordType) => void;
+  /** Pause between tries. */
   wait?: (ms: number) => Promise<void>;
+  /** The pauses before a failed batch is tried again. None means it is not. */
+  retryWaits?: readonly number[];
+  /** Asked before each batch. True ends the run there, and the next one carries on. */
+  shouldStop?: () => boolean;
 };
 
 /**
@@ -117,8 +143,10 @@ function worthRetrying(err: unknown): boolean {
 export const DROPPED_MESSAGE =
   'The connection dropped partway. What was sent is saved, and the next sync carries on.';
 
-/** A failure posting to the server stops the whole run. Reading failures only skip that type. */
-class PostFailed extends Error {}
+/** A failure to send, or to save how far it came, stops the run. Reading failures only skip that type. */
+class RunFailed extends Error {}
+/** shouldStop said so. */
+class Stopped extends Error {}
 
 function message(err: unknown): string {
   return err instanceof Error && err.message ? err.message : 'Something went wrong.';
@@ -129,104 +157,155 @@ export const SYNCED_TYPES: readonly HcRecordType[] = HC_DATA_TYPES.filter((t) =>
   (t) => t.recordType,
 );
 
-async function readWindow(
-  reader: HealthConnectReader,
-  type: HcRecordType,
-  startMs: number,
-  endMs: number,
-): Promise<AnyRecord[]> {
-  const records: AnyRecord[] = [];
-  let pageToken: string | undefined;
-  // Health Connect pages at most 5,000 records; the guard stops a token that never ends.
-  for (let page = 0; page < 1000; page++) {
-    const res = await reader.readRecords(type, startMs, endMs, pageToken);
-    records.push(...res.records);
-    if (!res.pageToken || res.pageToken === pageToken) break;
-    pageToken = res.pageToken;
-  }
-  return records;
-}
-
+/** The samples of one record. A workout also gets its distance and energy. */
 async function toSamples(
-  reader: HealthConnectReader,
+  opts: SyncOptions,
   type: HcRecordType,
-  records: AnyRecord[],
-  granted: ReadonlySet<HcRecordType>,
+  record: AnyRecord,
 ): Promise<Sample[]> {
+  const { reader, granted } = opts;
   const canTotal =
     granted.has('Distance') ||
     granted.has('ActiveCaloriesBurned') ||
     granted.has('TotalCaloriesBurned');
-  const samples: Sample[] = [];
-  for (const record of records) {
-    let totals: WorkoutTotals | undefined;
-    if (type === 'ExerciseSession' && canTotal && record.startTime && record.endTime) {
-      try {
-        totals = await reader.workoutTotals(record.startTime, record.endTime);
-      } catch {
-        totals = undefined; // send the workout without them
-      }
+  let totals: WorkoutTotals | undefined;
+  if (type === 'ExerciseSession' && canTotal && record.startTime && record.endTime) {
+    try {
+      totals = await reader.workoutTotals(record.startTime, record.endTime);
+    } catch {
+      totals = undefined; // send the workout without them
     }
-    samples.push(...mapRecord(type, record, totals));
   }
-  return samples;
+  return mapRecord(type, record, totals);
+}
+
+/** When a record starts. One without a time that can be read counts as the newest. */
+function startOf(record: AnyRecord): number {
+  const ms = Date.parse(record.startTime ?? record.time ?? '');
+  return Number.isNaN(ms) ? Infinity : ms;
 }
 
 /**
- * Collect what is new for one type: the backfill on the first run, the changes since the token
- * after that, or a window read again when the token has expired. The new token is taken before
- * reading, so a record written during the read is not missed (it may come twice, which the server
- * ignores).
+ * Begin a read back in time. The token comes first, so a record written during the read is not
+ * missed: it is among the changes after the token (it may come twice, which the server ignores).
  */
-async function collect(
+async function begin(
   opts: SyncOptions,
   type: HcRecordType,
-  cursor: Cursor | null,
-  now: number,
-): Promise<{ records: AnyRecord[]; deleted: number; nextToken: string; mode: TypeReport['mode'] }> {
-  const { reader } = opts;
+  mode: Pending['mode'],
+  from?: number,
+): Promise<Cursor> {
+  const now = opts.now ?? Date.now;
+  const syncedAt = now();
+  const fresh = await opts.reader.getChanges(type);
+  return { token: fresh.nextToken, syncedAt, pending: { mode, before: now(), from } };
+}
+
+type Send = (samples: Sample[]) => Promise<void>;
+type Save = (cursor: Cursor) => Promise<void>;
+
+/**
+ * Read back in time from where `cursor.pending` stands, newest first, a page at a time, and save
+ * the place after each batch the server accepted. Returns the cursor with nothing pending.
+ */
+async function readBack(
+  opts: SyncOptions,
+  type: HcRecordType,
+  cursor: Cursor,
+  pending: Pending,
+  send: Send,
+  save: Save,
+): Promise<Cursor> {
+  const maxSamples = opts.maxSamples ?? BATCH_MAX_SAMPLES;
   const backfillMs = (opts.backfillDays ?? BACKFILL_DAYS) * DAY_MS;
-  if (cursor?.token) {
-    const records: AnyRecord[] = [];
-    let deleted = 0;
-    let token = cursor.token;
-    for (let page = 0; page < 1000; page++) {
-      const res = await reader.getChanges(type, token);
-      if (res.expired) {
-        const fresh = await reader.getChanges(type);
-        const start = Math.max(now - backfillMs, cursor.syncedAt - WINDOW_OVERLAP_MS);
-        return {
-          records: await readWindow(reader, type, start, now),
-          deleted: 0,
-          nextToken: fresh.nextToken,
-          mode: 'window',
-        };
-      }
-      records.push(...res.upserted);
-      deleted += res.deleted;
-      token = res.nextToken;
-      if (!res.hasMore) break;
-    }
-    return { records, deleted, nextToken: token, mode: 'changes' };
-  }
-  const fresh = await reader.getChanges(type);
-  return {
-    records: await readWindow(reader, type, now - backfillMs, now),
-    deleted: 0,
-    nextToken: fresh.nextToken,
-    mode: 'backfill',
+  const from = pending.from ?? cursor.syncedAt - backfillMs;
+  const done: Cursor = { token: cursor.token, syncedAt: cursor.syncedAt };
+  // Read a day past the place and drop what was sent, so a record that lies across it cannot fall
+  // out, however Health Connect treats one that ends after the range.
+  const end = pending.before + WINDOW_OVERLAP_MS;
+
+  let before = pending.before;
+  let batch: Sample[] = [];
+  const flush = async () => {
+    if (!batch.length) return;
+    for (const part of toBatches(batch, maxSamples, opts.maxBytes)) await send(part);
+    batch = [];
+    await save({ ...cursor, pending: { ...pending, before } });
   };
+
+  let pageToken: string | undefined;
+  while (from < pending.before) {
+    const res = await opts.reader.readRecords(type, from, end, pageToken);
+    const page = res.records
+      .map((record) => ({ record, at: startOf(record) }))
+      .filter(({ at }) => at === Infinity || at < pending.before)
+      .sort((a, b) => (a.at === b.at ? 0 : b.at - a.at));
+    for (const { record, at } of page) {
+      const samples = await toSamples(opts, type, record);
+      if (batch.length + samples.length > maxSamples) await flush();
+      batch.push(...samples);
+      // One past it, because the next record may start at the same moment.
+      before = Math.min(before, at + 1);
+    }
+    await flush();
+    if (!res.pageToken || res.pageToken === pageToken) break;
+    pageToken = res.pageToken;
+  }
+  await save(done);
+  return done;
+}
+
+/** Bring one type up to date: finish reading back in time, then send what changed since. */
+async function syncType(
+  opts: SyncOptions,
+  type: HcRecordType,
+  stored: Cursor | null,
+  report: TypeReport,
+  send: Send,
+  save: Save,
+): Promise<void> {
+  const { reader } = opts;
+  const now = opts.now ?? Date.now;
+  let cursor = stored?.token ? stored : await begin(opts, type, 'backfill');
+  if (cursor.pending) {
+    cursor = await readBack(opts, type, cursor, cursor.pending, send, save);
+    // Just begun, so what came since is for the next run. Carried on, it may be days' worth.
+    if (cursor.token !== stored?.token) return;
+  }
+
+  let token = cursor.token as string;
+  for (let page = 0; page < 1000; page++) {
+    const startedAt = now();
+    const res = await reader.getChanges(type, token);
+    if (res.expired) {
+      report.mode = 'window';
+      const backfillMs = (opts.backfillDays ?? BACKFILL_DAYS) * DAY_MS;
+      const from = Math.max(startedAt - backfillMs, cursor.syncedAt - WINDOW_OVERLAP_MS);
+      const again = await begin(opts, type, 'window', from);
+      await readBack(opts, type, again, again.pending as Pending, send, save);
+      return;
+    }
+    const samples: Sample[] = [];
+    for (const record of res.upserted) samples.push(...(await toSamples(opts, type, record)));
+    for (const batch of toBatches(samples, opts.maxSamples, opts.maxBytes)) await send(batch);
+    report.deletedSkipped += res.deleted;
+    token = res.nextToken;
+    // syncedAt moves only once every page is in, because an expired token reads again from there.
+    await save({ token, syncedAt: res.hasMore ? cursor.syncedAt : startedAt });
+    if (!res.hasMore) return;
+  }
 }
 
 /**
- * One sync run. For each allowed type: collect what is new, map it to ingest samples, post it in
- * batches under the server's limits, and only then move that type's cursor on. A failed post
- * leaves the cursor where it was, so the next run sends the same records again; the server
- * ignores samples it already has (by external id), so that is safe. A run with nothing new still
- * sends one empty batch, which keeps the status light green.
+ * One sync run. For each allowed type: read what is new, map it to ingest samples, post it in
+ * batches under the server's limits, and move that type's cursor on after each accepted batch. A
+ * run cut off anywhere carries on from there the next time. The batch under way may be sent again;
+ * the server ignores samples it already has (by external id), so that is safe. A run with nothing
+ * new still sends one empty batch, which keeps the status light green.
  */
 export async function runSync(opts: SyncOptions): Promise<SyncReport> {
   const now = opts.now ?? Date.now;
+  const retryWaits = opts.retryWaits ?? RETRY_WAITS_MS;
   const report: SyncReport = {
     startedAt: now(),
     finishedAt: 0,
@@ -238,24 +317,28 @@ export async function runSync(opts: SyncOptions): Promise<SyncReport> {
     rejected: 0,
     byType: {},
   };
+  const checkTime = () => {
+    if (opts.shouldStop?.()) throw new Stopped();
+  };
 
-  const send = async (samples: Sample[], into?: TypeReport) => {
+  const send = async (samples: Sample[], type?: HcRecordType) => {
+    const into = type && report.byType[type];
+    if (type && !into?.sent) opts.onProgress?.(report.sent, type);
     let result: IngestResult | undefined;
     for (let tries = 0; !result; tries++) {
       try {
         result = await opts.post(samples);
       } catch (err) {
-        const ms = worthRetrying(err) ? RETRY_WAITS_MS[tries] : undefined;
+        const ms = worthRetrying(err) ? retryWaits[tries] : undefined;
         if (ms === undefined) {
           const dropped = err instanceof ApiError && err.status === 0 && report.sent > 0;
-          throw new PostFailed(dropped ? DROPPED_MESSAGE : message(err));
+          throw new RunFailed(dropped ? DROPPED_MESSAGE : message(err));
         }
         await (opts.wait ?? pause)(ms);
       }
     }
     report.batches += 1;
     report.sent += samples.length;
-    opts.onProgress?.(report.sent);
     report.stored += result.stored;
     report.duplicates += result.duplicates;
     report.rejected += result.rejected.length;
@@ -265,49 +348,55 @@ export async function runSync(opts: SyncOptions): Promise<SyncReport> {
       into.duplicates += result.duplicates;
       into.rejected += result.rejected.length;
     }
+    if (type) opts.onProgress?.(report.sent, type);
   };
 
   try {
     for (const type of SYNCED_TYPES) {
       if (!opts.granted.has(type)) continue;
-      const startedAt = now();
-      const cursor = await opts.cursors.get(type);
-      let collected: Awaited<ReturnType<typeof collect>>;
-      let samples: Sample[];
-      try {
-        collected = await collect(opts, type, cursor, startedAt);
-        samples = await toSamples(opts.reader, type, collected.records, opts.granted);
-      } catch (err) {
-        // Reading this type failed (often a permission taken back). Try again next run.
-        report.byType[type] = {
-          sent: 0,
-          stored: 0,
-          duplicates: 0,
-          rejected: 0,
-          deletedSkipped: 0,
-          mode: cursor?.token ? 'changes' : 'backfill',
-          error: message(err),
-        };
-        continue;
-      }
+      checkTime();
+      const stored = await opts.cursors.get(type);
       const typeReport: TypeReport = {
         sent: 0,
         stored: 0,
         duplicates: 0,
         rejected: 0,
-        deletedSkipped: collected.deleted,
-        mode: collected.mode,
+        deletedSkipped: 0,
+        mode: stored?.token ? (stored.pending?.mode ?? 'changes') : 'backfill',
       };
       report.byType[type] = typeReport;
-      for (const batch of toBatches(samples, opts.maxSamples, opts.maxBytes)) {
-        await send(batch, typeReport);
+      try {
+        await syncType(
+          opts,
+          type,
+          stored,
+          typeReport,
+          async (samples) => {
+            checkTime();
+            await send(samples, type);
+          },
+          async (cursor) => {
+            try {
+              await opts.cursors.set(type, cursor);
+            } catch (err) {
+              throw new RunFailed(message(err));
+            }
+          },
+        );
+      } catch (err) {
+        if (err instanceof RunFailed || err instanceof Stopped) throw err;
+        // Reading this type failed (often a permission taken back). Try again next run.
+        typeReport.error = message(err);
       }
-      await opts.cursors.set(type, { token: collected.nextToken, syncedAt: startedAt });
     }
     if (report.batches === 0) await send([]);
   } catch (err) {
-    report.ok = false;
-    report.error = err instanceof PostFailed ? err.message : message(err);
+    if (err instanceof Stopped) {
+      report.more = true;
+    } else {
+      report.ok = false;
+      report.error = message(err);
+    }
   }
 
   const typeErrors = Object.values(report.byType).filter((t) => t?.error);

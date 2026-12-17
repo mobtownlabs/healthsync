@@ -7,7 +7,7 @@ import { memoryBackend } from '@/auth/tokenStore';
 import type { SyncReport } from '@/health/engine';
 import { setHealthConnectDeps, syncHealthConnect, type HealthConnectDeps } from '@/health/service';
 import { HealthConnectStorage } from '@/health/storage';
-import { HealthConnectCard } from '@/screens/HealthConnectCard';
+import { describeProgress, describeReport, HealthConnectCard } from '@/screens/HealthConnectCard';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 
@@ -80,6 +80,7 @@ async function setUp() {
     signedIn: async () => true,
     appVersion: 'test',
     registerBackground: async () => undefined,
+    backgroundEvery: async () => 180,
     unregisterBackground: async () => undefined,
     now: Date.now,
   } as HealthConnectDeps);
@@ -114,6 +115,7 @@ it('while syncing, says so, and takes the last error away', async () => {
   expect(screen.getByText(/Keep the app open/)).toBeTruthy();
 
   await waitFor(() => expect(answers).toHaveLength(1));
+  expect(await screen.findByText(/^Sending steps\. Keep the app open/)).toBeTruthy();
   await act(async () => {
     answers[0]!.ok();
     await sync;
@@ -132,4 +134,15 @@ it('after a refused sync, shows the new error once, with Sync now', async () => 
   });
   expect(await screen.findByText('Sync now')).toBeTruthy();
   expect(screen.getAllByText('Sign in again.')).toHaveLength(1);
+});
+
+it('says what is happening in plain words', () => {
+  expect(describeProgress(0, null)).toMatch(/^Looking for new data\. Keep the app open/);
+  expect(describeProgress(12000, 'HeartRate')).toMatch(
+    /^Sending heart rate\. 12,000 records sent so far\. Keep the app open/,
+  );
+  expect(describeProgress(1, 'Vo2Max')).toMatch(/^Sending VO2 max\./);
+  expect(describeReport({ ...FAILED, ok: true, error: undefined, more: true })).toMatch(
+    /There is more to send, and the next sync carries on\.$/,
+  );
 });

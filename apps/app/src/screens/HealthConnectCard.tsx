@@ -13,7 +13,13 @@ import {
   StatusLight,
   type Feedback,
 } from '@/components/ui';
-import { HC_DATA_TYPES, HC_PLAY_STORE_URL, HC_PLAY_WEB_URL } from '@/health/catalog';
+import {
+  dataType,
+  HC_DATA_TYPES,
+  HC_PLAY_STORE_URL,
+  HC_PLAY_WEB_URL,
+  type HcRecordType,
+} from '@/health/catalog';
 import type { SyncReport } from '@/health/engine';
 import { useHealthConnectState } from '@/health/hooks';
 import {
@@ -45,12 +51,25 @@ export function describeReport(report: SyncReport | null): string {
   const parts = [`${report.stored} new`];
   if (report.duplicates) parts.push(`${report.duplicates} already sent`);
   if (report.rejected) parts.push(`${report.rejected} not accepted`);
-  return `${when} ${parts.join(', ')}.`;
+  const more = report.more ? ' There is more to send, and the next sync carries on.' : '';
+  return `${when} ${parts.join(', ')}.${more}`;
+}
+
+/** "heart rate", but "VO2 max" keeps its capitals. */
+function inSentence(label: string): string {
+  return /^[A-Z][a-z]/.test(label) ? label[0]!.toLowerCase() + label.slice(1) : label;
 }
 
 /** Shown while a sync runs. The first one can send over a hundred thousand records. */
-export function describeProgress(sent: number): string {
-  return `${sent ? `${sent.toLocaleString('en-US')} records sent so far. ` : ''}Keep the app open until this finishes.`;
+export function describeProgress(sent: number, sending: HcRecordType | null): string {
+  const label = sending && dataType(sending)?.label;
+  return [
+    label ? `Sending ${inSentence(label)}.` : 'Looking for new data.',
+    sent ? `${sent.toLocaleString('en-US')} records sent so far.` : '',
+    'Keep the app open to finish sooner. If you leave, it carries on from here next time.',
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 /** "a, b and c" */
@@ -106,7 +125,7 @@ function Header({ data }: { data: Connections }) {
 }
 
 function AndroidCard({ data, onChange }: { data: Connections; onChange: () => Promise<void> }) {
-  const { state, running, sent } = useHealthConnectState();
+  const { state, running, sent, sending } = useHealthConnectState();
   const [explaining, setExplaining] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
@@ -164,7 +183,7 @@ function AndroidCard({ data, onChange }: { data: Connections; onChange: () => Pr
       setFeedback({
         ok: true,
         message:
-          'Connected. The first sync reads the last 30 days or more, which can take a minute.',
+          'Connected. The first sync reads the last 30 days or more, which can take several minutes.',
       });
       const { report } = await syncHealthConnect('connect');
       if (report && !report.ok && report.error) {
@@ -240,7 +259,7 @@ function AndroidCard({ data, onChange }: { data: Connections; onChange: () => Pr
               : 'Syncs when you open the app. Allow background access in Health Connect to sync every 3 hours too.'}
           </AppText>
           <AppText variant="small" tone="secondary">
-            {running ? describeProgress(sent) : describeReport(state.lastReport)}
+            {running ? describeProgress(sent, sending) : describeReport(state.lastReport)}
           </AppText>
           {!running && state.lastReport?.error && state.lastReport.error !== feedback?.message ? (
             <AppText variant="small" tone="danger">
