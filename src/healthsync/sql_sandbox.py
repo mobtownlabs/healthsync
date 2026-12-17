@@ -28,6 +28,7 @@ TABLES = [
     "uploads",
     "food_groups",
     "phone_samples",
+    "visit_reports",
 ]
 _PRIVATE = re.compile(r"\b(users|oauth_\w+|invites|password_resets|pg_authid|pg_shadow)\b", re.I)
 _FORBIDDEN = re.compile(r"\b(insert|update|delete|drop|alter|create|grant|revoke|truncate|copy|vacuum|attach|pragma|set|reset|call|do)\b", re.I)

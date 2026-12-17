@@ -42,6 +42,7 @@ Read-only tools are marked so Claude can use them without asking each time. Tool
 | `dose_schedule` | Each medication schedule with the last dose, the next due time and whether it is due or overdue, for "when is my next dose?" |
 | `lab_results` | Lab results, with reference ranges and flags |
 | `visit_readout` | The last 90 days (or any number of days) in one summary for a doctor's visit, compared with the period before. The same readout prints from the Readout page on the website |
+| `make_visit_report` | Makes or revises a PDF report for a doctor's visit, with your questions, symptoms, goals and labs to request (adds a report) |
 | `sync_status` | When each source last synced, and any problem |
 | `upload_history` | Recent uploads and imports |
 | `run_sql` | A read-only SQL query over your own data, for questions no other tool answers |
@@ -49,6 +50,12 @@ Read-only tools are marked so Claude can use them without asking each time. Tool
 | `add_blood_pressure` | Adds blood pressure readings (adds data) |
 | `lab_import_guide` | How to turn lab reports into rows for `add_lab_results` |
 | `add_lab_results` | Adds lab results, with a dry run to preview first (adds data) |
+
+## A report for a doctor's visit
+
+Ask Claude something like "make a report for my cardiology visit on Friday". Claude asks what you want from the visit, your questions, any symptoms and the labs you would like, then makes the report and gives you a link to the PDF. The link opens only when you are signed in to healthsync, so download the file to send or print it.
+
+healthsync writes the figures, chart titles and bullets itself from your data. Claude may add an opening paragraph and notes, which the report marks as added and not checked by healthsync. Read the report before you share it. It describes your data and is not a diagnosis. You can change or delete reports on the website (Readout, then Make a visit report) or in the app (Readout, then Visit reports).
 
 ## Things to know
 

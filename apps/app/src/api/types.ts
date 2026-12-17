@@ -43,3 +43,9 @@ export type DashboardWithHighlights = Omit<Dashboard, 'highlights' | 'next_dose'
   highlights?: Highlights | null;
   next_dose?: NextDose | null;
 };
+
+/** Visit reports for a clinician. The server makes the PDF. */
+export type VisitReport = S['VisitReport'];
+export type VisitReportFull = S['VisitReportFull'];
+export type VisitReportIn = S['VisitReportIn'];
+export type ReportBlock = S['ReportBlock'];

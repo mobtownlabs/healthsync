@@ -758,10 +758,11 @@ def create_app() -> Flask:
             flash(str(exc), "err")
         return redirect(url_for("connections") + "#garmin-bp")
 
-    from healthsync.web import accounts_pages, readout_page
+    from healthsync.web import accounts_pages, readout_page, visit_report_pages
 
     accounts_pages.register(app, render, login_required, _csrf)
     readout_page.register(app, render, login_required)
+    visit_report_pages.register(app, render, login_required)
 
     @app.get("/oauth/oura/start")
     @login_required

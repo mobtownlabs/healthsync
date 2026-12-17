@@ -52,6 +52,9 @@
     },
     {
       "name": "Admin"
+    },
+    {
+      "name": "Visit reports"
     }
   ],
   "paths": {
@@ -3926,6 +3929,356 @@
           }
         }
       }
+    },
+    "/api/v1/visit-reports": {
+      "get": {
+        "operationId": "list_visit_reports",
+        "summary": "Visit reports, the latest visit first",
+        "tags": [
+          "Visit reports"
+        ],
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VisitReport"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "create_visit_report",
+        "summary": "Make a visit report",
+        "tags": [
+          "Visit reports"
+        ],
+        "description": "Stores what the report is for. The report itself is made from the current data each time it is read or downloaded.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisitReportIn"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid; message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/visit-reports/{report_id}": {
+      "get": {
+        "operationId": "get_visit_report",
+        "summary": "One visit report with its content",
+        "tags": [
+          "Visit reports"
+        ],
+        "description": "The same text and tables as the PDF. Charts come as the sentence they show, without the drawing.",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitReportFull"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "update_visit_report",
+        "summary": "Change a visit report",
+        "tags": [
+          "Visit reports"
+        ],
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisitReportPatch"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid; message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_visit_report",
+        "summary": "Delete a visit report",
+        "tags": [
+          "Visit reports"
+        ],
+        "description": "Health data is kept. Only the report's inputs are deleted.",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/visit-reports/{report_id}/pdf": {
+      "get": {
+        "operationId": "download_visit_report",
+        "summary": "Download a visit report as a PDF",
+        "tags": [
+          "Visit reports"
+        ],
+        "description": "Made on request and never stored.",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4811,6 +5164,37 @@
         "title": "ErrorDetail",
         "type": "object"
       },
+      "Finding": {
+        "additionalProperties": false,
+        "properties": {
+          "section": {
+            "description": "The section it is shown in",
+            "enum": [
+              "medication",
+              "glucose",
+              "meals",
+              "exercise",
+              "labs",
+              "body",
+              "symptoms"
+            ],
+            "title": "Section",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "section",
+          "text"
+        ],
+        "title": "Finding",
+        "type": "object"
+      },
       "GarminKeyIn": {
         "additionalProperties": false,
         "properties": {
@@ -5416,6 +5800,24 @@
           "value"
         ],
         "title": "LabRow",
+        "type": "object"
+      },
+      "LabeledText": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "text"
+        ],
+        "title": "LabeledText",
         "type": "object"
       },
       "LabsAdded": {
@@ -6052,6 +6454,50 @@
         "title": "ProfilePatch",
         "type": "object"
       },
+      "Question": {
+        "additionalProperties": false,
+        "properties": {
+          "topic": {
+            "default": "",
+            "description": "Questions with the same topic are grouped under it",
+            "maxLength": 80,
+            "title": "Topic",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "Question",
+        "type": "object"
+      },
+      "QuestionGroup": {
+        "properties": {
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "topic",
+          "items"
+        ],
+        "title": "QuestionGroup",
+        "type": "object"
+      },
       "Rejected": {
         "properties": {
           "row": {
@@ -6121,6 +6567,288 @@
           "body"
         ],
         "title": "Reminder",
+        "type": "object"
+      },
+      "ReportBlock": {
+        "description": "One part of a section. Which fields are set depends on kind.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "text",
+              "subheading",
+              "bullets",
+              "table",
+              "chart",
+              "questions",
+              "checklist"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "For text and subheading",
+            "title": "Text"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/LabeledText"
+                },
+                "type": "array"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Labelled lines for bullets, plain ones for checklist",
+            "title": "Items"
+          },
+          "columns": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Columns"
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Rows"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "For chart, what it shows in a sentence. The drawing is in the PDF",
+            "title": "Title"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Subtitle"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Note"
+          },
+          "groups": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/QuestionGroup"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Groups"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ReportBlock",
+        "type": "object"
+      },
+      "ReportContent": {
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "prepared": {
+            "title": "Prepared",
+            "type": "string"
+          },
+          "period": {
+            "$ref": "#/components/schemas/ReportPeriod"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ReportSummary"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/ReportSection"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "footer": {
+            "title": "Footer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "name",
+          "prepared",
+          "period",
+          "summary",
+          "sections",
+          "footer"
+        ],
+        "title": "ReportContent",
+        "type": "object"
+      },
+      "ReportPeriod": {
+        "properties": {
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "prior_start": {
+            "format": "date",
+            "title": "Prior Start",
+            "type": "string"
+          },
+          "prior_end": {
+            "format": "date",
+            "title": "Prior End",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "days",
+          "prior_start",
+          "prior_end"
+        ],
+        "title": "ReportPeriod",
+        "type": "object"
+      },
+      "ReportSection": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/ReportBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "blocks"
+        ],
+        "title": "ReportSection",
+        "type": "object"
+      },
+      "ReportSummary": {
+        "properties": {
+          "paragraph": {
+            "title": "Paragraph",
+            "type": "string"
+          },
+          "bullets": {
+            "items": {
+              "$ref": "#/components/schemas/LabeledText"
+            },
+            "title": "Bullets",
+            "type": "array"
+          },
+          "wants": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LabeledText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "paragraph",
+          "bullets",
+          "wants"
+        ],
+        "title": "ReportSummary",
         "type": "object"
       },
       "ResetInfo": {
@@ -7356,6 +8084,426 @@
           "url"
         ],
         "title": "UrlOut",
+        "type": "object"
+      },
+      "VisitReport": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "title": {
+            "description": "For example 'Endocrinology visit report, Oct 1, 2026'",
+            "title": "Title",
+            "type": "string"
+          },
+          "visit_kind": {
+            "title": "Visit Kind",
+            "type": "string"
+          },
+          "visit_date": {
+            "format": "date",
+            "title": "Visit Date",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/Question"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "symptoms": {
+            "title": "Symptoms",
+            "type": "string"
+          },
+          "goals": {
+            "title": "Goals",
+            "type": "string"
+          },
+          "labs_to_request": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labs To Request",
+            "type": "array"
+          },
+          "summary": {
+            "description": "A supplied opening paragraph, or empty",
+            "title": "Summary",
+            "type": "string"
+          },
+          "findings": {
+            "description": "Supplied notes, shown in their sections",
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "source": {
+            "description": "Where it was made. mcp is Claude",
+            "enum": [
+              "web",
+              "app",
+              "mcp"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "filename": {
+            "description": "The PDF's file name",
+            "title": "Filename",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "visit_kind",
+          "visit_date",
+          "days",
+          "questions",
+          "symptoms",
+          "goals",
+          "labs_to_request",
+          "summary",
+          "findings",
+          "source",
+          "filename",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "VisitReport",
+        "type": "object"
+      },
+      "VisitReportFull": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "title": {
+            "description": "For example 'Endocrinology visit report, Oct 1, 2026'",
+            "title": "Title",
+            "type": "string"
+          },
+          "visit_kind": {
+            "title": "Visit Kind",
+            "type": "string"
+          },
+          "visit_date": {
+            "format": "date",
+            "title": "Visit Date",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/Question"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "symptoms": {
+            "title": "Symptoms",
+            "type": "string"
+          },
+          "goals": {
+            "title": "Goals",
+            "type": "string"
+          },
+          "labs_to_request": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labs To Request",
+            "type": "array"
+          },
+          "summary": {
+            "description": "A supplied opening paragraph, or empty",
+            "title": "Summary",
+            "type": "string"
+          },
+          "findings": {
+            "description": "Supplied notes, shown in their sections",
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "source": {
+            "description": "Where it was made. mcp is Claude",
+            "enum": [
+              "web",
+              "app",
+              "mcp"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "filename": {
+            "description": "The PDF's file name",
+            "title": "Filename",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "content": {
+            "$ref": "#/components/schemas/ReportContent"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "visit_kind",
+          "visit_date",
+          "days",
+          "questions",
+          "symptoms",
+          "goals",
+          "labs_to_request",
+          "summary",
+          "findings",
+          "source",
+          "filename",
+          "created_at",
+          "updated_at",
+          "content"
+        ],
+        "title": "VisitReportFull",
+        "type": "object"
+      },
+      "VisitReportIn": {
+        "additionalProperties": false,
+        "description": "The inputs of a report. Everything is plain text.",
+        "properties": {
+          "visit_kind": {
+            "description": "For example Endocrinology or Primary care",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Visit Kind",
+            "type": "string"
+          },
+          "visit_date": {
+            "description": "The day of the visit, YYYY-MM-DD",
+            "format": "date",
+            "title": "Visit Date",
+            "type": "string"
+          },
+          "days": {
+            "default": 90,
+            "description": "How many days the report covers, up to the visit or today",
+            "maximum": 365,
+            "minimum": 7,
+            "title": "Days",
+            "type": "integer"
+          },
+          "questions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Question"
+            },
+            "maxItems": 40,
+            "title": "Questions",
+            "type": "array"
+          },
+          "symptoms": {
+            "default": "",
+            "description": "In the person's own words",
+            "maxLength": 4000,
+            "title": "Symptoms",
+            "type": "string"
+          },
+          "goals": {
+            "default": "",
+            "description": "What the person wants from the visit",
+            "maxLength": 2000,
+            "title": "Goals",
+            "type": "string"
+          },
+          "labs_to_request": {
+            "default": [],
+            "items": {
+              "maxLength": 120,
+              "type": "string"
+            },
+            "maxItems": 40,
+            "title": "Labs To Request",
+            "type": "array"
+          },
+          "summary": {
+            "default": "",
+            "description": "Opening paragraph that replaces the one healthsync writes",
+            "maxLength": 2000,
+            "title": "Summary",
+            "type": "string"
+          },
+          "findings": {
+            "default": [],
+            "description": "Added notes, shown in their sections and marked as added",
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "maxItems": 12,
+            "title": "Findings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "visit_kind",
+          "visit_date"
+        ],
+        "title": "VisitReportIn",
+        "type": "object"
+      },
+      "VisitReportPatch": {
+        "additionalProperties": false,
+        "description": "Send only the fields to change. The same limits apply as when making a report.",
+        "properties": {
+          "visit_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Visit Kind"
+          },
+          "visit_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Visit Date"
+          },
+          "days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "7 to 365",
+            "title": "Days"
+          },
+          "questions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Question"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Questions"
+          },
+          "symptoms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Symptoms"
+          },
+          "goals": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Goals"
+          },
+          "labs_to_request": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Labs To Request"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Summary"
+          },
+          "findings": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Finding"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Findings"
+          }
+        },
+        "title": "VisitReportPatch",
         "type": "object"
       }
     },

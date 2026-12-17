@@ -21,6 +21,7 @@ from healthsync import accounts, legal, queries
 from healthsync.config import get_settings
 from healthsync.db.models import session_scope
 from healthsync.labs import LabRow
+from healthsync.mcp_server import visit_report_tool
 from healthsync.mcp_server.oauth import APP_CLIENT_ID, SCOPE, OwnerOAuthProvider
 from healthsync.security import client_ip, throttle
 from healthsync.vitals import BPReading
@@ -42,7 +43,7 @@ use run_sql only when none fits. To load lab results from a patient portal, repo
 spreadsheet, call lab_import_guide first and follow it. Blood pressure readings (clinic visits,
 or a cuff not synced automatically) go to add_blood_pressure. To prepare for a doctor's visit
 ("get me ready for my endocrinology appointment"), call visit_readout and summarize it for a
-clinician without diagnosing. For "when is my next dose?" or "how long since my last dose?", call
+clinician without diagnosing. To make a PDF report to bring along, call make_visit_report. For "when is my next dose?" or "how long since my last dose?", call
 dose_schedule: it gives each scheduled drug's last dose, next due time (in the user's time zone) and
 whether it is due or overdue. This is personal health information, not for sharing."""
 
@@ -328,10 +329,11 @@ input,button{{font:inherit;width:100%;padding:10px;margin-top:8px;box-sizing:bor
     def run_sql(query: str, limit: int = 200) -> dict:
         """Read-only SQL over the signed-in user's own data (Postgres). Tables: glucose_readings, health_events,
         medication_doses, medication_schedules, lab_results, blood_pressure, raw_records (source, kind, day, payload JSON), sync_state,
-        uploads, food_groups; every row is the user's own.
+        uploads, food_groups, visit_reports; every row is the user's own.
         Only one SELECT or WITH statement. At most 500 rows."""
         return run_readonly_sql(query, limit)
 
+    visit_report_tool.register(server)
     return server
 
 

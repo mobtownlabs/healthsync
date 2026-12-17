@@ -1406,6 +1406,9 @@ def admin_reset_link(user_id: str, uid, session):
     return {"sent_to": sent["sent_to"], "link": sent["link"]}
 
 
+# Endpoints kept in their own modules. Importing one declares its endpoints.
+from healthsync.web import visit_reports_api  # noqa: E402, F401
+
 # ---------------------------------------------------------------- OpenAPI
 
 
@@ -1474,7 +1477,7 @@ def openapi() -> dict:
                                         "description": r.multipart["kind"]}}}}}}
         if r.produces:
             ok = {"description": "OK", "content": {r.produces: {"schema": {"type": "string", "format": "binary"}
-                                                                if r.produces == "application/zip" else {"type": "string"}}}}
+                                                                if r.produces in ("application/zip", "application/pdf") else {"type": "string"}}}}
         else:
             ok = {"description": "OK", "content": {"application/json": {"schema": schema_of(r.response)}}}
         responses = {str(r.status): ok}

@@ -37,6 +37,7 @@ READOUT = """
 Compared with the {{ r.period.days }} days before, {{ r.period.prior_start|day }} to {{ r.period.prior_end|day }}.</p>
 <p class="days no-print">Period {% for d in choices %}<a href="{{ url_for('readout', days=d) }}"{% if d == days %} class=on aria-current=page{% endif %}>{{ d }} days</a>{% endfor %}
 <button type=button onclick="window.print()">Print</button></p>
+<p class=no-print>Going to an appointment? <a href="{{ url_for('visit_reports') }}">Make a visit report</a>, a PDF with charts, your questions and the labs you want to ask for.</p>
 
 <div class=keep><h2>About</h2><table>
 <tr><th>Age</th><td>{{ r.profile.age if r.profile.age is not none else 'not set' }}</td>

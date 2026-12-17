@@ -1066,6 +1066,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/visit-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Visit reports, the latest visit first */
+        get: operations["list_visit_reports"];
+        put?: never;
+        /**
+         * Make a visit report
+         * @description Stores what the report is for. The report itself is made from the current data each time it is read or downloaded.
+         */
+        post: operations["create_visit_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/visit-reports/{report_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One visit report with its content
+         * @description The same text and tables as the PDF. Charts come as the sentence they show, without the drawing.
+         */
+        get: operations["get_visit_report"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a visit report
+         * @description Health data is kept. Only the report's inputs are deleted.
+         */
+        delete: operations["delete_visit_report"];
+        options?: never;
+        head?: never;
+        /** Change a visit report */
+        patch: operations["update_visit_report"];
+        trace?: never;
+    };
+    "/api/v1/visit-reports/{report_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a visit report as a PDF
+         * @description Made on request and never stored.
+         */
+        get: operations["download_visit_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1444,6 +1510,17 @@ export interface components {
              */
             message: string;
         };
+        /** Finding */
+        Finding: {
+            /**
+             * Section
+             * @description The section it is shown in
+             * @enum {string}
+             */
+            section: "medication" | "glucose" | "meals" | "exercise" | "labs" | "body" | "symptoms";
+            /** Text */
+            text: string;
+        };
         /** GarminKeyIn */
         GarminKeyIn: {
             /** Key */
@@ -1723,6 +1800,13 @@ export interface components {
              */
             source: string;
         };
+        /** LabeledText */
+        LabeledText: {
+            /** Label */
+            label: string;
+            /** Text */
+            text: string;
+        };
         /** LabsAdded */
         LabsAdded: {
             /** Dry Run */
@@ -1999,6 +2083,24 @@ export interface components {
              */
             drug_aliases: string | null;
         };
+        /** Question */
+        Question: {
+            /**
+             * Topic
+             * @description Questions with the same topic are grouped under it
+             * @default
+             */
+            topic: string;
+            /** Text */
+            text: string;
+        };
+        /** QuestionGroup */
+        QuestionGroup: {
+            /** Topic */
+            topic: string;
+            /** Items */
+            items: string[];
+        };
         /** Rejected */
         Rejected: {
             /** Row */
@@ -2032,6 +2134,117 @@ export interface components {
              * @description Names the drug only when the schedule's show_name is true
              */
             body: string;
+        };
+        /**
+         * ReportBlock
+         * @description One part of a section. Which fields are set depends on kind.
+         */
+        ReportBlock: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "text" | "subheading" | "bullets" | "table" | "chart" | "questions" | "checklist";
+            /**
+             * Text
+             * @description For text and subheading
+             * @default null
+             */
+            text: string | null;
+            /**
+             * Items
+             * @description Labelled lines for bullets, plain ones for checklist
+             * @default null
+             */
+            items: components["schemas"]["LabeledText"][] | string[] | null;
+            /**
+             * Columns
+             * @default null
+             */
+            columns: string[] | null;
+            /**
+             * Rows
+             * @default null
+             */
+            rows: string[][] | null;
+            /**
+             * Title
+             * @description For chart, what it shows in a sentence. The drawing is in the PDF
+             * @default null
+             */
+            title: string | null;
+            /**
+             * Subtitle
+             * @default null
+             */
+            subtitle: string | null;
+            /**
+             * Note
+             * @default null
+             */
+            note: string | null;
+            /**
+             * Groups
+             * @default null
+             */
+            groups: components["schemas"]["QuestionGroup"][] | null;
+        };
+        /** ReportContent */
+        ReportContent: {
+            /** Title */
+            title: string;
+            /** Name */
+            name: string;
+            /** Prepared */
+            prepared: string;
+            period: components["schemas"]["ReportPeriod"];
+            summary: components["schemas"]["ReportSummary"];
+            /** Sections */
+            sections: components["schemas"]["ReportSection"][];
+            /** Footer */
+            footer: string;
+        };
+        /** ReportPeriod */
+        ReportPeriod: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Days */
+            days: number;
+            /**
+             * Prior Start
+             * Format: date
+             */
+            prior_start: string;
+            /**
+             * Prior End
+             * Format: date
+             */
+            prior_end: string;
+        };
+        /** ReportSection */
+        ReportSection: {
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+            /** Blocks */
+            blocks: components["schemas"]["ReportBlock"][];
+        };
+        /** ReportSummary */
+        ReportSummary: {
+            /** Paragraph */
+            paragraph: string;
+            /** Bullets */
+            bullets: components["schemas"]["LabeledText"][];
+            wants: components["schemas"]["LabeledText"] | null;
         };
         /** ResetInfo */
         ResetInfo: {
@@ -2536,6 +2749,220 @@ export interface components {
         UrlOut: {
             /** Url */
             url: string;
+        };
+        /** VisitReport */
+        VisitReport: {
+            /** Id */
+            id: number;
+            /**
+             * Title
+             * @description For example 'Endocrinology visit report, Oct 1, 2026'
+             */
+            title: string;
+            /** Visit Kind */
+            visit_kind: string;
+            /**
+             * Visit Date
+             * Format: date
+             */
+            visit_date: string;
+            /** Days */
+            days: number;
+            /** Questions */
+            questions: components["schemas"]["Question"][];
+            /** Symptoms */
+            symptoms: string;
+            /** Goals */
+            goals: string;
+            /** Labs To Request */
+            labs_to_request: string[];
+            /**
+             * Summary
+             * @description A supplied opening paragraph, or empty
+             */
+            summary: string;
+            /**
+             * Findings
+             * @description Supplied notes, shown in their sections
+             */
+            findings: components["schemas"]["Finding"][];
+            /**
+             * Source
+             * @description Where it was made. mcp is Claude
+             * @enum {string}
+             */
+            source: "web" | "app" | "mcp";
+            /**
+             * Filename
+             * @description The PDF's file name
+             */
+            filename: string;
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string;
+        };
+        /** VisitReportFull */
+        VisitReportFull: {
+            /** Id */
+            id: number;
+            /**
+             * Title
+             * @description For example 'Endocrinology visit report, Oct 1, 2026'
+             */
+            title: string;
+            /** Visit Kind */
+            visit_kind: string;
+            /**
+             * Visit Date
+             * Format: date
+             */
+            visit_date: string;
+            /** Days */
+            days: number;
+            /** Questions */
+            questions: components["schemas"]["Question"][];
+            /** Symptoms */
+            symptoms: string;
+            /** Goals */
+            goals: string;
+            /** Labs To Request */
+            labs_to_request: string[];
+            /**
+             * Summary
+             * @description A supplied opening paragraph, or empty
+             */
+            summary: string;
+            /**
+             * Findings
+             * @description Supplied notes, shown in their sections
+             */
+            findings: components["schemas"]["Finding"][];
+            /**
+             * Source
+             * @description Where it was made. mcp is Claude
+             * @enum {string}
+             */
+            source: "web" | "app" | "mcp";
+            /**
+             * Filename
+             * @description The PDF's file name
+             */
+            filename: string;
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string;
+            content: components["schemas"]["ReportContent"];
+        };
+        /**
+         * VisitReportIn
+         * @description The inputs of a report. Everything is plain text.
+         */
+        VisitReportIn: {
+            /**
+             * Visit Kind
+             * @description For example Endocrinology or Primary care
+             */
+            visit_kind: string;
+            /**
+             * Visit Date
+             * Format: date
+             * @description The day of the visit, YYYY-MM-DD
+             */
+            visit_date: string;
+            /**
+             * Days
+             * @description How many days the report covers, up to the visit or today
+             * @default 90
+             */
+            days: number;
+            /**
+             * Questions
+             * @default []
+             */
+            questions: components["schemas"]["Question"][];
+            /**
+             * Symptoms
+             * @description In the person's own words
+             * @default
+             */
+            symptoms: string;
+            /**
+             * Goals
+             * @description What the person wants from the visit
+             * @default
+             */
+            goals: string;
+            /**
+             * Labs To Request
+             * @default []
+             */
+            labs_to_request: string[];
+            /**
+             * Summary
+             * @description Opening paragraph that replaces the one healthsync writes
+             * @default
+             */
+            summary: string;
+            /**
+             * Findings
+             * @description Added notes, shown in their sections and marked as added
+             * @default []
+             */
+            findings: components["schemas"]["Finding"][];
+        };
+        /**
+         * VisitReportPatch
+         * @description Send only the fields to change. The same limits apply as when making a report.
+         */
+        VisitReportPatch: {
+            /**
+             * Visit Kind
+             * @default null
+             */
+            visit_kind: string | null;
+            /**
+             * Visit Date
+             * @default null
+             */
+            visit_date: string | null;
+            /**
+             * Days
+             * @description 7 to 365
+             * @default null
+             */
+            days: number | null;
+            /**
+             * Questions
+             * @default null
+             */
+            questions: components["schemas"]["Question"][] | null;
+            /**
+             * Symptoms
+             * @default null
+             */
+            symptoms: string | null;
+            /**
+             * Goals
+             * @default null
+             */
+            goals: string | null;
+            /**
+             * Labs To Request
+             * @default null
+             */
+            labs_to_request: string[] | null;
+            /**
+             * Summary
+             * @default null
+             */
+            summary: string | null;
+            /**
+             * Findings
+             * @default null
+             */
+            findings: components["schemas"]["Finding"][] | null;
         };
     };
     responses: never;
@@ -5024,6 +5451,250 @@ export interface operations {
             };
             /** @description Admins only */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_visit_reports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitReport"][];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_visit_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VisitReportIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitReport"];
+                };
+            };
+            /** @description The request is not valid; message says why */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_visit_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitReportFull"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_visit_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_visit_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VisitReportPatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitReport"];
+                };
+            };
+            /** @description The request is not valid; message says why */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    download_visit_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

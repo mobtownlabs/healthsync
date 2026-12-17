@@ -18,7 +18,12 @@ import { readoutHtml } from '@/readout/html';
 import { canSharePdf, printReadout, shareReadout } from '@/readout/output';
 import type { Readout } from '@/readout/types';
 import { space } from '@/theme';
+import { VisitReports } from '@/visitReport/VisitReports';
 
+const VIEWS = [
+  { value: 'summary', label: 'Summary' },
+  { value: 'reports', label: 'Visit reports' },
+];
 const PERIODS = ['30', '90', '180', '365'].map((d) => ({ value: d, label: `${d} days` }));
 
 function Block({ block }: { block: ReadoutBlock }) {
@@ -63,6 +68,7 @@ function Block({ block }: { block: ReadoutBlock }) {
 /** The visit readout for a clinician, on screen, printed, or shared as a PDF from a phone. */
 export default function ReadoutScreen() {
   const { api, me } = useAuth();
+  const [view, setView] = useState('summary');
   const [days, setDays] = useState('90');
   const [busy, setBusy] = useState<'print' | 'share' | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -90,6 +96,15 @@ export default function ReadoutScreen() {
     }
   }
 
+  if (view === 'reports') {
+    return (
+      <Screen title="Readout">
+        <ChoiceChips label="View" options={VIEWS} value={view} onChange={setView} />
+        <VisitReports />
+      </Screen>
+    );
+  }
+
   return (
     <Screen
       title="Readout"
@@ -98,6 +113,7 @@ export default function ReadoutScreen() {
       refreshing={refreshing}
       onRefresh={() => reload({ refreshing: true })}
     >
+      <ChoiceChips label="View" options={VIEWS} value={view} onChange={setView} />
       <ChoiceChips label="Period" options={PERIODS} value={days} onChange={setDays} />
       {error ? <ErrorBanner message={error} onRetry={() => reload()} /> : null}
       {failed ? <ErrorBanner message={failed} /> : null}

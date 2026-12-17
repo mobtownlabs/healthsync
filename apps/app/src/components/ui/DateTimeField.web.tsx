@@ -7,7 +7,7 @@ import { AppText } from './AppText';
 import type { DateTimeFieldProps } from './DateTimeField';
 
 /** A date and time chosen with the browser's own picker. */
-export function DateTimeField({ label, value, onChange }: DateTimeFieldProps) {
+export function DateTimeField({ label, value, onChange, dateOnly }: DateTimeFieldProps) {
   const theme = useTheme();
   const id = useId();
   return (
@@ -16,7 +16,7 @@ export function DateTimeField({ label, value, onChange }: DateTimeFieldProps) {
         {label}
       </AppText>
       <input
-        type="datetime-local"
+        type={dateOnly ? 'date' : 'datetime-local'}
         aria-labelledby={id}
         value={value}
         // A browser may add seconds, which POST /doses does not need.
