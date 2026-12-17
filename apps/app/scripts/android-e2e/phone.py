@@ -144,8 +144,9 @@ class Phone:
 
     def type_into(self, node: Node, text: str) -> None:
         self.tap(node)
+        # The same field by what it is, not where, because the page moves when the keyboard opens.
         self.wait("the cursor in the field", lambda ns: next(
-            (n for n in ns if n.focused and "EditText" in n.cls and n.box[:2] == node.box[:2]), None), 15)
+            (n for n in ns if n.focused and (n.cls, n.desc, n.password) == (node.cls, node.desc, node.password)), None), 15)
         self.shell("input", "text", text.replace(" ", "%s"))
         self.wait("the typed text", lambda ns: next(
             (n for n in ns if n.focused and n.text and (n.password or n.text == text)), None), 15)
