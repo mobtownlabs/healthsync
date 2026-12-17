@@ -20,7 +20,6 @@ export function DateTimeField({ label, value, onChange }: DateTimeFieldProps) {
 
   /** Android has separate date and time dialogs. Each keeps the half it does not show. */
   function open(mode: 'date' | 'time') {
-    if (mode === 'time') throw new Error('Deliberate breakage, to prove the emulator test fails');
     DateTimePickerAndroid.open({
       value: date,
       mode,

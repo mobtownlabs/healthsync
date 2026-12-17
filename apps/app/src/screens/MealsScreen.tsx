@@ -33,7 +33,7 @@ export default function MealsScreen() {
     sort,
   );
   const charts = useApi((a) =>
-    unwrap(a.GET('/api/v1/charts/{tab}', { params: { path: { tab: 'broken-on-purpose' } } })),
+    unwrap(a.GET('/api/v1/charts/{tab}', { params: { path: { tab: 'meals' } } })),
   );
 
   return (
