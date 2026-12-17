@@ -1,6 +1,6 @@
 # Google Play listing and declarations
 
-Everything Google Play Console asks for, ready to paste. Keep this file in step with the app and the Privacy Policy. Graphics are in `store/graphics/`.
+Everything Google Play Console asks for, ready to paste. Keep this file in step with the app and the Privacy Policy. Graphics are in `store/graphics/`. `store/play_upload.py` sends the text, the graphics and test builds to Play; the declarations are filled in by hand.
 
 ## App details
 
@@ -28,6 +28,7 @@ Bring it together
 • Oura ring: sleep, readiness, heart rate variability, overnight heart rate, blood oxygen and workouts
 • Garmin: steps, intensity minutes, VO2 max, the Index scale's weight and body composition, and Index BPM blood pressure
 • Dexcom Stelo glucose and the meals you log, from Clarity exports you share to the app
+• Health Connect on Android: steps, sleep, heart rate, workouts, weight, blood pressure and glucose from apps that share there. Read only, and you choose what to allow
 • Lab results, medication doses and clinic blood pressure readings
 
 See what is changing
@@ -35,6 +36,7 @@ See what is changing
 • Charts for glucose, meals, body and fitness, and labs, shaded with healthy ranges from published guidelines and studies, with every source cited
 • Meal analysis groups what you eat into foods and shows which ones raise your glucose most
 • A printable readout of the last 30, 90 or 180 days to share with a clinician
+• Dose schedules with a countdown and optional reminders on your phone
 
 Talk about it with Claude
 Add healthsync to Claude as a connector and ask questions like "which meals raised my glucose most this month?" or "how did my sleep change when I started running in the morning?". Claude can also add lab results and doses for you.
