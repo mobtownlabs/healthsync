@@ -97,7 +97,7 @@ def every_screen(p: Phone) -> None:
     p.read("Charts, Labs", "Hemoglobin A1c")
 
     p.go_to_tab("Meals")
-    p.read("Meals", "Breakfast", "Test breakfast 1")
+    p.read("Meals", "Before and after, by meal", "Test breakfast 1")
 
     p.go_to_tab("Doses")
     p.read("Doses", "Add a schedule", "Log a dose", "Logged doses", f"{server.SCHEDULED_DRUG} 2.50 mg")
@@ -183,7 +183,10 @@ def reminders(p: Phone) -> None:
     if saved != [(server.SCHEDULED_DRUG, "daily", "08:00")]:
         raise Failed(f"the server stored {saved}")
     p.to_top("Doses")
-    p.tap_on("Turn on reminders", "Doses")
+    card = p.scroll_to("the reminders card", lambda n: n.says("Turn on reminders") or n.has("Notifications are off"), "Doses")
+    if not card.says("Turn on reminders"):
+        raise Failed("nobody has been asked yet, but the app says notifications are off and does not offer to turn on reminders")
+    p.tap(card)
     ask = p.wait("Android's notification question", lambda ns: next(
         (n for n in ns if n.id.endswith(":id/permission_allow_button")), None))
     p.save("notification-question")
@@ -288,6 +291,19 @@ def wait_for_samples(p: Phone, expected: set[tuple[str, float]]) -> None:
     print(f"  the server has {sorted(expected)} from Health Connect")
 
 
+def keyboard_probe(p: Phone) -> None:
+    open_from_more(p, "Profile")
+    p.scroll_to("the end", lambda n: n.text.startswith("©"), "Profile")
+    p.save("probe-before")
+    field = [n for n in p.content(p.nodes()) if "EditText" in n.cls][-1]
+    print("  field", field)
+    p.tap(field)
+    p.wait_until("the keyboard", lambda: any("inputmethod" in n.pkg for n in p.nodes()))
+    p.wait("the cursor", lambda ns: next((n for n in ns if n.focused), None))
+    p.save("probe-after")
+    p.hide_keyboard()
+
+
 def share_readout(p: Phone) -> None:
     """The PDF is made on the phone and Android's share sheet opens with it."""
     open_from_more(p, "Readout")
@@ -310,7 +326,7 @@ def stay_signed_in_then_sign_out(p: Phone) -> None:
     p.wait("the welcome screen", lambda ns: first(ns, "Sign in", pkg=APP))
 
 
-STEPS = [sign_in, every_screen, log_a_dose, reminders, health_connect, share_readout, stay_signed_in_then_sign_out]
+STEPS = [sign_in, every_screen, log_a_dose, reminders, health_connect, keyboard_probe, share_readout, stay_signed_in_then_sign_out]
 
 
 # ---------------------------------------------------------------- running them

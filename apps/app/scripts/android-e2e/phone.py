@@ -147,6 +147,18 @@ class Phone:
         self.wait("the cursor in the field", lambda ns: next(
             (n for n in ns if n.focused and "EditText" in n.cls and n.box[:2] == node.box[:2]), None), 15)
         self.shell("input", "text", text.replace(" ", "%s"))
+        self.wait("the typed text", lambda ns: next(
+            (n for n in ns if n.focused and n.text and (n.password or n.text == text)), None), 15)
+        self.hide_keyboard()
+
+    def hide_keyboard(self) -> None:
+        """Back closes the on-screen keyboard, which covers the lower half of the screen."""
+        def shown() -> bool:
+            return any("inputmethod" in n.pkg for n in self.nodes())
+
+        if shown():
+            self.key("BACK")
+            self.wait_until("the keyboard to close", lambda: not shown(), 15)
 
     # ------------------------------------------------------------ healthsync's own screens
 

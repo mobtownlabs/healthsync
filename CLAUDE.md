@@ -58,6 +58,7 @@ are keyed to their account. The data is personal health information, so treat it
 - `infra/`: AWS CDK (TypeScript). It creates the VPC, instance, Elastic IP, S3 bucket, SSM parameters and the GitHub OIDC deploy role.
 - `.github/workflows/`:
   - `ci.yml` runs ruff, pytest, tsc and cdk synth.
+  - `android.yml` builds the Android app and tests it on an emulator when a pull request changes the app.
   - `deploy.yml` runs on green CI on main: it uploads a tarball to S3, then SSM Run Command runs `remote-deploy.sh`.
 
 ## Task tracking (beads)
@@ -80,6 +81,7 @@ The plan lives in beads (`bd`, issue prefix `hs-`). It is public, like the rest 
 - Admin shows only for owners and admins (`src/navigation/tabs.ts`). Hide a tab with `tabBarButton: () => null`, never `href: null`, which removes the route so its URL falls back to Home.
 - Charts (hs-kuc.5), uploads from the app (hs-kuc.10), Apple Health and Health Connect, notifications and store release are separate tasks. The Readout screen and its printed page are both drawn from `src/readout/document.ts`, which mirrors `web/readout_page.py`, so change the two together.
 - Checks, run in CI's `app` job: `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, `npm run api:check`, `npx expo export --platform web`. The Deploy workflow does not build or ship the app.
+- The Android workflow builds a release APK and uses it on an emulator, signed in to a real server with made-up data (`apps/app/scripts/android-e2e/`, see the app's README). It matches screens on visible text, so update it when you change a title or button it uses.
 
 ## Commands
 
