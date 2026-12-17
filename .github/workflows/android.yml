@@ -34,7 +34,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
       - run: npm ci
       - run: npx expo prebuild --platform android --no-install
         env:
@@ -56,7 +55,7 @@ jobs:
           working-directory: apps/app
           disable-animations: true
           script: ./scripts/android-launch-test.sh android/app/build/outputs/apk/release/app-release.apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: launch-test
