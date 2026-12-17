@@ -1,3 +1,4 @@
+import { ApiError } from '@/api/client';
 import type { components } from '@/api/schema';
 
 import { toBatches } from './batch';
@@ -94,7 +95,25 @@ export type SyncOptions = {
   now?: () => number;
   maxSamples?: number;
   maxBytes?: number;
+  /** Pause between tries. Tests replace it. */
+  wait?: (ms: number) => Promise<void>;
 };
+
+/**
+ * A first sync is over a hundred requests, and phones drop connections. Each batch is tried again
+ * after these pauses. Sending a batch twice is safe, the server ignores samples it already has.
+ */
+export const RETRY_WAITS_MS = [1_000, 3_000, 10_000, 30_000];
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** No answer, or a server that is busy or restarting. Anything else would only be refused again. */
+function worthRetrying(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 0 || err.status === 429 || err.status >= 500);
+}
+
+export const DROPPED_MESSAGE =
+  'The connection dropped partway. What was sent is saved, and the next sync carries on.';
 
 /** A failure posting to the server stops the whole run. Reading failures only skip that type. */
 class PostFailed extends Error {}
@@ -219,11 +238,18 @@ export async function runSync(opts: SyncOptions): Promise<SyncReport> {
   };
 
   const send = async (samples: Sample[], into?: TypeReport) => {
-    let result: IngestResult;
-    try {
-      result = await opts.post(samples);
-    } catch (err) {
-      throw new PostFailed(message(err));
+    let result: IngestResult | undefined;
+    for (let tries = 0; !result; tries++) {
+      try {
+        result = await opts.post(samples);
+      } catch (err) {
+        const ms = worthRetrying(err) ? RETRY_WAITS_MS[tries] : undefined;
+        if (ms === undefined) {
+          const dropped = err instanceof ApiError && err.status === 0 && report.sent > 0;
+          throw new PostFailed(dropped ? DROPPED_MESSAGE : message(err));
+        }
+        await (opts.wait ?? pause)(ms);
+      }
     }
     report.batches += 1;
     report.sent += samples.length;

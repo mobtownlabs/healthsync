@@ -1,0 +1,1 @@
+Health Connect syncing now recovers from a dropped connection by itself, instead of stopping with an error.
