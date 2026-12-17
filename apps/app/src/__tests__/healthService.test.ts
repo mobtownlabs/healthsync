@@ -162,7 +162,12 @@ class MainActivity : ReactActivity() {
 describe('app.config.ts', () => {
   it('declares exactly the Health Connect read permissions in the catalog', () => {
     const config = appConfig({ config: {} } as never);
-    expect(config.version).toBe('0.2.0');
+    expect(config.version).toBe('0.2.1');
+    // R8 strips a constructor WorkManager needs at startup (see app.config.ts).
+    expect(config.plugins).toContainEqual([
+      'expo-build-properties',
+      { android: expect.objectContaining({ enableMinifyInReleaseBuilds: false }) },
+    ]);
     const declared = [...(config.android?.permissions ?? [])].sort();
     expect(declared).toEqual([...HC_MANIFEST_PERMISSIONS].sort());
     expect(declared.every((p) => p.includes('.READ_'))).toBe(true);
