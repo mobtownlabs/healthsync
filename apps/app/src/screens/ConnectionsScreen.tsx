@@ -18,6 +18,7 @@ import {
   FeedbackBanner,
   type Feedback,
 } from '@/components/ui';
+import { syncHealthConnect } from '@/health/service';
 import { apiBaseUrl, OURA_RETURN_URL } from '@/config';
 import { HealthConnectCard } from '@/screens/HealthConnectCard';
 import { formatDate, formatDateTime } from '@/lib/format';
@@ -64,7 +65,11 @@ export default function ConnectionsScreen() {
       subtitle="Where your data comes from. Each light says whether the source is syncing."
       loading={loading && !data}
       refreshing={refreshing}
-      onRefresh={() => reload({ refreshing: true })}
+      onRefresh={() => {
+        // Swiping down also syncs this phone. It is skipped when Health Connect is not connected.
+        void syncHealthConnect('manual').then(() => reload());
+        return reload({ refreshing: true });
+      }}
     >
       {error ? <ErrorBanner message={error} onRetry={() => reload()} /> : null}
       {data ? (

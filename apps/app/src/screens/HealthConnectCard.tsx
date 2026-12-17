@@ -48,6 +48,11 @@ export function describeReport(report: SyncReport | null): string {
   return `${when} ${parts.join(', ')}.`;
 }
 
+/** Shown while a sync runs. The first one can send over a hundred thousand records. */
+export function describeProgress(sent: number): string {
+  return `${sent ? `${sent.toLocaleString('en-US')} records sent so far. ` : ''}Keep the app open until this finishes.`;
+}
+
 /** "a, b and c" */
 export function listText(items: string[]): string {
   if (items.length <= 1) return items.join('');
@@ -101,7 +106,7 @@ function Header({ data }: { data: Connections }) {
 }
 
 function AndroidCard({ data, onChange }: { data: Connections; onChange: () => Promise<void> }) {
-  const { state, running } = useHealthConnectState();
+  const { state, running, sent } = useHealthConnectState();
   const [explaining, setExplaining] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
@@ -215,7 +220,8 @@ function AndroidCard({ data, onChange }: { data: Connections; onChange: () => Pr
           />
         </>
       ) : null}
-      <FeedbackBanner value={feedback} />
+      {/* The last result means nothing while a new sync is running. */}
+      {running && feedback && !feedback.ok ? null : <FeedbackBanner value={feedback} />}
       {state.enabled ? (
         <>
           <AppText variant="small">
@@ -234,15 +240,20 @@ function AndroidCard({ data, onChange }: { data: Connections; onChange: () => Pr
               : 'Syncs when you open the app. Allow background access in Health Connect to sync every 3 hours too.'}
           </AppText>
           <AppText variant="small" tone="secondary">
-            {describeReport(state.lastReport)}
+            {running ? describeProgress(sent) : describeReport(state.lastReport)}
           </AppText>
-          {state.lastReport?.error && state.lastReport.error !== feedback?.message ? (
+          {!running && state.lastReport?.error && state.lastReport.error !== feedback?.message ? (
             <AppText variant="small" tone="danger">
               {state.lastReport.error}
             </AppText>
           ) : null}
           <View style={styles.row}>
-            <Button title="Sync now" onPress={() => void syncNow()} loading={running} />
+            <Button
+              title="Sync now"
+              onPress={() => void syncNow()}
+              loading={running}
+              loadingTitle="Syncing"
+            />
             <Button
               title="Change permissions"
               variant="secondary"
