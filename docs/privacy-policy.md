@@ -5,7 +5,7 @@ nav_order: 11
 
 # Privacy Policy
 
-Effective December 6, 2026. Version 2026-12-06.
+Effective December 17, 2026. Version 2026-12-17.
 
 <!-- Generated from src/healthsync/legal.py by `python -m healthsync.legal --write-docs`. Edit that file, not this one. -->
 
@@ -23,7 +23,7 @@ Account details. Your email, name, password (stored only as a scrypt hash), time
 
 Health data from the services you connect. From Oura and Garmin, for example sleep, readiness, activity, workouts, heart rate, heart rate variability, blood oxygen, VO2 max, weight, body composition and blood pressure. We keep both the records each service returns and the tables built from them.
 
-Health data you upload or enter. Dexcom Clarity exports (glucose readings, meals and events), lab results, medication doses, blood pressure readings, and anything you or Claude add through the connector. The uploaded files themselves are kept too.
+Health data you upload or enter. Dexcom Clarity exports (glucose readings, meals and events), lab results, medication doses, blood pressure readings, the visit details, questions, symptoms, goals and lab requests you add to a visit report, and anything you or Claude add through the connector. The uploaded files themselves are kept too.
 
 Data the Service works out from yours, such as food tags, food groups and estimated nutrition for your meals.
 

@@ -24,8 +24,8 @@ REPO_URL = "https://github.com/mobtownlabs/healthsync"
 
 # Shown on both documents. Bump TERMS_VERSION whenever the Terms or the Privacy Policy change in
 # substance; each account records the version it accepted (users.terms_version).
-EFFECTIVE_DATE = "December 6, 2026"
-TERMS_VERSION = "2026-12-06"
+EFFECTIVE_DATE = "December 17, 2026"
+TERMS_VERSION = "2026-12-17"
 
 DISCLAIMER_SHORT = (
     f"healthsync is open-source software provided as is. {COMPANY} does not guarantee the security or "
@@ -261,8 +261,9 @@ PRIVACY: list[Section] = [
         "composition and blood pressure. We keep both the records each service returns and the tables built "
         "from them.",
         "Health data you upload or enter. Dexcom Clarity exports (glucose readings, meals and events), lab "
-        "results, medication doses, blood pressure readings, and anything you or Claude add through the "
-        "connector. The uploaded files themselves are kept too.",
+        "results, medication doses, blood pressure readings, the visit details, questions, symptoms, goals and "
+        "lab requests you add to a visit report, and anything you or Claude add through the connector. The "
+        "uploaded files themselves are kept too.",
         "Data the Service works out from yours, such as food tags, food groups and estimated nutrition for "
         "your meals.",
         "Connection credentials. Sign-in tokens for Oura, your Garmin API key and the tokens it is exchanged "
