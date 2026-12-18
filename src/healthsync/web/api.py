@@ -24,10 +24,11 @@ import typing
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import Any, Callable, Literal
+from typing import Annotated, Any, Callable, Literal
+from zoneinfo import ZoneInfo, available_timezones
 
 from flask import Blueprint, Response, after_this_request, current_app, jsonify, request, send_file, url_for
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from healthsync import (
@@ -535,17 +536,38 @@ class MealsQuery(Range):
                                                      "logged. Their glucose values are null")
 
 
+def _known_zone(name: str | None) -> str | None:
+    if name is not None and name not in available_timezones():
+        raise ValueError("not a time zone this server knows, such as Europe/Paris")
+    return name
+
+
+PhoneZone = Annotated[str | None, AfterValidator(_known_zone), Field(
+    None, description="The time zone the phone is in, such as Asia/Tokyo. Local times sent are on its clock, and "
+                                     "the meal is saved at the same moment on the profile's clock. Default the profile's zone")]
+
+
+def _on_phone_clock(fields: dict) -> dict:
+    """Give `when` the phone's zone, so meals.py moves it to the profile's clock."""
+    zone, when = fields.pop("timezone", None), fields.get("when")
+    if zone and when is not None and when.tzinfo is None:
+        fields["when"] = when.replace(tzinfo=ZoneInfo(zone))
+    return fields
+
+
 class MealIn(Strict):
     description: str = Field(max_length=meal_log.MAX_DESCRIPTION, description="What was eaten, in a few words")
     when: datetime | None = Field(None, description="Local time, e.g. 2026-12-05T12:30. Default now")
     carbs_g: float | None = Field(None, ge=0, le=meal_log.MAX_CARBS_G, description="Carbs in grams, if counted")
     more_to_come: bool = Field(False, description="Another meal follows at once. Foods and nutrition are then worked out with the last one")
+    timezone: PhoneZone
 
 
 class MealPatch(Strict):
     description: str | None = Field(None, max_length=meal_log.MAX_DESCRIPTION)
     when: datetime | None = Field(None, description="Local time")
     carbs_g: float | None = Field(None, ge=0, le=meal_log.MAX_CARBS_G, description="null clears the carb count")
+    timezone: PhoneZone
 
 
 class LoggedMeal(BaseModel):
@@ -583,6 +605,8 @@ class MealSuggestion(BaseModel):
 
 class MealTextIn(Strict):
     text: str = Field(max_length=meal_text.MAX_TEXT, description="What the person typed or said, e.g. eggs at 8, then a latte at 10")
+    timezone: PhoneZone = Field(None, description="The time zone the phone is in. Today and yesterday are counted there, and the "
+                                                  "times returned are on its clock. Send the same zone with POST /meals")
 
 
 class MealRead(BaseModel):
@@ -1132,7 +1156,7 @@ def _meal_id(value: str) -> int:
 def log_meal(uid, session, body: MealIn):
     """Foods and nutrition are worked out with the person's own Anthropic key. The meal is saved whether or not that
     works, and message says so. A meal already imported from Clarity is joined rather than added twice."""
-    return _meal_call(meal_log.log_and_group, **body.model_dump(), source="app")
+    return _meal_call(meal_log.log_and_group, **_on_phone_clock(body.model_dump()), source="app")
 
 
 @endpoint("POST", "/meals/describe-photo", summary="Suggest a meal description from a photo", tag="Meals", body=MealPhotoIn,
@@ -1152,7 +1176,7 @@ def read_meal_text(uid, session, body: MealTextIn):
     """Asks Claude with the person's own Anthropic key, and logs nothing. Show the meals for the person to check, then
     save each with POST /meals. Only the text is sent, and the server works out the dates."""
     try:
-        return {"meals": meal_text.read(body.text)}
+        return {"meals": meal_text.read(body.text, ZoneInfo(body.timezone) if body.timezone else None)}
     except meal_text.MealHelpError as exc:
         raise ApiError(exc.status, exc.code, exc.message) from None
 
@@ -1161,7 +1185,7 @@ def read_meal_text(uid, session, body: MealTextIn):
           errors=[404])
 def update_meal(meal_id: str, uid, session, body: MealPatch):
     """Send only the fields to change. Only meals logged in healthsync can be changed, not imported ones."""
-    fields = body.model_dump(exclude_unset=True)
+    fields = _on_phone_clock(body.model_dump(exclude_unset=True))
     return _meal_call(meal_log.change_and_group, _meal_id(meal_id), **fields)
 
 

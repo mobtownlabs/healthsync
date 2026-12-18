@@ -7661,6 +7661,19 @@
             "description": "Another meal follows at once. Foods and nutrition are then worked out with the last one",
             "title": "More To Come",
             "type": "boolean"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The time zone the phone is in, such as Asia/Tokyo. Local times sent are on its clock, and the meal is saved at the same moment on the profile's clock. Default the profile's zone",
+            "title": "Timezone"
           }
         },
         "required": [
@@ -7747,6 +7760,19 @@
             "default": null,
             "description": "null clears the carb count",
             "title": "Carbs G"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The time zone the phone is in, such as Asia/Tokyo. Local times sent are on its clock, and the meal is saved at the same moment on the profile's clock. Default the profile's zone",
+            "title": "Timezone"
           }
         },
         "title": "MealPatch",
@@ -8035,6 +8061,19 @@
             "maxLength": 1000,
             "title": "Text",
             "type": "string"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The time zone the phone is in. Today and yesterday are counted there, and the times returned are on its clock. Send the same zone with POST /meals",
+            "title": "Timezone"
           }
         },
         "required": [

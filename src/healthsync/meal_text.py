@@ -7,7 +7,7 @@ app shows the result in a form, and nothing is saved until the person has checke
 
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone, tzinfo
 
 from healthsync.meal_ai import MealHelpError, Task, ask, plain
 from healthsync.meals import MAX_CARBS_G, MAX_DESCRIPTION
@@ -74,10 +74,15 @@ TASK = Task(name="meal text reading", doing="Reading the times in your text", co
             otherwise="set the time yourself", failed_code="read_failed", timeout_s=CLAUDE_TIMEOUT_S)
 
 
-def _now() -> datetime:
+def _clock() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _now(zone: tzinfo | None = None) -> datetime:
+    """The clock time now in `zone`, the phone's, or else the profile's."""
     from healthsync import timefmt
 
-    return timefmt.now_local().replace(tzinfo=None)
+    return _clock().astimezone(zone or timefmt.tz()).replace(tzinfo=None)
 
 
 def _whole(value: object, low: int, high: int) -> bool:
@@ -143,13 +148,14 @@ def _when(said: dict, now: datetime) -> tuple[datetime | None, bool]:
     return (min(allowed), sure) if hour is not None else (None, False)
 
 
-def read(text: str) -> list[dict]:
-    """[{"description", "when", "time_sure", "day_said", "carbs_g"}] for the current user. Raises MealHelpError."""
+def read(text: str, zone: tzinfo | None = None) -> list[dict]:
+    """[{"description", "when", "time_sure", "day_said", "carbs_g"}] for the current user, with days counted and times
+    given on the clock of `zone` (the phone's), else the profile's. Raises MealHelpError."""
     text = text.strip()
     if not text:
         raise MealHelpError(400, "no_food", "Describe the meal in a few words.")
     answer = ask(TASK, text_throttle, SYSTEM, SCHEMA, f"My food log entry:\n{text}")
-    now, found = _now(), []
+    now, found = _now(zone), []
     for said in answer.get("meals") or []:
         description = plain(said.get("description"), MAX_DESCRIPTION)
         if not description:

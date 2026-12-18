@@ -3,7 +3,7 @@ Claude is always a fake here."""
 
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 
 import anthropic
 import httpx2
@@ -27,7 +27,7 @@ def claude(web, monkeypatch):
     fake = Claude()
     fake.answer = {"meals": [meal()]}
     monkeypatch.setattr(meal_tags.anthropic, "Anthropic", fake)
-    monkeypatch.setattr(meal_text, "_now", lambda: NOW)
+    monkeypatch.setattr(meal_text, "_now", lambda zone=None: NOW)
     meal_text.text_throttle.reset()
     tenancy.user_token_store(1).save(meal_tags.API_KEY_NAME, {"key": "sk-ant-mine"})
     yield fake
@@ -88,6 +88,21 @@ def test_the_server_works_out_the_time(send, claude, said, when, sure):
     claude.answer = {"meals": [meal(**said)]}
     (got,) = send("something").json["meals"]
     assert (got["when"], got["time_sure"]) == (when, sure)
+
+
+def test_days_are_counted_in_the_phones_time_zone(web, claude, monkeypatch):
+    """At 03:00 UTC on Dec 17 it is still Dec 16 in Los Angeles, so "yesterday" there is Dec 15.
+    The times come back as the phone's clock shows them, for the form, which saves them with that zone."""
+    monkeypatch.undo()
+    monkeypatch.setattr(meal_tags.anthropic, "Anthropic", claude)
+    monkeypatch.setattr(meal_text, "_clock", lambda: datetime(2026, 12, 17, 3, 0, tzinfo=timezone.utc))
+    claude.answer = {"meals": [meal(day="yesterday", hour=9, half="am"), meal("Tea", hour=6, half="pm")]}
+    h = _h(_token(1)["access"])
+    send = lambda zone: web.post(URL, headers=h, json={"text": "something", "timezone": zone})  # noqa: E731
+    assert [m["when"] for m in send("America/Los_Angeles").json["meals"]] == ["2026-12-15T09:00", "2026-12-16T18:00"]
+    assert [m["when"] for m in send(None).json["meals"]] == ["2026-12-16T09:00", "2026-12-16T18:00"]  # the profile's zone, UTC
+    r = send("Mars/Olympus")
+    assert r.status_code == 400 and r.json["error"]["message"]
 
 
 @pytest.mark.parametrize("said", [dict(hour=25), dict(hour=-1), dict(hour=8, minute=75), dict(hour="8"), dict(hour=True)])

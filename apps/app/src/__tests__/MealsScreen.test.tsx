@@ -144,6 +144,9 @@ async function renderMeals(refuse?: string, { read, readFails, refuseMeal }: Opt
   return calls;
 }
 
+// The phone is abroad. New meals say so, and changes keep the time as the list shows it.
+jest.mock('@/lib/phoneZone', () => ({ phoneTimeZone: () => 'Asia/Tokyo' }));
+
 describe('MealsScreen', () => {
   it('lists every meal, newest first, and only offers changes to those logged here', async () => {
     const calls = await renderMeals();
@@ -170,7 +173,7 @@ describe('MealsScreen', () => {
     const post = calls.find((c) => c.method === 'POST');
     expect(post).toMatchObject({
       path: '/api/v1/meals',
-      body: { description: 'Lentil soup', carbs_g: 30 },
+      body: { description: 'Lentil soup', carbs_g: 30, timezone: 'Asia/Tokyo' },
     });
     expect((post?.body as { when: string }).when).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
     expect(screen.queryByTestId('meal-form')).toBeNull();
@@ -209,6 +212,7 @@ describe('MealsScreen', () => {
       path: '/api/v1/meals/2',
       body: { description: 'Tomato soup', when: '2026-12-10T12:30', carbs_g: null },
     });
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toHaveProperty('timezone', null);
   });
 
   it('deletes a meal only after it is confirmed', async () => {
@@ -305,14 +309,29 @@ describe('saying several meals at once', () => {
     const calls = await renderMeals(undefined, { read: [EGGS, LATTE] });
     await say(TEXT);
     const review = within(await screen.findByTestId('meal-review'));
-    expect(calls.find((c) => c.path === '/api/v1/meals/read-text')?.body).toEqual({ text: TEXT });
+    expect(calls.find((c) => c.path === '/api/v1/meals/read-text')?.body).toEqual({
+      text: TEXT,
+      timezone: 'Asia/Tokyo',
+    });
     expect(saved(calls)).toEqual([]);
     expect(review.getAllByText(/This time is a guess/)).toHaveLength(1);
     await fireEvent.press(review.getByText('Save 2 meals'));
     expect(await screen.findByText(/^2 meals logged\./)).toBeTruthy();
     expect(saved(calls)).toEqual([
-      { description: 'Eggs and toast', when: EGGS.when, carbs_g: null, more_to_come: true },
-      { description: 'Latte', when: LATTE.when, carbs_g: 15, more_to_come: false },
+      {
+        description: 'Eggs and toast',
+        when: EGGS.when,
+        carbs_g: null,
+        more_to_come: true,
+        timezone: 'Asia/Tokyo',
+      },
+      {
+        description: 'Latte',
+        when: LATTE.when,
+        carbs_g: 15,
+        more_to_come: false,
+        timezone: 'Asia/Tokyo',
+      },
     ]);
     expect(screen.queryByTestId('meal-review')).toBeNull();
   });
