@@ -1,7 +1,7 @@
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
-import { dateFromLocalIso, formatDate, localNowIso } from '@/lib/format';
+import { dateFromLocalIso, formatDate, formatTime, localNowIso } from '@/lib/format';
 import { radius, space, useTheme } from '@/theme';
 
 import { AppText } from './AppText';
@@ -26,6 +26,7 @@ export function DateTimeField({ label, value, onChange, dateOnly }: DateTimeFiel
     DateTimePickerAndroid.open({
       value: date,
       mode,
+      is24Hour: false,
       onValueChange: (_event, picked) => {
         const iso = localNowIso(picked);
         const now = localNowIso(date);
@@ -73,7 +74,7 @@ export function DateTimeField({ label, value, onChange, dateOnly }: DateTimeFiel
         ) : (
           <>
             {part('date', formatDate(localNowIso(date)))}
-            {dateOnly ? null : part('time', localNowIso(date).slice(11))}
+            {dateOnly ? null : part('time', formatTime(localNowIso(date).slice(11)))}
           </>
         )}
       </View>

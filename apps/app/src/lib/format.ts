@@ -16,7 +16,15 @@ export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return '';
   const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})/.exec(iso);
   if (!m) return formatDate(iso);
-  return `${formatDate(m[1])}, ${m[2]}:${m[3]}`;
+  return `${formatDate(m[1])}, ${formatTime(`${m[2]}:${m[3]}`)}`;
+}
+
+/** HH:MM on a 24 hour clock as a 12 hour time with AM or PM, for example 9:05 PM. */
+export function formatTime(hhmm: string): string {
+  const m = /^(\d{2}):(\d{2})/.exec(hhmm);
+  if (!m) return hhmm;
+  const hour = Number(m[1]);
+  return `${hour % 12 || 12}:${m[2]} ${hour < 12 ? 'AM' : 'PM'}`;
 }
 
 export function formatNumber(value: number | null | undefined, digits = 1): string {

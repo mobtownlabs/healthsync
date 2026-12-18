@@ -158,7 +158,7 @@ def log_a_dose(p: Phone) -> None:
     p.tap(p.wait("AM", lambda ns: next((n for n in ns if n.id == "android:id/am_label"), None)))
     p.save("time-picker")
     press_ok(p)
-    p.wait("the chosen time", lambda ns: next((n for n in ns if n.desc.startswith("When, time") and "09:30" in n.desc), None))
+    p.wait("the chosen time", lambda ns: next((n for n in ns if n.desc.startswith("When, time") and "9:30 AM" in n.desc), None))
 
     p.tap_on("Log dose", "Doses")
     stored = p.wait_until("the dose on the server", lambda: rows(

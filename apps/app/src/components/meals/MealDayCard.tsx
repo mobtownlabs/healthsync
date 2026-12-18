@@ -4,7 +4,7 @@ import { unwrap } from '@/api/client';
 import type { MealDay } from '@/api/types';
 import { useApi } from '@/api/useApi';
 import { AppText, Button, Card, ErrorBanner } from '@/components/ui';
-import { formatDate } from '@/lib/format';
+import { formatDate, formatTime } from '@/lib/format';
 import { nutritionLine, shiftDay } from '@/lib/nutrition';
 import { space } from '@/theme';
 
@@ -77,7 +77,7 @@ export function MealDayCard({
       {total
         ? data?.map((m) => (
             <AppText key={m.id} variant="small">
-              {`${m.ts.slice(11, 16)} ${m.description || 'Meal'}. ${
+              {`${formatTime(m.ts.slice(11, 16))} ${m.description || 'Meal'}. ${
                 m.est_kcal === null
                   ? 'No estimate yet'
                   : nutritionLine({
