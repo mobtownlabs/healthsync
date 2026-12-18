@@ -8,9 +8,10 @@
 The text comes from google-play.md and the images from graphics/. Without --apply nothing is sent.
 Builds go to internal testing only; production releases stay in Play Console.
 
-PLAY_SERVICE_ACCOUNT is the email of a service account invited in Play Console. There is no key
-file. gcloud makes a short-lived token for it, so your own Google account needs the Service Account
-Token Creator role on it.
+It signs in with the service account's key file, ~/.config/healthsync/play-uploads.json or the path
+in PLAY_KEY_FILE, readable only by you. Without one, PLAY_SERVICE_ACCOUNT is the email of the service
+account invited in Play Console, and gcloud makes a short-lived token for it, so your own Google
+account needs the Service Account Token Creator role on it.
 """
 
 from __future__ import annotations
@@ -64,8 +65,33 @@ def graphics() -> dict[str, list[Path]]:
     return out
 
 
+KEY_FILE = Path.home() / ".config/healthsync/play-uploads.json"
+
+
+def token_from_key(path: Path) -> str:
+    """A one-hour token for the service account whose key is at `path`."""
+    import time
+    import urllib.parse
+
+    import jwt  # PyJWT with cryptography, from the store extra
+
+    if path.stat().st_mode & 0o077:
+        raise SystemExit(f"{path} can be read by others. Run chmod 600 {path}")
+    key = json.loads(path.read_text())
+    now = int(time.time())
+    claims = {"iss": key["client_email"], "scope": SCOPE, "aud": key["token_uri"], "iat": now, "exp": now + 3600}
+    form = {"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": jwt.encode(claims, key["private_key"], "RS256")}
+    req = urllib.request.Request(key["token_uri"], data=urllib.parse.urlencode(form).encode(), method="POST")
+    with urllib.request.urlopen(req, timeout=60) as res:
+        return json.load(res)["access_token"]
+
+
 class Play:
     def __init__(self) -> None:
+        key = Path(os.environ.get("PLAY_KEY_FILE") or KEY_FILE)
+        if key.is_file() and key.stat().st_size:
+            self.token = token_from_key(key)
+            return
         account = os.environ.get("PLAY_SERVICE_ACCOUNT")
         if not account:
             raise SystemExit("Set PLAY_SERVICE_ACCOUNT to the service account's email")

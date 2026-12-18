@@ -25,7 +25,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = ["pytest>=8", "ruff>=0.6", "pyjwt[crypto]>=2.8"]
+store = ["pyjwt[crypto]>=2.8"]  # apps/app/store/play_upload.py
 
 [project.scripts]
 healthsync = "healthsync.cli:app"
