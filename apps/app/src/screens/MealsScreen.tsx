@@ -21,6 +21,7 @@ import {
 } from '@/components/ui';
 import { confirmAction } from '@/lib/confirm';
 import { formatDate, formatDateTime, formatNumber, localNowIso } from '@/lib/format';
+import { phoneTimeZone } from '@/lib/phoneZone';
 import { nutritionLine, shiftDay } from '@/lib/nutrition';
 import { radius, space, useTheme } from '@/theme';
 
@@ -74,8 +75,16 @@ export default function MealsScreen() {
     <FeedbackBanner value={result?.at === at ? result.value : null} />
   );
 
+  /**
+   * A new meal's times are on the phone's clock, and the server moves them to the profile's, so a
+   * meal logged while travelling lines up with glucose. A change keeps the time the list shows.
+   */
   async function logMeal(body: MealIn) {
-    const res = await unwrap(api.POST('/api/v1/meals', { body: { ...body, more_to_come: false } }));
+    const res = await unwrap(
+      api.POST('/api/v1/meals', {
+        body: { ...body, more_to_come: false, timezone: phoneTimeZone() },
+      }),
+    );
     // A second meal within 2 minutes is not stored. The form stays open and says so.
     setResult({ at: 'form', value: { ok: res.logged, message: res.message } });
     if (!res.logged) return;
@@ -90,7 +99,9 @@ export default function MealsScreen() {
     try {
       for (const body of bodies) {
         const more_to_come = done < bodies.length - 1;
-        const res = await unwrap(api.POST('/api/v1/meals', { body: { ...body, more_to_come } }));
+        const res = await unwrap(
+          api.POST('/api/v1/meals', { body: { ...body, more_to_come, timezone: phoneTimeZone() } }),
+        );
         if (!res.logged) throw new ApiError(res.message, 409, 'duplicate');
         done += 1;
         saved();
@@ -112,7 +123,10 @@ export default function MealsScreen() {
 
   async function changeMeal(id: number, body: MealIn) {
     await unwrap(
-      api.PATCH('/api/v1/meals/{meal_id}', { params: { path: { meal_id: String(id) } }, body }),
+      api.PATCH('/api/v1/meals/{meal_id}', {
+        params: { path: { meal_id: String(id) } },
+        body: { ...body, timezone: null },
+      }),
     );
     setEditing(null);
     setResult({ at: id, value: { ok: true, message: 'Meal changed.' } });
@@ -159,7 +173,13 @@ export default function MealsScreen() {
             onSave={logMeal}
             onSaveAll={logMeals}
             read={async (text) =>
-              (await unwrap(api.POST('/api/v1/meals/read-text', { body: { text } }))).meals
+              (
+                await unwrap(
+                  api.POST('/api/v1/meals/read-text', {
+                    body: { text, timezone: phoneTimeZone() },
+                  }),
+                )
+              ).meals
             }
             onCancel={() => {
               setAdding(false);

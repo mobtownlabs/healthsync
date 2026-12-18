@@ -8,8 +8,12 @@ const CLOCK =
 const WORDS =
   /\b(?:breakfast|brunch|lunch|dinner|supper|noon|midnight|morning|afternoon|evening|tonight|last night|yesterday|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday|then|later|earlier|ago|o'?clock)\b/i;
 
+/** December 16th, the 16th or 12/16, but not 1/2 cup. */
+const DATE =
+  /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|\b\d{1,2}(?:st|nd|rd|th)\b|\b(?:1[0-2]|0?[1-9])\/(?:[0-3]\d|[5-9])\b/i;
+
 export function namesATime(text: string): boolean {
-  return CLOCK.test(text) || WORDS.test(text);
+  return CLOCK.test(text) || WORDS.test(text) || DATE.test(text);
 }
 
 /** Two meals this close are taken as one by the server (2 minutes), so the form asks first. */

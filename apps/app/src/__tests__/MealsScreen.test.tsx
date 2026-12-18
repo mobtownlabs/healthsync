@@ -8,12 +8,17 @@ import { Session } from '@/auth/session';
 import { memoryBackend, TokenStore } from '@/auth/tokenStore';
 import { MealForm } from '@/components/meals/MealForm';
 import { confirmAction } from '@/lib/confirm';
-import { localNowIso } from '@/lib/format';
+import { dateFromLocalIso, localNowIso } from '@/lib/format';
 import { namesATime, sameTime } from '@/lib/mealText';
 import { shiftDay } from '@/lib/nutrition';
 import MealsScreen from '@/screens/MealsScreen';
 
 jest.mock('@/lib/confirm', () => ({ confirmAction: jest.fn(async () => true) }));
+
+jest.mock('@react-native-community/datetimepicker', () => {
+  const { View } = jest.requireActual('react-native');
+  return { __esModule: true, default: (props: object) => <View testID="picker" {...props} /> };
+});
 
 const NO_ESTIMATE = {
   est_kcal: null,
@@ -139,6 +144,9 @@ async function renderMeals(refuse?: string, { read, readFails, refuseMeal }: Opt
   return calls;
 }
 
+// The phone is abroad. New meals say so, and changes keep the time as the list shows it.
+jest.mock('@/lib/phoneZone', () => ({ phoneTimeZone: () => 'Asia/Tokyo' }));
+
 describe('MealsScreen', () => {
   it('lists every meal, newest first, and only offers changes to those logged here', async () => {
     const calls = await renderMeals();
@@ -165,7 +173,7 @@ describe('MealsScreen', () => {
     const post = calls.find((c) => c.method === 'POST');
     expect(post).toMatchObject({
       path: '/api/v1/meals',
-      body: { description: 'Lentil soup', carbs_g: 30 },
+      body: { description: 'Lentil soup', carbs_g: 30, timezone: 'Asia/Tokyo' },
     });
     expect((post?.body as { when: string }).when).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
     expect(screen.queryByTestId('meal-form')).toBeNull();
@@ -204,6 +212,7 @@ describe('MealsScreen', () => {
       path: '/api/v1/meals/2',
       body: { description: 'Tomato soup', when: '2026-12-10T12:30', carbs_g: null },
     });
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toHaveProperty('timezone', null);
   });
 
   it('deletes a meal only after it is confirmed', async () => {
@@ -273,14 +282,25 @@ describe('saying several meals at once', () => {
     description: 'Eggs and toast',
     when: `${TODAY}T08:00`,
     time_sure: true,
+    day_said: false,
     carbs_g: null,
   };
-  const LATTE = { description: 'Latte', when: `${TODAY}T10:00`, time_sure: false, carbs_g: 15 };
+  const LATTE = {
+    description: 'Latte',
+    when: `${TODAY}T10:00`,
+    time_sure: false,
+    day_said: false,
+    carbs_g: 15,
+  };
 
   async function say(text: string) {
     await fireEvent.press(screen.getByText('Log a meal'));
     await fireEvent.changeText(screen.getByLabelText('What you ate'), text);
     await fireEvent.press(screen.getByText('Log meal'));
+  }
+  /** Picks a time the way the phone's picker reports it. */
+  async function setWhen(iso: string) {
+    await fireEvent(screen.getByTestId('picker'), 'valueChange', {}, dateFromLocalIso(iso));
   }
   const saved = (calls: Call[]) =>
     calls.filter((c) => c.method === 'POST' && c.path === '/api/v1/meals').map((c) => c.body);
@@ -289,14 +309,29 @@ describe('saying several meals at once', () => {
     const calls = await renderMeals(undefined, { read: [EGGS, LATTE] });
     await say(TEXT);
     const review = within(await screen.findByTestId('meal-review'));
-    expect(calls.find((c) => c.path === '/api/v1/meals/read-text')?.body).toEqual({ text: TEXT });
+    expect(calls.find((c) => c.path === '/api/v1/meals/read-text')?.body).toEqual({
+      text: TEXT,
+      timezone: 'Asia/Tokyo',
+    });
     expect(saved(calls)).toEqual([]);
     expect(review.getAllByText(/This time is a guess/)).toHaveLength(1);
     await fireEvent.press(review.getByText('Save 2 meals'));
     expect(await screen.findByText(/^2 meals logged\./)).toBeTruthy();
     expect(saved(calls)).toEqual([
-      { description: 'Eggs and toast', when: EGGS.when, carbs_g: null, more_to_come: true },
-      { description: 'Latte', when: LATTE.when, carbs_g: 15, more_to_come: false },
+      {
+        description: 'Eggs and toast',
+        when: EGGS.when,
+        carbs_g: null,
+        more_to_come: true,
+        timezone: 'Asia/Tokyo',
+      },
+      {
+        description: 'Latte',
+        when: LATTE.when,
+        carbs_g: 15,
+        more_to_come: false,
+        timezone: 'Asia/Tokyo',
+      },
     ]);
     expect(screen.queryByTestId('meal-review')).toBeNull();
   });
@@ -334,6 +369,50 @@ describe('saying several meals at once', () => {
     expect(saved(calls)[0]).toMatchObject({ description: TEXT });
   });
 
+  it('reads the sentence even when the time was set by hand', async () => {
+    const calls = await renderMeals(undefined, {
+      read: [{ ...EGGS, when: `${YESTERDAY}T09:00`, day_said: true }],
+    });
+    await fireEvent.press(screen.getByText('Log a meal'));
+    await fireEvent.changeText(
+      screen.getByLabelText('What you ate'),
+      'eggs and toast at 9 am, December 16th',
+    );
+    await setWhen(`${TODAY}T09:09`);
+    await fireEvent.press(screen.getByText('Log meal'));
+    await fireEvent.press(await screen.findByText('Save meal'));
+    await waitFor(() => expect(saved(calls)).toHaveLength(1));
+    expect(saved(calls)[0]).toMatchObject({
+      description: 'Eggs and toast',
+      when: `${YESTERDAY}T09:00`,
+    });
+  });
+
+  it('keeps the time set by hand when the sentence gives none or only a guess', async () => {
+    const calls = await renderMeals(undefined, { read: [{ ...EGGS, time_sure: false }] });
+    await fireEvent.press(screen.getByText('Log a meal'));
+    await fireEvent.changeText(screen.getByLabelText('What you ate'), 'eggs for breakfast');
+    await setWhen(`${TODAY}T07:20`);
+    await fireEvent.press(screen.getByText('Log meal'));
+    await fireEvent.press(await screen.findByText('Save meal'));
+    await waitFor(() => expect(saved(calls)).toHaveLength(1));
+    expect(saved(calls)[0]).toMatchObject({ when: `${TODAY}T07:20` });
+  });
+
+  it('keeps the date set by hand when the sentence names only a time', async () => {
+    const calls = await renderMeals(undefined, { read: [EGGS, LATTE] });
+    await fireEvent.press(screen.getByText('Log a meal'));
+    await fireEvent.changeText(screen.getByLabelText('What you ate'), TEXT);
+    await setWhen(`${YESTERDAY}T13:00`);
+    await fireEvent.press(screen.getByText('Log meal'));
+    await fireEvent.press(await screen.findByText('Save 2 meals'));
+    await waitFor(() => expect(saved(calls)).toHaveLength(2));
+    expect(saved(calls).map((b) => (b as MealIn).when)).toEqual([
+      `${YESTERDAY}T08:00`,
+      `${YESTERDAY}T10:00`,
+    ]);
+  });
+
   it('saves straight away when there is no time to read', async () => {
     const calls = await renderMeals(undefined, {
       read: [{ ...EGGS, description: 'Leftover lunch', when: null }],
@@ -350,6 +429,10 @@ it.each([
   ['eggs 8am', true],
   ['soup for lunch', true],
   ['coffee, then a bagel', true],
+  ['eggs on December 16th', true],
+  ['eggs on the 16th', true],
+  ['eggs 12/16', true],
+  ['1/2 cup of oats', false],
   ['two eggs and 1 slice of toast', false],
   ['7up and a 12 inch pizza', false],
   ['Test porridge', false],

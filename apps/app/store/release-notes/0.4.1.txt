@@ -1,0 +1,1 @@
+Fixed: dates such as December 16th are understood when you say or type a meal, and your words are used even if you changed When by hand. A meal from yesterday is no longer saved under today when you leave out the time. Sharing or printing the readout no longer gets stuck. Times show with AM or PM. Meals logged in another time zone are saved at the right moment.

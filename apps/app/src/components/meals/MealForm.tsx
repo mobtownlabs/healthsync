@@ -19,11 +19,22 @@ const MAX_DESCRIPTION = 500;
 const MAX_CARBS_G = 500;
 
 /**
+ * The time of a meal read from a sentence, next to the one in the form. What the words say wins.
+ * What they leave open, the day or the whole time, comes from the form when the person set it.
+ */
+function checkedTime(m: MealRead, when: string, whenSet: boolean, several: boolean) {
+  if (!m.when || (whenSet && !several && !m.time_sure && !m.day_said))
+    return { when, time_sure: whenSet && !several };
+  if (whenSet && !m.day_said) return { when: when.slice(0, 10) + m.when.slice(10) };
+  return {};
+}
+
+/**
  * Log a meal, or change one. `onSave` throws when the server refuses, and the form says why. With
  * `photo`, Claude can suggest the description from a photo. It fills an empty description only, so
  * nothing the person typed is replaced unless they choose to. With `read`, a description that names
- * a time or several meals is read by Claude first, unless the person set the time themselves, and
- * the meals found are shown to check before `onSaveAll` saves them.
+ * a time or several meals is read by Claude first, and the meals found are shown to check before
+ * `onSaveAll` saves them. See `checkedTime` for how a time set by hand counts.
  */
 export function MealForm({
   initial,
@@ -87,19 +98,25 @@ export function MealForm({
     setError(null);
     setSaving(true);
     const text = description.trim();
-    if (read && onSaveAll && !whenSet && text !== unread && namesATime(text)) {
+    if (read && onSaveAll && text !== unread && namesATime(text)) {
       try {
         const meals = await read(text);
         const [first, ...others] = meals;
         // A lone meal with no time in it, such as "leftover lunch", is saved as typed.
         if (first && (others.length || first.when)) {
-          setFound(others.length ? meals : [{ ...first, carbs_g: grams ?? first.carbs_g }]);
+          setFound(
+            meals.map((m) => ({
+              ...m,
+              ...checkedTime(m, when, whenSet, others.length > 0),
+              carbs_g: others.length ? m.carbs_g : (grams ?? m.carbs_g),
+            })),
+          );
           setSaving(false);
           return;
         }
       } catch (err) {
         setUnread(text);
-        setError(`${errorMessage(err)} To save it as one meal, check When below and press again.`);
+        setError(`${errorMessage(err)} To save it as one meal, check When and press again.`);
         setSaving(false);
         return;
       }

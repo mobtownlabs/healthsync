@@ -2410,6 +2410,12 @@ export interface components {
              * @default false
              */
             more_to_come: boolean;
+            /**
+             * Timezone
+             * @description The time zone the phone is in, such as Asia/Tokyo. Local times sent are on its clock, and the meal is saved at the same moment on the profile's clock. Default the profile's zone
+             * @default null
+             */
+            timezone: string | null;
         };
         /** MealLogged */
         MealLogged: {
@@ -2446,6 +2452,12 @@ export interface components {
              * @default null
              */
             carbs_g: number | null;
+            /**
+             * Timezone
+             * @description The time zone the phone is in, such as Asia/Tokyo. Local times sent are on its clock, and the meal is saved at the same moment on the profile's clock. Default the profile's zone
+             * @default null
+             */
+            timezone: string | null;
         };
         /** MealPhotoIn */
         MealPhotoIn: {
@@ -2469,6 +2481,11 @@ export interface components {
              * @description False when the time is a guess, such as 8 without am or pm, or the usual time of breakfast
              */
             time_sure: boolean;
+            /**
+             * Day Said
+             * @description True when the text names the day or date. Otherwise a date the person picked should win
+             */
+            day_said: boolean;
             /**
              * Carbs G
              * @description Carbs the person mentioned
@@ -2550,6 +2567,12 @@ export interface components {
              * @description What the person typed or said, e.g. eggs at 8, then a latte at 10
              */
             text: string;
+            /**
+             * Timezone
+             * @description The time zone the phone is in. Today and yesterday are counted there, and the times returned are on its clock. Send the same zone with POST /meals
+             * @default null
+             */
+            timezone: string | null;
         };
         /** MealTrend */
         MealTrend: {

@@ -401,6 +401,23 @@ def test_meals_log_change_and_delete(web, two_users, monkeypatch):
     assert far.status_code == 200
 
 
+def test_meals_from_a_phone_in_another_time_zone(web, monkeypatch):
+    """A meal at 8:00 in Tokyo is saved at the same moment on the profile's clock (UTC here), so it
+    lines up with glucose. Edits work the same way, and without a zone the time is the profile's."""
+    monkeypatch.setattr(meal_tags, "api_key_for_current_user", lambda: "")
+    h = _h(_token(1)["access"])
+    day = datetime.now() - timedelta(days=2)
+    r = web.post("/api/v1/meals", headers=h, json={"description": "Rice", "when": f"{day:%Y-%m-%d}T08:00", "timezone": "Asia/Tokyo"})
+    assert r.status_code == 200, r.text
+    assert r.json["meal"]["ts"] == f"{day - timedelta(days=1):%Y-%m-%d}T23:00"
+    url = f"/api/v1/meals/{r.json['meal']['id']}"
+    assert web.patch(url, headers=h, json={"when": f"{day:%Y-%m-%d}T09:30", "timezone": "Asia/Tokyo"}).json["ts"] == f"{day:%Y-%m-%d}T00:30"
+    assert web.patch(url, headers=h, json={"when": f"{day:%Y-%m-%d}T09:30"}).json["ts"] == f"{day:%Y-%m-%d}T09:30"
+    for bad in ("Mars/Olympus", "", "x" * 100):
+        r = web.post("/api/v1/meals", headers=h, json={"description": "Rice", "timezone": bad})
+        assert r.status_code == 400 and r.json["error"]["message"], bad
+
+
 def test_uploads_use_the_web_import(web, db):
     h = _h(_token(1)["access"])
     r = web.post("/api/v1/uploads", headers=h, data={"file": (io.BytesIO(CLARITY), "export.csv")}, content_type="multipart/form-data")
