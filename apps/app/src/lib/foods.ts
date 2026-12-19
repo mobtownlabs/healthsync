@@ -8,8 +8,6 @@ export type Totals = {
   fiber_g: number;
 };
 
-const NO_PLURAL = ['oz', 'g', 'ml', 'tbsp', 'tsp', 'lb', 'large', 'medium', 'small'];
-
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
 export function totals(foods: Food[]): Totals {
@@ -57,17 +55,51 @@ function write(n: number): string {
   return String(round1(n));
 }
 
-function pluralize(rest: string, from: number, to: number): string {
-  const m = /^(\s*)([A-Za-z]+)(?![A-Za-z/])/.exec(rest);
-  if (!m) return rest;
-  const word = m[2] ?? '';
-  if (NO_PLURAL.includes(word.toLowerCase())) return rest;
-  let next = word;
-  if (from <= 1 && to > 1 && !word.endsWith('s')) next = `${word}s`;
-  else if (from > 1 && to <= 1 && word.endsWith('s') && !word.endsWith('ss')) {
-    next = word.slice(0, -1);
+const SIZES = ['large', 'medium', 'small'];
+const NO_PLURAL = ['oz', 'g', 'ml', 'tbsp', 'tsp', 'lb'];
+const PLAIN_S_O = ['taco', 'burrito', 'avocado', 'photo', 'kilo', 'piano'];
+const IE_WORDS = ['cookies', 'brownies', 'smoothies', 'pies', 'veggies', 'calories'];
+
+function pluralWord(word: string): string {
+  const w = word.toLowerCase();
+  if (/(ch|sh|x|ss|z)$/.test(w)) return `${word}es`;
+  if (w.endsWith('s')) return word; // oats, fries: cannot tell, leave it
+  if (w.endsWith('o') && !PLAIN_S_O.includes(w)) return `${word}es`;
+  if (/[^aeiou]y$/.test(w)) return `${word.slice(0, -1)}ies`;
+  return `${word}s`;
+}
+
+function singularWord(word: string): string {
+  const w = word.toLowerCase();
+  if (w.endsWith('ies') && !IE_WORDS.includes(w) && w.length > 4) {
+    return `${word.slice(0, -3)}y`;
   }
-  return (m[1] ?? '') + next + rest.slice(m[0].length);
+  if (/(ch|sh|x|ss)es$/.test(w) || /[^aeiou]oes$/.test(w)) return word.slice(0, -2);
+  if (w.endsWith('s') && !w.endsWith('ss')) return word.slice(0, -1);
+  return word;
+}
+
+// Applies the plural rule to the noun after the number, skipping a size word.
+function pluralize(rest: string, from: number, to: number): string {
+  const goUp = from <= 1 && to > 1;
+  const goDown = from > 1 && to <= 1;
+  if (!goUp && !goDown) return rest;
+  const re = /(\s*)([A-Za-z]+)(?![A-Za-z/])/y;
+  let at = 0;
+  re.lastIndex = at;
+  let m = re.exec(rest);
+  if (!m) return rest;
+  if (SIZES.includes((m[2] ?? '').toLowerCase())) {
+    at = m[0].length;
+    re.lastIndex = at;
+    m = re.exec(rest);
+    if (!m) return rest;
+  } else if (NO_PLURAL.includes((m[2] ?? '').toLowerCase())) {
+    return rest;
+  }
+  const word = m[2] ?? '';
+  const next = goUp ? pluralWord(word) : singularWord(word);
+  return rest.slice(0, at) + (m[1] ?? '') + next + rest.slice(at + m[0].length);
 }
 
 export function stepAmount(amount: string, dir: 1 | -1): string | null {
@@ -76,7 +108,7 @@ export function stepAmount(amount: string, dir: 1 | -1): string | null {
   let next: number;
   if (dir === 1) next = p.n < 1 ? 1 : p.n + 1;
   else if (p.n <= 0.5) return null;
-  else next = p.n <= 1 ? 0.5 : p.n - 1;
+  else next = Math.max(0.5, p.n - 1);
   const rest = pluralize(amount.slice(p.end), p.n, next);
   return `${write(next)}${rest.startsWith(' ') || rest === '' ? '' : ' '}${rest}`;
 }
