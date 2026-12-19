@@ -140,9 +140,9 @@ def test_full_flow_and_tool_call(client, monkeypatch):
         assert not res.get("isError"), res
         return " ".join(c.get("text", "") for c in res["content"])
 
-    assert '"logged": true' in tool("log_dose", {"drug": " ExampleMed ", "when": "2026-12-01T08:00", "dose_mg": 5})
-    second = tool("log_dose", {"drug": "examplemed", "when": "2026-12-01T10:00"})
-    assert '"duplicate": true' in second and "already logged" in second
+    assert json.loads(tool("log_dose", {"drug": " ExampleMed ", "when": "2026-12-01T08:00", "dose_mg": 5}))["logged"] is True
+    second = json.loads(tool("log_dose", {"drug": "examplemed", "when": "2026-12-01T10:00"}))
+    assert second["duplicate"] is True and "already logged" in second["message"]
     assert "recent_uploads" in tool("sync_status", {})
     tool("upload_history", {})
 
