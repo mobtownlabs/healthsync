@@ -296,7 +296,7 @@ describe('saying several meals at once', () => {
   async function say(text: string) {
     await fireEvent.press(screen.getByText('Log a meal'));
     await fireEvent.changeText(screen.getByLabelText('What you ate'), text);
-    await fireEvent.press(screen.getByText('Log meal'));
+    await fireEvent.press(screen.getByText('Read meal'));
   }
   /** Picks a time the way the phone's picker reports it. */
   async function setWhen(iso: string) {
@@ -379,7 +379,7 @@ describe('saying several meals at once', () => {
       'eggs and toast at 9 am, December 16th',
     );
     await setWhen(`${TODAY}T09:09`);
-    await fireEvent.press(screen.getByText('Log meal'));
+    await fireEvent.press(screen.getByText('Read meal'));
     await fireEvent.press(await screen.findByText('Save meal'));
     await waitFor(() => expect(saved(calls)).toHaveLength(1));
     expect(saved(calls)[0]).toMatchObject({
@@ -393,7 +393,7 @@ describe('saying several meals at once', () => {
     await fireEvent.press(screen.getByText('Log a meal'));
     await fireEvent.changeText(screen.getByLabelText('What you ate'), 'eggs for breakfast');
     await setWhen(`${TODAY}T07:20`);
-    await fireEvent.press(screen.getByText('Log meal'));
+    await fireEvent.press(screen.getByText('Read meal'));
     await fireEvent.press(await screen.findByText('Save meal'));
     await waitFor(() => expect(saved(calls)).toHaveLength(1));
     expect(saved(calls)[0]).toMatchObject({ when: `${TODAY}T07:20` });
@@ -404,13 +404,34 @@ describe('saying several meals at once', () => {
     await fireEvent.press(screen.getByText('Log a meal'));
     await fireEvent.changeText(screen.getByLabelText('What you ate'), TEXT);
     await setWhen(`${YESTERDAY}T13:00`);
-    await fireEvent.press(screen.getByText('Log meal'));
+    await fireEvent.press(screen.getByText('Read meal'));
     await fireEvent.press(await screen.findByText('Save 2 meals'));
     await waitFor(() => expect(saved(calls)).toHaveLength(2));
     expect(saved(calls).map((b) => (b as MealIn).when)).toEqual([
       `${YESTERDAY}T08:00`,
       `${YESTERDAY}T10:00`,
     ]);
+  });
+
+  it('says Read meal while the text names a time, and Log meal otherwise', async () => {
+    await renderMeals(undefined, { read: [EGGS] });
+    await fireEvent.press(screen.getByText('Log a meal'));
+    await fireEvent.changeText(screen.getByLabelText('What you ate'), 'eggs at 8');
+    expect(screen.getByText('Read meal')).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText('What you ate'), 'eggs');
+    expect(screen.getByText('Log meal')).toBeTruthy();
+    expect(screen.queryByText('Read meal')).toBeNull();
+  });
+
+  it('says Log meal for text that could not be read', async () => {
+    await renderMeals(undefined, { readFails: 'Claude is away.' });
+    await say(TEXT);
+    expect(await screen.findByText(/Claude is away/)).toBeTruthy();
+    expect(screen.getByText('Log meal')).toBeTruthy();
+    expect(screen.queryByText('Read meal')).toBeNull();
+    // Changing the text makes it worth reading again.
+    await fireEvent.changeText(screen.getByLabelText('What you ate'), `${TEXT} too`);
+    expect(screen.getByText('Read meal')).toBeTruthy();
   });
 
   it('saves straight away when there is no time to read', async () => {
