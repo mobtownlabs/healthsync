@@ -475,6 +475,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/meals/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Estimate the foods and calories of meals
+         * @description Asks Claude with the person's own Anthropic key, and stores nothing. Show the foods for the person to check, then save with POST /meals. Send foods to have exactly those priced. A meal Claude gave no usable foods for has empty foods.
+         */
+        post: operations["estimate_meals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/meals/{meal_id}": {
         parameters: {
             query?: never;
@@ -1718,6 +1738,23 @@ export interface components {
              */
             message: string;
         };
+        /** EstimateItem */
+        EstimateItem: {
+            /** Description */
+            description: string;
+            /**
+             * Carbs G
+             * @description Carbs in grams, if counted
+             * @default null
+             */
+            carbs_g: number | null;
+            /**
+             * Foods
+             * @description Foods and amounts to price exactly as given, instead of Claude choosing them
+             * @default null
+             */
+            foods: components["schemas"]["FoodName"][] | null;
+        };
         /** Finding */
         Finding: {
             /**
@@ -1755,6 +1792,13 @@ export interface components {
             oura_vo2max?: number | null;
             /** Oura Vascular Age */
             oura_vascular_age?: number | null;
+        };
+        /** FoodName */
+        FoodName: {
+            /** Food */
+            food: string;
+            /** Amount */
+            amount: string;
         };
         /** GarminKeyIn */
         GarminKeyIn: {
@@ -2362,6 +2406,21 @@ export interface components {
             /** Fiber G */
             fiber_g: number | null;
         };
+        /** MealEstimateIn */
+        MealEstimateIn: {
+            /** Meals */
+            meals: components["schemas"]["EstimateItem"][];
+        };
+        /** MealEstimated */
+        MealEstimated: {
+            /**
+             * Foods
+             * @description Empty when no estimate could be made for this meal
+             */
+            foods: components["schemas"]["MealFood"][];
+            /** @description The sums of the foods, rounded to 0.1. Null when there is no estimate */
+            totals: components["schemas"]["MealTotals"] | null;
+        };
         /**
          * MealFood
          * @description One food of a meal, as estimated.
@@ -2373,6 +2432,27 @@ export interface components {
              * Amount
              * @description The amount assumed, e.g. 1 cup
              */
+            amount: string;
+            /** Kcal */
+            kcal: number;
+            /** Carbs G */
+            carbs_g: number;
+            /** Protein G */
+            protein_g: number;
+            /** Fat G */
+            fat_g: number;
+            /** Fiber G */
+            fiber_g: number;
+        };
+        /**
+         * MealFoodIn
+         * @description A food the person approved. The server checks the list as a whole (1 to 12 foods, no negative numbers,
+         *     sums a real meal could have) and answers 400 "Check the foods" when it is wrong.
+         */
+        MealFoodIn: {
+            /** Food */
+            food: string;
+            /** Amount */
             amount: string;
             /** Kcal */
             kcal: number;
@@ -2416,6 +2496,12 @@ export interface components {
              * @default null
              */
             timezone: string | null;
+            /**
+             * Foods
+             * @description The estimate the person approved, food by food. It is stored as the meal's estimate and Claude is not asked to price the meal. Without it the meal is estimated as before
+             * @default null
+             */
+            foods: components["schemas"]["MealFoodIn"][] | null;
         };
         /** MealLogged */
         MealLogged: {
@@ -2458,6 +2544,12 @@ export interface components {
              * @default null
              */
             timezone: string | null;
+            /**
+             * Foods
+             * @description The estimate the person approved, food by food. It is stored as the meal's estimate and Claude is not asked to price the meal. Without it the meal is estimated as before
+             * @default null
+             */
+            foods: components["schemas"]["MealFoodIn"][] | null;
         };
         /** MealPhotoIn */
         MealPhotoIn: {
@@ -2574,6 +2666,19 @@ export interface components {
              */
             timezone: string | null;
         };
+        /** MealTotals */
+        MealTotals: {
+            /** Kcal */
+            kcal: number;
+            /** Carbs G */
+            carbs_g: number;
+            /** Protein G */
+            protein_g: number;
+            /** Fat G */
+            fat_g: number;
+            /** Fiber G */
+            fiber_g: number;
+        };
         /** MealTrend */
         MealTrend: {
             /** Period Start */
@@ -2618,6 +2723,14 @@ export interface components {
             period: "day" | "week" | "month";
             /** Rows */
             rows: components["schemas"]["MealTrend"][];
+        };
+        /** MealsEstimated */
+        MealsEstimated: {
+            /**
+             * Meals
+             * @description In the order sent
+             */
+            meals: components["schemas"]["MealEstimated"][];
         };
         /** MealsRead */
         MealsRead: {
@@ -5191,6 +5304,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MealsRead"];
+                };
+            };
+            /** @description The request is not valid; message says why */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Anthropic could not answer */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Anthropic took too long */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    estimate_meals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MealEstimateIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MealsEstimated"];
                 };
             };
             /** @description The request is not valid; message says why */

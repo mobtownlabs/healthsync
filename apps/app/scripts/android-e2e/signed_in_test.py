@@ -43,6 +43,19 @@ def rows(sql: str, *args) -> list[tuple]:
         db.close()
 
 
+def estimate_calls() -> int:
+    """How many times the fake Claude was asked to price meals."""
+    log = DATA / "estimate-calls.log"
+    return len(log.read_text().split()) if log.exists() else 0
+
+
+def one_estimate(p: Phone, asked: int, when: str) -> None:
+    """The fake Claude was asked for one estimate since `asked`, waiting for its log to catch up."""
+    p.wait_until("the estimate call in the fake Claude's log", lambda: estimate_calls() >= asked + 1)
+    if estimate_calls() != asked + 1:
+        raise Failed(f"the fake Claude priced the meal {estimate_calls() - asked} times {when}, not once")
+
+
 def first(nodes: list[Node], *labels: str, pkg: str = "") -> Node | None:
     return next((n for label in labels for n in nodes if n.says(label) and n.enabled and n.pkg.startswith(pkg)), None)
 
@@ -322,10 +335,22 @@ def log_a_meal(p: Phone) -> None:
     p.tap_on("Log a meal", "Meals")
     p.type_into(p.scroll_to("the description", lambda n: n.says("What you ate") and "EditText" in n.cls, "Meals"), "Test porridge")
     p.type_into(p.scroll_to("the carbs", lambda n: n.says("Carbs in grams (optional)") and "EditText" in n.cls, "Meals"), "33")
-    p.tap_on("Log meal", "Meals")
+    asked = estimate_calls()
+    p.tap_on("Read meal", "Meals")
+    # The check shows the food and its calories before anything is saved.
+    p.scroll_to("the food in the check", lambda n: n.says("Test food"), "Meals")
+    p.scroll_to("its calories", lambda n: n.says("300 cal"), "Meals")
+    one_estimate(p, asked, "before the save")
+    if rows("select 1 from health_events where detail = 'Test porridge'"):
+        raise Failed("the meal was saved before it was checked")
+    p.tap_on("Remove Test food", "Meals")
+    p.scroll_to("the removed food", lambda n: n.says("Test food removed"), "Meals")
+    p.tap_on("Undo removing Test food", "Meals")
+    p.scroll_to("the food back", lambda n: n.says("300 cal"), "Meals")
+    p.tap_on("✓ Save meal", "Meals")
     stored = p.wait_until("the meal on the server", lambda: rows(
-        "select carbs_g, source from health_events where kind = 'meal' and detail = 'Test porridge'"))
-    if stored != [(33.0, "app")]:
+        "select carbs_g, source, est_kcal from health_events where kind = 'meal' and detail = 'Test porridge'"))
+    if stored != [(33.0, "app", 300.0)]:
         raise Failed(f"the server stored {stored}")
     p.no_error_banner("Meals")
     p.scroll_to("the meal in the list", lambda n: n.has("Test porridge") and "EditText" not in n.cls, "Meals")
@@ -350,6 +375,26 @@ def say_two_meals(p: Phone) -> None:
     p.scroll_to("yesterday's total", lambda n: n.says("Calories, 900"), "Meals")
     p.tap_on("Next day", "Meals")
     p.scroll_to("today", lambda n: n.says("Today"), "Meals")
+    redo_estimate(p)
+
+
+def redo_estimate(p: Phone) -> None:
+    """Today's card lists Test porridge, logged a moment ago. Its estimate is read again, checked and saved."""
+    asked = estimate_calls()
+    p.scroll_to("Test porridge on today's card", lambda n: n.has("Test porridge") and "EditText" not in n.cls, "Meals")
+    p.tap_on("Redo estimate", "Meals")
+    p.scroll_to("the check", lambda n: n.says("Check and save"), "Meals")
+    p.scroll_to("the food in the check", lambda n: n.says("Test food"), "Meals")
+    # The fake Claude gives 320 the second time a meal is priced, so the new estimate is the one saved.
+    p.scroll_to("its new calories", lambda n: n.says("320 cal"), "Meals")
+    one_estimate(p, asked, "for Redo")
+    p.tap_on("✓ Save meal", "Meals")
+    p.wait_until("the check to close", lambda: not first(p.nodes(), "✓ Save meal", pkg=APP))
+    stored = p.wait_until("the meal on the server", lambda: rows(
+        "select est_kcal, est_foods from health_events where kind = 'meal' and detail = 'Test porridge' and est_kcal = 320"))
+    if stored[0][0] != 320.0 or "Test food" not in stored[0][1]:
+        raise Failed(f"the server stored {stored}")
+    p.no_error_banner("Meals")
 
 
 def visit_report(p: Phone) -> None:

@@ -26,7 +26,8 @@ type Reply = { status: number; body: unknown };
 async function renderForm() {
   const sent: { image: string }[] = [];
   const signals: AbortSignal[] = [];
-  const onSave = jest.fn(async () => undefined);
+  const onSaveAll = jest.fn(async () => undefined);
+  const estimate = jest.fn(async () => []);
   let answer: (reply: Reply) => void = () => undefined;
   const json = ({ status, body }: Reply) =>
     new Response(JSON.stringify(body), {
@@ -46,14 +47,15 @@ async function renderForm() {
   const session = new Session(store, 'http://test.invalid');
   const view = await render(
     <AuthProvider session={session} api={createApiClient('http://test.invalid', session, fetchFn)}>
-      <MealForm photo saveLabel="Log meal" onSave={onSave} onCancel={jest.fn()} />
+      <MealForm photo onSaveAll={onSaveAll} estimate={estimate} onCancel={jest.fn()} />
     </AuthProvider>,
   );
   await act(async () => undefined);
   return {
     sent,
     signals,
-    onSave,
+    onSaveAll,
+    estimate,
     unmount: view.unmount,
     answer: (reply: Reply) => act(async () => answer(reply)),
   };
@@ -99,12 +101,12 @@ it('fills an empty description, and saves only when the person does', async () =
   await form.answer({ status: 200, body: SUGGESTED });
   expect(description().props.value).toBe('Two eggs and toast');
   expect(screen.getByText(/Check it and change.*butter on the toast/)).toBeTruthy();
-  expect(form.onSave).not.toHaveBeenCalled();
+  expect(form.estimate).not.toHaveBeenCalled();
   await fireEvent.changeText(description(), 'Two eggs and rye toast');
-  await fireEvent.press(screen.getByText('Log meal'));
-  expect(form.onSave).toHaveBeenCalledWith(
-    expect.objectContaining({ description: 'Two eggs and rye toast', carbs_g: null }),
-  );
+  await fireEvent.press(screen.getByText('Read meal'));
+  expect(await screen.findByText('Step 2 of 2: check and save')).toBeTruthy();
+  expect(form.estimate).toHaveBeenCalledWith([{ description: 'Two eggs and rye toast' }]);
+  expect(form.onSaveAll).not.toHaveBeenCalled();
 });
 
 it('keeps what was typed while the photo was being described', async () => {

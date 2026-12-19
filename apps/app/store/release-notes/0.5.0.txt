@@ -1,0 +1,1 @@
+Every meal is checked before it is saved. See each food with its calories, remove one with ✕ or change its amount with − and +. Under the day totals, edit a meal, add to it, or redo its estimate.

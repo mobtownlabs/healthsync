@@ -7,7 +7,6 @@ import type { MealIn } from '@/api/types';
 import { AuthProvider } from '@/auth/AuthProvider';
 import { Session } from '@/auth/session';
 import { memoryBackend, TokenStore } from '@/auth/tokenStore';
-import { MealForm } from '@/components/meals/MealForm';
 import { confirmAction } from '@/lib/confirm';
 import { dateFromLocalIso, localNowIso } from '@/lib/format';
 import { namesATime, sameTime } from '@/lib/mealText';
@@ -81,6 +80,18 @@ type Call = { method: string; path: string; query: string; body: unknown };
 
 type Options = { read?: unknown; readFails?: string; refuseMeal?: string };
 
+const READ_EGGS = {
+  description: 'Eggs',
+  when: `${TODAY}T08:00`,
+  time_sure: true,
+  day_said: false,
+  carbs_g: null,
+};
+const PRICED = {
+  foods: FOODS,
+  totals: { kcal: 230, carbs_g: 45, protein_g: 7, fat_g: 3, fiber_g: 10 },
+};
+
 async function renderMeals(refuse?: string, { read, readFails, refuseMeal }: Options = {}) {
   const calls: Call[] = [];
   const session = new Session(new TokenStore(memoryBackend()), 'http://test.invalid');
@@ -100,6 +111,8 @@ async function renderMeals(refuse?: string, { read, readFails, refuseMeal }: Opt
       });
     if (url.pathname === '/api/v1/meals/days')
       return reply([total(YESTERDAY, 1650, 1), total(TODAY, 1240)]);
+    if (url.pathname === '/api/v1/meals/estimate')
+      return reply({ meals: (JSON.parse(text).meals as unknown[]).map(() => PRICED) });
     if (url.pathname === '/api/v1/meals/read-text')
       return readFails
         ? reply({ error: { code: 'read_failed', message: readFails } }, 502)
@@ -169,11 +182,11 @@ describe('MealsScreen', () => {
     await fireEvent.changeText(screen.getByLabelText('What you ate'), '  Lentil soup ');
     await fireEvent.changeText(screen.getByLabelText('Carbs in grams (optional)'), '30');
     const before = calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/meals').length;
-    await fireEvent.press(screen.getByText('Log meal'));
+    await fireEvent.press(screen.getByText('Read meal'));
+    await fireEvent.press(await screen.findByText('✓ Save meal'));
     expect(await screen.findByText('Meal logged for Dec 10 12:30.')).toBeTruthy();
-    const post = calls.find((c) => c.method === 'POST');
+    const post = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/meals');
     expect(post).toMatchObject({
-      path: '/api/v1/meals',
       body: { description: 'Lentil soup', carbs_g: 30, timezone: 'Asia/Tokyo' },
     });
     expect((post?.body as { when: string }).when).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
@@ -188,32 +201,65 @@ describe('MealsScreen', () => {
   it('checks the form, and keeps it open with the reason when the server refuses', async () => {
     const calls = await renderMeals('That time is in the future.');
     await fireEvent.press(screen.getByText('Log a meal'));
-    await fireEvent.press(screen.getByText('Log meal'));
+    await fireEvent.press(screen.getByText('Read meal'));
     expect(await screen.findByText('Describe the meal in a few words.')).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText('What you ate'), 'Soup');
     await fireEvent.changeText(screen.getByLabelText('Carbs in grams (optional)'), 'lots');
-    await fireEvent.press(screen.getByText('Log meal'));
+    await fireEvent.press(screen.getByText('Read meal'));
     expect(await screen.findByText(/Carbs must be a number/)).toBeTruthy();
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
     await fireEvent.changeText(screen.getByLabelText('Carbs in grams (optional)'), '');
-    await fireEvent.press(screen.getByText('Log meal'));
+    await fireEvent.press(screen.getByText('Read meal'));
+    await fireEvent.press(await screen.findByText('✓ Save meal'));
     expect(await screen.findByText('That time is in the future.')).toBeTruthy();
     expect(screen.getByLabelText('What you ate').props.value).toBe('Soup');
   });
 
-  it('changes a meal logged here', async () => {
+  it('changes a meal logged here in the check, from the list', async () => {
     const calls = await renderMeals();
     await fireEvent.press(screen.getByText('Change'));
+    expect(screen.getByText('Check and save')).toBeTruthy();
     expect(screen.getByLabelText('What you ate').props.value).toBe('Lentil soup');
     await fireEvent.changeText(screen.getByLabelText('What you ate'), 'Tomato soup');
     await fireEvent.changeText(screen.getByLabelText('Carbs in grams (optional)'), '');
-    await fireEvent.press(screen.getByText('Save changes'));
+    await fireEvent.press(screen.getByText('Update estimate'));
+    await fireEvent.press(await screen.findByText('✓ Save meal'));
     expect(await screen.findByText('Meal changed.')).toBeTruthy();
-    expect(calls.find((c) => c.method === 'PATCH')).toMatchObject({
+    const patch = calls.find((c) => c.method === 'PATCH');
+    expect(patch).toMatchObject({
       path: '/api/v1/meals/2',
-      body: { description: 'Tomato soup', when: '2026-12-10T12:30', carbs_g: null },
+      body: { description: 'Tomato soup', when: '2026-12-10T12:30', carbs_g: null, timezone: null },
     });
-    expect(calls.find((c) => c.method === 'PATCH')?.body).toHaveProperty('timezone', null);
+    expect((patch?.body as { foods: unknown[] }).foods).toHaveLength(2);
+  });
+
+  it('a meal with no time words is checked before saving', async () => {
+    const calls = await renderMeals();
+    await fireEvent.press(screen.getByText('Log a meal'));
+    await fireEvent.changeText(screen.getByLabelText('What you ate'), 'chicken salad');
+    await fireEvent.press(screen.getByText('Read meal'));
+    expect(await screen.findByText('Step 2 of 2: check and save')).toBeTruthy();
+    expect(screen.queryByText(/This time is a guess/)).toBeNull();
+    expect(calls.some((c) => c.path === '/api/v1/meals/read-text')).toBe(false);
+    expect(calls.some((c) => c.method === 'POST' && c.path === '/api/v1/meals')).toBe(false);
+    await fireEvent.press(screen.getByText('✓ Save meal'));
+    await screen.findByText('Meal logged for Dec 10 12:30.');
+    const post = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/meals');
+    expect(post?.body).toMatchObject({
+      description: 'chicken salad',
+      timezone: 'Asia/Tokyo',
+      foods: [{ food: 'Oatmeal' }, { food: 'Berries' }],
+    });
+  });
+
+  it('words with a time are read, then priced', async () => {
+    const calls = await renderMeals(undefined, { read: [{ ...READ_EGGS }] });
+    await fireEvent.press(screen.getByText('Log a meal'));
+    await fireEvent.changeText(screen.getByLabelText('What you ate'), 'eggs at 8');
+    await fireEvent.press(screen.getByText('Read meal'));
+    await screen.findByText('✓ Save meal');
+    const order = calls.map((c) => c.path).filter((p) => /read-text|estimate/.test(p));
+    expect(order).toEqual(['/api/v1/meals/read-text', '/api/v1/meals/estimate']);
   });
 
   it('deletes a meal only after it is confirmed', async () => {
@@ -225,22 +271,6 @@ describe('MealsScreen', () => {
     expect(await screen.findByText('Meal deleted.')).toBeTruthy();
     expect(calls.find((c) => c.method === 'DELETE')?.path).toBe('/api/v1/meals/2');
   });
-});
-
-it('MealForm starts from a draft, so a photo can fill it later', async () => {
-  const onSave = jest.fn(async () => undefined);
-  await render(
-    <MealForm
-      initial={{ description: 'Rice bowl' }}
-      saveLabel="Log meal"
-      onSave={onSave}
-      onCancel={jest.fn()}
-    />,
-  );
-  await fireEvent.press(screen.getByText('Log meal'));
-  expect(onSave).toHaveBeenCalledWith(
-    expect.objectContaining({ description: 'Rice bowl', carbs_g: null }),
-  );
 });
 
 describe('calories and nutrients', () => {
@@ -265,7 +295,11 @@ describe('calories and nutrients', () => {
     expect(card.getByLabelText('Calories, 1240')).toBeTruthy();
     expect(card.getByLabelText('Carbs, 110 g')).toBeTruthy();
     expect(card.getByLabelText('Fiber, 12 g')).toBeTruthy();
-    expect(await card.findByText(/Oatmeal of the day\. 230 calories/)).toBeTruthy();
+    expect(
+      await card.findByText(
+        /Oatmeal of the day\. From Clarity, not changeable here\. 230 calories/,
+      ),
+    ).toBeTruthy();
     await fireEvent.press(card.getByText('Previous day'));
     expect(await card.findByLabelText('Calories, 1650')).toBeTruthy();
     expect(card.getByText(/1 meal has no estimate yet, so the totals are low/)).toBeTruthy();
@@ -323,6 +357,7 @@ describe('saying several meals at once', () => {
         description: 'Eggs and toast',
         when: EGGS.when,
         carbs_g: null,
+        foods: FOODS,
         more_to_come: true,
         timezone: 'Asia/Tokyo',
       },
@@ -330,6 +365,7 @@ describe('saying several meals at once', () => {
         description: 'Latte',
         when: LATTE.when,
         carbs_g: 15,
+        foods: FOODS,
         more_to_come: false,
         timezone: 'Asia/Tokyo',
       },
@@ -387,13 +423,17 @@ describe('saying several meals at once', () => {
     await waitFor(() => expect(saved(calls)).toHaveLength(1));
   });
 
-  it('can still be saved as typed when the text cannot be read', async () => {
+  it('can still be checked as typed when the text cannot be read', async () => {
     const calls = await renderMeals(undefined, { readFails: 'Claude is away.' });
     await say(TEXT);
     expect(await screen.findByText(/Claude is away\. To save it as one meal/)).toBeTruthy();
-    await fireEvent.press(screen.getByText('Log meal'));
+    await fireEvent.press(screen.getByText('Read meal'));
+    expect(await screen.findByText('Step 2 of 2: check and save')).toBeTruthy();
+    expect(saved(calls)).toEqual([]);
+    expect(calls.filter((c) => c.path === '/api/v1/meals/read-text')).toHaveLength(1);
+    await fireEvent.press(screen.getByText('✓ Save meal'));
     await waitFor(() => expect(saved(calls)).toHaveLength(1));
-    expect(saved(calls)[0]).toMatchObject({ description: TEXT });
+    expect(saved(calls)[0]).toMatchObject({ description: TEXT, foods: expect.any(Array) });
   });
 
   it('reads the sentence even when the time was set by hand', async () => {
@@ -440,34 +480,29 @@ describe('saying several meals at once', () => {
     ]);
   });
 
-  it('says Read meal while the text names a time, and Log meal otherwise', async () => {
+  it('always says Read meal, with or without a time in the words', async () => {
     await renderMeals(undefined, { read: [EGGS] });
     await fireEvent.press(screen.getByText('Log a meal'));
     await fireEvent.changeText(screen.getByLabelText('What you ate'), 'eggs at 8');
     expect(screen.getByText('Read meal')).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText('What you ate'), 'eggs');
-    expect(screen.getByText('Log meal')).toBeTruthy();
-    expect(screen.queryByText('Read meal')).toBeNull();
-  });
-
-  it('says Log meal for text that could not be read', async () => {
-    await renderMeals(undefined, { readFails: 'Claude is away.' });
-    await say(TEXT);
-    expect(await screen.findByText(/Claude is away/)).toBeTruthy();
-    expect(screen.getByText('Log meal')).toBeTruthy();
-    expect(screen.queryByText('Read meal')).toBeNull();
-    // Changing the text makes it worth reading again.
-    await fireEvent.changeText(screen.getByLabelText('What you ate'), `${TEXT} too`);
     expect(screen.getByText('Read meal')).toBeTruthy();
+    expect(screen.queryByText('Log meal')).toBeNull();
   });
 
-  it('saves straight away when there is no time to read', async () => {
+  it('checks a lone meal with no time in the form time, without a save first', async () => {
     const calls = await renderMeals(undefined, {
       read: [{ ...EGGS, description: 'Leftover lunch', when: null }],
     });
     await say('leftover lunch');
+    expect(await screen.findByTestId('meal-review')).toBeTruthy();
+    expect(saved(calls)).toEqual([]);
+    await fireEvent.press(screen.getByText('✓ Save meal'));
     await waitFor(() => expect(saved(calls)).toHaveLength(1));
-    expect(screen.queryByTestId('meal-review')).toBeNull();
+    expect(saved(calls)[0]).toMatchObject({
+      description: 'Leftover lunch',
+      foods: expect.any(Array),
+    });
   });
 });
 

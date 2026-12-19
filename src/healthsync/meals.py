@@ -114,6 +114,28 @@ def _when(value: datetime | None) -> datetime:
     return ts.replace(second=0, microsecond=0)
 
 
+def _checked_foods(foods: list[dict] | None) -> list[dict] | None:
+    """The foods a client approved, checked with the rules the estimates follow, or None when none were sent."""
+    if foods is None:
+        return None
+    from healthsync import meal_tags
+
+    checked = meal_tags.check_foods(foods)
+    if checked is None:
+        raise MealError(f"Check the foods. A meal has 1 to {meal_tags.MAX_FOODS} foods, with numbers that are not negative and add up to a believable meal.")
+    return checked
+
+
+def set_foods(meal: HealthEvent, foods: list[dict]) -> None:
+    """Keep the foods the person approved as the meal's estimate, and their sums in the est_ columns."""
+    from healthsync import meal_tags
+
+    checked = _checked_foods(foods)
+    meal.est_foods = checked
+    for n in meal_tags.NUTRIENTS:
+        setattr(meal, f"est_{n}", round(sum(f[n] for f in checked), 1))
+
+
 def _carbs(value: float | None) -> float | None:
     if value is not None and not 0 <= value <= MAX_CARBS_G:
         raise MealError(f"Carbs must be 0 to {MAX_CARBS_G} grams.")
@@ -133,10 +155,13 @@ def _clock(ts: datetime) -> str:
     return f"{ts:%b %d %H:%M}"
 
 
-def store(session: Session, description: str, when: datetime | None, carbs_g: float | None, source: str) -> tuple[HealthEvent, str]:
-    """Save a meal. Returns its row and "logged", "joined" (it was already imported from Clarity) or
-    "duplicate" (a meal was logged here within 2 minutes, and nothing is added)."""
+def store(session: Session, description: str, when: datetime | None, carbs_g: float | None, source: str,
+          foods: list[dict] | None = None) -> tuple[HealthEvent, str]:
+    """Save a meal, with the foods the person approved when there are any. Returns its row and "logged",
+    "joined" (it was already imported from Clarity) or "duplicate" (a meal was logged here within 2
+    minutes, and nothing is added)."""
     text, ts, carbs = _description(description), _when(when), _carbs(carbs_g)
+    _checked_foods(foods)  # before anything is written
     around = _meals_around(session, ts, MEAL_WINDOW)
     same_moment = [m for m in around if _near(m.ts, ts)]
     for m in same_moment:
@@ -148,6 +173,8 @@ def store(session: Session, description: str, when: datetime | None, carbs_g: fl
     )
     if not imported:
         meal = HealthEvent(ts=ts, kind="meal", detail=text, carbs_g=carbs, source=source)
+        if foods is not None:
+            set_foods(meal, foods)
         session.add(meal)
         session.flush()
         return meal, "logged"
@@ -159,6 +186,8 @@ def store(session: Session, description: str, when: datetime | None, carbs_g: fl
     if carbs is not None:
         meal.carbs_g = carbs
     meal.ts, meal.source = ts, source
+    if foods is not None:
+        set_foods(meal, foods)
     session.flush()
     return meal, "joined"
 
@@ -171,15 +200,17 @@ def _logged_meal(session: Session, meal_id: int) -> HealthEvent | None:
 
 
 def change(session: Session, meal_id: int, **fields) -> HealthEvent | None:
-    """Change description, when or carbs_g (None clears the carbs) of a meal logged here. None when
-    the current user has no such meal."""
+    """Change description, when, carbs_g (None clears the carbs) or foods (the approved estimate) of a meal
+    logged here. None when the current user has no such meal."""
     meal = _logged_meal(session, meal_id)
     if meal is None:
         return None
+    foods = fields.get("foods")
+    _checked_foods(foods)  # before anything changes
     text = _description(fields["description"]) if "description" in fields else meal.detail
     ts = _when(fields["when"]) if fields.get("when") else meal.ts
     carbs = _carbs(fields["carbs_g"]) if "carbs_g" in fields else meal.carbs_g
-    if (text, ts, carbs) == (meal.detail, meal.ts, meal.carbs_g):
+    if foods is None and (text, ts, carbs) == (meal.detail, meal.ts, meal.carbs_g):
         return meal
     if ts != meal.ts and any(m is not meal for m in _meals_around(session, ts, EVENT_WINDOW)):
         raise MealError(f"Another meal is already logged within 2 minutes of {_clock(ts)}.")
@@ -191,6 +222,8 @@ def change(session: Session, meal_id: int, **fields) -> HealthEvent | None:
     if join:
         meal.subtype = str(replace(join, carbs=join.carbs and carbs == meal.carbs_g, edited=True))
     meal.detail, meal.ts, meal.carbs_g = text, ts, carbs
+    if foods is not None:
+        set_foods(meal, foods)
     session.flush()
     return meal
 
@@ -343,12 +376,14 @@ def _read(meal_id: int) -> dict:
         return row(s.scalar(select(HealthEvent).where(HealthEvent.id == meal_id)))
 
 
-def log_and_group(description: str, when: datetime | None, carbs_g: float | None, source: str, more_to_come: bool = False) -> dict:
+def log_and_group(description: str, when: datetime | None, carbs_g: float | None, source: str, more_to_come: bool = False,
+                  foods: list[dict] | None = None) -> dict:
     """Log a meal for the current user, then work out its foods and nutrition. The one way in for
     Claude ("mcp"), the website ("web") and the app ("app"). With more_to_come the foods and
-    nutrition wait for the next meal, so that saving several takes one round of calls."""
+    nutrition wait for the next meal, so that saving several takes one round of calls. With `foods`, the
+    estimate is the one the person approved and only the food tags are worked out."""
     with session_scope() as s:
-        meal, outcome = store(s, description, when, carbs_g, source)
+        meal, outcome = store(s, description, when, carbs_g, source, foods)
         meal_id, ts, detail = meal.id, meal.ts, meal.detail
     if outcome == "duplicate":
         message = (f"A meal was already logged at {_clock(ts)}, within 2 minutes ({detail}). Nothing was added. "
@@ -389,12 +424,13 @@ def _estimate_words(meal: dict, day: dict) -> str:
 
 
 def change_and_group(meal_id: int, **fields) -> dict | None:
-    """change, then new foods and nutrition when the description or carbs changed."""
+    """change, then new food tags and nutrition when the description or carbs changed. Approved `foods`
+    are kept as they are, so only tags are worked out."""
     with session_scope() as s:
         meal = change(s, meal_id, **fields)
         if meal is None:
             return None
-        stale = meal.est_kcal is None
+        stale = meal.est_kcal is None or meal.food_tags is None
     if stale:
         _group()
     return _read(meal_id)
