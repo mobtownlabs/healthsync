@@ -2444,6 +2444,27 @@ export interface components {
             /** Fiber G */
             fiber_g: number;
         };
+        /**
+         * MealFoodIn
+         * @description A food the person approved. The server checks the list as a whole (1 to 12 foods, no negative numbers,
+         *     sums a real meal could have) and answers 400 "Check the foods" when it is wrong.
+         */
+        MealFoodIn: {
+            /** Food */
+            food: string;
+            /** Amount */
+            amount: string;
+            /** Kcal */
+            kcal: number;
+            /** Carbs G */
+            carbs_g: number;
+            /** Protein G */
+            protein_g: number;
+            /** Fat G */
+            fat_g: number;
+            /** Fiber G */
+            fiber_g: number;
+        };
         /** MealIn */
         MealIn: {
             /**
@@ -2475,6 +2496,12 @@ export interface components {
              * @default null
              */
             timezone: string | null;
+            /**
+             * Foods
+             * @description The estimate the person approved, food by food. It is stored as the meal's estimate and Claude is not asked to price the meal. Without it the meal is estimated as before
+             * @default null
+             */
+            foods: components["schemas"]["MealFoodIn"][] | null;
         };
         /** MealLogged */
         MealLogged: {
@@ -2517,6 +2544,12 @@ export interface components {
              * @default null
              */
             timezone: string | null;
+            /**
+             * Foods
+             * @description The estimate the person approved, food by food. It is stored as the meal's estimate and Claude is not asked to price the meal. Without it the meal is estimated as before
+             * @default null
+             */
+            foods: components["schemas"]["MealFoodIn"][] | null;
         };
         /** MealPhotoIn */
         MealPhotoIn: {

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ApiError, unwrap } from '@/api/client';
-import type { MealIn, MealResponse } from '@/api/types';
+import type { MealIn, MealInWire, MealPatchWire, MealResponse } from '@/api/types';
 import { errorMessage, useApi } from '@/api/useApi';
 import { useAuth } from '@/auth/AuthProvider';
 import { ChartHeading, ChartList, type AnySpec } from '@/charts';
@@ -82,7 +82,7 @@ export default function MealsScreen() {
   async function logMeal(body: MealIn) {
     const res = await unwrap(
       api.POST('/api/v1/meals', {
-        body: { ...body, more_to_come: false, timezone: phoneTimeZone() },
+        body: { ...body, more_to_come: false, timezone: phoneTimeZone() } as MealInWire,
       }),
     );
     // A second meal within 2 minutes is not stored. The form stays open and says so.
@@ -100,7 +100,9 @@ export default function MealsScreen() {
       for (const body of bodies) {
         const more_to_come = done < bodies.length - 1;
         const res = await unwrap(
-          api.POST('/api/v1/meals', { body: { ...body, more_to_come, timezone: phoneTimeZone() } }),
+          api.POST('/api/v1/meals', {
+            body: { ...body, more_to_come, timezone: phoneTimeZone() } as MealInWire,
+          }),
         );
         if (!res.logged) throw new ApiError(res.message, 409, 'duplicate');
         done += 1;
@@ -125,7 +127,7 @@ export default function MealsScreen() {
     await unwrap(
       api.PATCH('/api/v1/meals/{meal_id}', {
         params: { path: { meal_id: String(id) } },
-        body: { ...body, timezone: null },
+        body: { ...body, timezone: null } as MealPatchWire,
       }),
     );
     setEditing(null);

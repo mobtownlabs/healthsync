@@ -557,12 +557,30 @@ def _on_phone_clock(fields: dict) -> dict:
     return fields
 
 
+class MealFoodIn(Strict):
+    """A food the person approved. The server checks the list as a whole (1 to 12 foods, no negative numbers,
+    sums a real meal could have) and answers 400 "Check the foods" when it is wrong."""
+
+    food: str = Field(max_length=100)
+    amount: str = Field(max_length=60)
+    kcal: float
+    carbs_g: float
+    protein_g: float
+    fat_g: float
+    fiber_g: float
+
+
+_FOODS = Field(None, description="The estimate the person approved, food by food. It is stored as the meal's estimate and "
+                                 "Claude is not asked to price the meal. Without it the meal is estimated as before")
+
+
 class MealIn(Strict):
     description: str = Field(max_length=meal_log.MAX_DESCRIPTION, description="What was eaten, in a few words")
     when: datetime | None = Field(None, description="Local time, e.g. 2026-12-05T12:30. Default now")
     carbs_g: float | None = Field(None, ge=0, le=meal_log.MAX_CARBS_G, description="Carbs in grams, if counted")
     more_to_come: bool = Field(False, description="Another meal follows at once. Foods and nutrition are then worked out with the last one")
     timezone: PhoneZone
+    foods: list[MealFoodIn] | None = _FOODS
 
 
 class MealPatch(Strict):
@@ -570,6 +588,7 @@ class MealPatch(Strict):
     when: datetime | None = Field(None, description="Local time")
     carbs_g: float | None = Field(None, ge=0, le=meal_log.MAX_CARBS_G, description="null clears the carb count")
     timezone: PhoneZone
+    foods: list[MealFoodIn] | None = _FOODS
 
 
 class LoggedMeal(BaseModel):
@@ -617,7 +636,7 @@ class FoodName(Strict):
 
 
 class EstimateItem(Strict):
-    description: str = Field(max_length=meal_log.MAX_DESCRIPTION)
+    description: str = Field(min_length=1, max_length=meal_log.MAX_DESCRIPTION)
     carbs_g: float | None = Field(None, ge=0, le=meal_log.MAX_CARBS_G, description="Carbs in grams, if counted")
     foods: list[FoodName] | None = Field(None, max_length=meal_tags.MAX_FOODS,
                                          description="Foods and amounts to price exactly as given, instead of Claude choosing them")

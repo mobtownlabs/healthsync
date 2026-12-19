@@ -6130,6 +6130,7 @@
         "properties": {
           "description": {
             "maxLength": 500,
+            "minLength": 1,
             "title": "Description",
             "type": "string"
           },
@@ -7823,6 +7824,53 @@
         "title": "MealFood",
         "type": "object"
       },
+      "MealFoodIn": {
+        "additionalProperties": false,
+        "description": "A food the person approved. The server checks the list as a whole (1 to 12 foods, no negative numbers,\nsums a real meal could have) and answers 400 \"Check the foods\" when it is wrong.",
+        "properties": {
+          "food": {
+            "maxLength": 100,
+            "title": "Food",
+            "type": "string"
+          },
+          "amount": {
+            "maxLength": 60,
+            "title": "Amount",
+            "type": "string"
+          },
+          "kcal": {
+            "title": "Kcal",
+            "type": "number"
+          },
+          "carbs_g": {
+            "title": "Carbs G",
+            "type": "number"
+          },
+          "protein_g": {
+            "title": "Protein G",
+            "type": "number"
+          },
+          "fat_g": {
+            "title": "Fat G",
+            "type": "number"
+          },
+          "fiber_g": {
+            "title": "Fiber G",
+            "type": "number"
+          }
+        },
+        "required": [
+          "food",
+          "amount",
+          "kcal",
+          "carbs_g",
+          "protein_g",
+          "fat_g",
+          "fiber_g"
+        ],
+        "title": "MealFoodIn",
+        "type": "object"
+      },
       "MealIn": {
         "additionalProperties": false,
         "properties": {
@@ -7879,6 +7927,22 @@
             "default": null,
             "description": "The time zone the phone is in, such as Asia/Tokyo. Local times sent are on its clock, and the meal is saved at the same moment on the profile's clock. Default the profile's zone",
             "title": "Timezone"
+          },
+          "foods": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MealFoodIn"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The estimate the person approved, food by food. It is stored as the meal's estimate and Claude is not asked to price the meal. Without it the meal is estimated as before",
+            "title": "Foods"
           }
         },
         "required": [
@@ -7978,6 +8042,22 @@
             "default": null,
             "description": "The time zone the phone is in, such as Asia/Tokyo. Local times sent are on its clock, and the meal is saved at the same moment on the profile's clock. Default the profile's zone",
             "title": "Timezone"
+          },
+          "foods": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MealFoodIn"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The estimate the person approved, food by food. It is stored as the meal's estimate and Claude is not asked to price the meal. Without it the meal is estimated as before",
+            "title": "Foods"
           }
         },
         "title": "MealPatch",
