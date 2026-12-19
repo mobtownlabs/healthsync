@@ -8,12 +8,30 @@ export type Dashboard = S['Dashboard'];
 export type Dose = S['Dose'];
 export type DoseLogged = S['DoseLogged'];
 
+/** One food of a meal, as estimated. */
+export type MealFood = S['MealFood'];
+
 /** A meal with the glucose around it, and what is sent to log one. */
 export type MealResponse = S['MealResponse'];
-export type MealIn = Omit<S['MealIn'], 'more_to_come' | 'timezone'> & {
+export type MealIn = Omit<S['MealIn'], 'more_to_come' | 'timezone' | 'foods'> & {
   more_to_come?: boolean;
   timezone?: string | null;
+  foods?: S['MealFoodIn'][] | null;
 };
+/** The request bodies as generated, where fields with defaults are required. Cast the overrides above to these. */
+export type MealInWire = S['MealIn'];
+export type MealPatchWire = S['MealPatch'];
+/** What is sent to change a meal. Send only the fields to change. */
+export type MealPatch = Omit<S['MealPatch'], 'foods'> & {
+  foods?: S['MealFoodIn'][] | null;
+};
+/** One meal sent to be priced. */
+export type EstimateItem = Omit<S['EstimateItem'], 'carbs_g' | 'foods'> & {
+  carbs_g?: number | null;
+  foods?: S['FoodName'][] | null;
+};
+/** The foods and sums found for one meal. Empty foods and null totals when there is no estimate. */
+export type MealEstimated = S['MealEstimated'];
 /** What one day's meals add up to. */
 export type MealDay = S['MealDay'];
 /** A meal read out of a sentence, for the person to check. */

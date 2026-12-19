@@ -2,13 +2,15 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ApiError, unwrap } from '@/api/client';
-import type { MealIn, MealResponse } from '@/api/types';
+import type { EstimateItem, MealIn, MealResponse } from '@/api/types';
 import { errorMessage, useApi } from '@/api/useApi';
 import { useAuth } from '@/auth/AuthProvider';
 import { ChartHeading, ChartList, type AnySpec } from '@/charts';
+import { editDraft, CHANGE_TITLE } from '@/components/meals/MealActions';
 import { MealDayCard } from '@/components/meals/MealDayCard';
 import { MealEstimate } from '@/components/meals/MealEstimate';
 import { MealForm } from '@/components/meals/MealForm';
+import { MealReview } from '@/components/meals/MealReview';
 import {
   AppText,
   Button,
@@ -76,31 +78,19 @@ export default function MealsScreen() {
   );
 
   /**
+   * Save the meals read from one sentence. Their nutrition is worked out together, with the last.
    * A new meal's times are on the phone's clock, and the server moves them to the profile's, so a
    * meal logged while travelling lines up with glucose. A change keeps the time the list shows.
    */
-  async function logMeal(body: MealIn) {
-    const res = await unwrap(
-      api.POST('/api/v1/meals', {
-        body: { ...body, more_to_come: false, timezone: phoneTimeZone() },
-      }),
-    );
-    // A second meal within 2 minutes is not stored. The form stays open and says so.
-    setResult({ at: 'form', value: { ok: res.logged, message: res.message } });
-    if (!res.logged) return;
-    setAdding(false);
-    setDay(res.day.day);
-    await refreshAll();
-  }
-
-  /** Save the meals read from one sentence. Their nutrition is worked out together, with the last. */
   async function logMeals(bodies: MealIn[], saved: () => void) {
     let done = 0;
     try {
       for (const body of bodies) {
         const more_to_come = done < bodies.length - 1;
         const res = await unwrap(
-          api.POST('/api/v1/meals', { body: { ...body, more_to_come, timezone: phoneTimeZone() } }),
+          api.POST('/api/v1/meals', {
+            body: { ...body, foods: body.foods ?? null, more_to_come, timezone: phoneTimeZone() },
+          }),
         );
         if (!res.logged) throw new ApiError(res.message, 409, 'duplicate');
         done += 1;
@@ -121,34 +111,57 @@ export default function MealsScreen() {
     }
   }
 
-  async function changeMeal(id: number, body: MealIn) {
-    await unwrap(
-      api.PATCH('/api/v1/meals/{meal_id}', {
-        params: { path: { meal_id: String(id) } },
-        body: { ...body, timezone: null },
+  async function estimate(items: EstimateItem[]) {
+    const res = await unwrap(
+      api.POST('/api/v1/meals/estimate', {
+        body: {
+          meals: items.map((i) => ({ ...i, carbs_g: i.carbs_g ?? null, foods: i.foods ?? null })),
+        },
       }),
     );
-    setEditing(null);
-    setResult({ at: id, value: { ok: true, message: 'Meal changed.' } });
-    await refreshAll();
+    return res.meals;
   }
 
-  async function deleteMeal(meal: MealResponse) {
+  /** Save a change. The time is the one the list shows, so no time zone is sent. */
+  async function changeMeal(id: number, body: MealIn) {
+    const saved = await unwrap(
+      api.PATCH('/api/v1/meals/{meal_id}', {
+        params: { path: { meal_id: String(id) } },
+        body: {
+          description: body.description,
+          when: body.when ?? null,
+          carbs_g: body.carbs_g ?? null,
+          timezone: null,
+          foods: body.foods ?? null,
+        },
+      }),
+    );
+    await refreshAll();
+    return saved;
+  }
+
+  /** Ask first. Answers with what happened, or null when it was not confirmed. */
+  async function deleteMeal(meal: MealResponse): Promise<Feedback | null> {
     const ok = await confirmAction(
       'Delete this meal?',
       `${meal.description || 'Meal'}, ${formatDateTime(meal.ts)}.`,
       'Delete',
     );
-    if (!ok) return;
+    if (!ok) return null;
     try {
       const res = await unwrap(
         api.DELETE('/api/v1/meals/{meal_id}', { params: { path: { meal_id: String(meal.id) } } }),
       );
-      setResult({ at: 'list', value: { ok: true, message: res.message } });
       await refreshAll();
+      return { ok: true, message: res.message };
     } catch (err) {
-      setResult({ at: meal.id, value: { ok: false, message: errorMessage(err) } });
+      return { ok: false, message: errorMessage(err) };
     }
+  }
+
+  async function deleteFromList(meal: MealResponse) {
+    const outcome = await deleteMeal(meal);
+    if (outcome) setResult({ at: outcome.ok ? 'list' : meal.id, value: outcome });
   }
 
   return (
@@ -169,9 +182,8 @@ export default function MealsScreen() {
           <AppText bold>Log a meal</AppText>
           <MealForm
             photo
-            saveLabel="Log meal"
-            onSave={logMeal}
             onSaveAll={logMeals}
+            estimate={estimate}
             read={async (text) =>
               (
                 await unwrap(
@@ -205,6 +217,9 @@ export default function MealsScreen() {
           total={days.data.find((d) => d.day === day)}
           version={version}
           onDay={setDay}
+          estimate={estimate}
+          onChange={changeMeal}
+          onDelete={deleteMeal}
         />
       ) : null}
       {charts.error ? <ErrorBanner message={charts.error} onRetry={() => charts.reload()} /> : null}
@@ -265,15 +280,26 @@ export default function MealsScreen() {
               <MealEstimate meal={m} />
               {feedback(m.id)}
               {editing === m.id ? (
-                <MealForm
-                  initial={{
-                    description: m.description,
-                    when: m.ts.slice(0, 16),
-                    carbsG: m.carbs_g,
+                <MealReview
+                  title={CHANGE_TITLE}
+                  meals={[editDraft(m)]}
+                  estimate={estimate}
+                  onSave={async (bodies, saved) => {
+                    const done = await changeMeal(m.id, bodies[0] as MealIn);
+                    saved();
+                    setEditing(null);
+                    setResult({
+                      at: m.id,
+                      value: {
+                        ok: true,
+                        message:
+                          done.est_kcal === null
+                            ? 'Meal changed.'
+                            : `Meal changed. ${Math.round(done.est_kcal)} calories.`,
+                      },
+                    });
                   }}
-                  saveLabel="Save changes"
-                  onSave={(body) => changeMeal(m.id, body)}
-                  onCancel={() => setEditing(null)}
+                  onBack={() => setEditing(null)}
                 />
               ) : m.logged_here ? (
                 <View style={styles.actions}>
@@ -285,7 +311,7 @@ export default function MealsScreen() {
                       setResult(null);
                     }}
                   />
-                  <Button title="Delete" variant="link" onPress={() => void deleteMeal(m)} />
+                  <Button title="Delete" variant="link" onPress={() => void deleteFromList(m)} />
                 </View>
               ) : null}
             </Card>

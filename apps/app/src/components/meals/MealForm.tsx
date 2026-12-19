@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import type { MealIn, MealRead, MealSuggestion } from '@/api/types';
+import type { EstimateItem, MealEstimated, MealIn, MealRead, MealSuggestion } from '@/api/types';
 import { errorMessage } from '@/api/useApi';
 import { AppText, Button, DateTimeField, ErrorBanner, Notice, TextField } from '@/components/ui';
 import { localNowIso } from '@/lib/format';
@@ -9,10 +9,7 @@ import { namesATime } from '@/lib/mealText';
 import { space } from '@/theme';
 
 import { MealPhoto } from './MealPhoto';
-import { MealReview } from './MealReview';
-
-/** What the form starts from. All of it is optional. */
-export type MealDraft = { description?: string; when?: string; carbsG?: number | null };
+import { MealReview, asDraft, type Draft } from './MealReview';
 
 /** The most the server takes (meals.py). */
 const MAX_DESCRIPTION = 500;
@@ -30,42 +27,37 @@ function checkedTime(m: MealRead, when: string, whenSet: boolean, several: boole
 }
 
 /**
- * Log a meal, or change one. `onSave` throws when the server refuses, and the form says why. With
- * `photo`, Claude can suggest the description from a photo. It fills an empty description only, so
- * nothing the person typed is replaced unless they choose to. With `read`, a description that names
- * a time or several meals is read by Claude first, and the meals found are shown to check before
- * `onSaveAll` saves them. See `checkedTime` for how a time set by hand counts.
+ * Log a meal. Every meal goes through the check before it is saved, and `onSaveAll` throws when the
+ * server refuses, which the check says. With `photo`, Claude can suggest the description from a
+ * photo. It fills an empty description only, so nothing the person typed is replaced unless they
+ * choose to. With `read`, a description that names a time or several meals is read by Claude first.
+ * See `checkedTime` for how a time set by hand counts.
  */
 export function MealForm({
-  initial,
   photo,
-  saveLabel,
-  onSave,
   read,
   onSaveAll,
+  estimate,
   onCancel,
 }: {
-  initial?: MealDraft;
   photo?: boolean;
-  saveLabel: string;
-  onSave: (body: MealIn) => Promise<void>;
   read?: (text: string) => Promise<MealRead[]>;
-  onSaveAll?: (bodies: MealIn[], saved: () => void) => Promise<void>;
+  onSaveAll: (bodies: MealIn[], saved: () => void) => Promise<void>;
+  /** Prices meals for the check. */
+  estimate: (items: EstimateItem[]) => Promise<MealEstimated[]>;
   onCancel: () => void;
 }) {
-  const [description, setDescription] = useState(initial?.description ?? '');
-  const [when, setWhen] = useState(() => initial?.when ?? localNowIso());
-  const [carbs, setCarbs] = useState(
-    initial?.carbsG === null || initial?.carbsG === undefined ? '' : String(initial.carbsG),
-  );
+  const [description, setDescription] = useState('');
+  const [when, setWhen] = useState(() => localNowIso());
+  const [carbs, setCarbs] = useState('');
   const [suggestion, setSuggestion] = useState<(MealSuggestion & { used: boolean }) | null>(null);
   /** The description as it is now, for a suggestion that arrives while the person types. */
-  const typed = useRef(initial?.description ?? '');
+  const typed = useRef('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [whenSet, setWhenSet] = useState(false);
-  const [found, setFound] = useState<MealRead[] | null>(null);
-  /** The text that could not be read. Saving it again goes ahead with the time in the form. */
+  const [found, setFound] = useState<Draft[] | null>(null);
+  /** The text that could not be read. Pressing again goes to the check with the time in the form. */
   const [unread, setUnread] = useState<string | null>(null);
 
   function describe(text: string) {
@@ -81,9 +73,8 @@ export function MealForm({
     setSuggestion({ ...next, used });
   }
 
-  /** Whether pressing the main button reads the text with Claude first, rather than saving it. */
-  const reads =
-    !!read && !!onSaveAll && description.trim() !== unread && namesATime(description.trim());
+  /** Whether pressing the main button reads the text with Claude first. */
+  const reads = !!read && description.trim() !== unread && namesATime(description.trim());
 
   async function save() {
     const grams = carbs.trim() ? Number(carbs) : null;
@@ -102,22 +93,10 @@ export function MealForm({
     setError(null);
     setSaving(true);
     const text = description.trim();
+    let meals: MealRead[] = [];
     if (read && reads) {
       try {
-        const meals = await read(text);
-        const [first, ...others] = meals;
-        // A lone meal with no time in it, such as "leftover lunch", is saved as typed.
-        if (first && (others.length || first.when)) {
-          setFound(
-            meals.map((m) => ({
-              ...m,
-              ...checkedTime(m, when, whenSet, others.length > 0),
-              carbs_g: others.length ? m.carbs_g : (grams ?? m.carbs_g),
-            })),
-          );
-          setSaving(false);
-          return;
-        }
+        meals = await read(text);
       } catch (err) {
         setUnread(text);
         setError(`${errorMessage(err)} To save it as one meal, check When and press again.`);
@@ -125,17 +104,30 @@ export function MealForm({
         return;
       }
     }
-    try {
-      await onSave({ description: description.trim(), when, carbs_g: grams });
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setSaving(false);
-    }
+    const several = meals.length > 1;
+    setFound(
+      meals.length
+        ? meals.map((m) =>
+            asDraft({
+              ...m,
+              ...checkedTime(m, when, whenSet, several),
+              carbs_g: several ? m.carbs_g : (grams ?? m.carbs_g),
+            }),
+          )
+        : [asDraft({ description: text, when, time_sure: true, carbs_g: grams })],
+    );
+    setSaving(false);
   }
 
-  if (found && onSaveAll) {
-    return <MealReview meals={found} onSave={onSaveAll} onBack={() => setFound(null)} />;
+  if (found) {
+    return (
+      <MealReview
+        meals={found}
+        estimate={estimate}
+        onSave={onSaveAll}
+        onBack={() => setFound(null)}
+      />
+    );
   }
 
   return (
@@ -188,7 +180,7 @@ export function MealForm({
       {error ? <ErrorBanner message={error} /> : null}
       <View style={styles.actions}>
         <Button
-          title={reads ? 'Read meal' : saveLabel}
+          title="Read meal"
           onPress={() => void save()}
           loading={saving}
           loadingTitle={reads ? 'Reading your meal' : undefined}
