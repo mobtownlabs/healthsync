@@ -1,0 +1,1 @@
+Logging a meal you said or typed is now two clear steps. Read meal shows what was understood, then a green Save button saves it.
