@@ -132,7 +132,7 @@ export function MealForm({
                 carbs_g: several ? m.carbs_g : (grams ?? m.carbs_g),
               }),
             )
-          : [asDraft({ description: text, when, time_sure: whenSet, carbs_g: grams })],
+          : [asDraft({ description: text, when, time_sure: true, carbs_g: grams })],
       );
       setSaving(false);
       return;
@@ -146,6 +146,7 @@ export function MealForm({
     }
   }
 
+  // The props union ties onSaveAll and estimate together, but TypeScript needs both checked here.
   if (found && onSaveAll && estimate) {
     return (
       <MealReview

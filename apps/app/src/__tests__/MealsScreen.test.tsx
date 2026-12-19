@@ -237,6 +237,7 @@ describe('MealsScreen', () => {
     await fireEvent.changeText(screen.getByLabelText('What you ate'), 'chicken salad');
     await fireEvent.press(screen.getByText('Read meal'));
     expect(await screen.findByText('Step 2 of 2: check and save')).toBeTruthy();
+    expect(screen.queryByText(/This time is a guess/)).toBeNull();
     expect(calls.some((c) => c.path === '/api/v1/meals/read-text')).toBe(false);
     expect(calls.some((c) => c.method === 'POST' && c.path === '/api/v1/meals')).toBe(false);
     await fireEvent.press(screen.getByText('✓ Save meal'));
@@ -489,7 +490,7 @@ describe('saying several meals at once', () => {
     ]);
   });
 
-  it('always says Read meal, and says Reading only while it reads a sentence with a time', async () => {
+  it('always says Read meal, with or without a time in the words', async () => {
     await renderMeals(undefined, { read: [EGGS] });
     await fireEvent.press(screen.getByText('Log a meal'));
     await fireEvent.changeText(screen.getByLabelText('What you ate'), 'eggs at 8');
