@@ -7,7 +7,6 @@ import type { MealIn } from '@/api/types';
 import { AuthProvider } from '@/auth/AuthProvider';
 import { Session } from '@/auth/session';
 import { memoryBackend, TokenStore } from '@/auth/tokenStore';
-import { MealForm } from '@/components/meals/MealForm';
 import { confirmAction } from '@/lib/confirm';
 import { dateFromLocalIso, localNowIso } from '@/lib/format';
 import { namesATime, sameTime } from '@/lib/mealText';
@@ -216,19 +215,22 @@ describe('MealsScreen', () => {
     expect(screen.getByLabelText('What you ate').props.value).toBe('Soup');
   });
 
-  it('changes a meal logged here', async () => {
+  it('changes a meal logged here in the check, from the list', async () => {
     const calls = await renderMeals();
     await fireEvent.press(screen.getByText('Change'));
+    expect(screen.getByText('Check and save')).toBeTruthy();
     expect(screen.getByLabelText('What you ate').props.value).toBe('Lentil soup');
     await fireEvent.changeText(screen.getByLabelText('What you ate'), 'Tomato soup');
     await fireEvent.changeText(screen.getByLabelText('Carbs in grams (optional)'), '');
-    await fireEvent.press(screen.getByText('Save changes'));
+    await fireEvent.press(screen.getByText('Update estimate'));
+    await fireEvent.press(await screen.findByText('✓ Save meal'));
     expect(await screen.findByText('Meal changed.')).toBeTruthy();
-    expect(calls.find((c) => c.method === 'PATCH')).toMatchObject({
+    const patch = calls.find((c) => c.method === 'PATCH');
+    expect(patch).toMatchObject({
       path: '/api/v1/meals/2',
-      body: { description: 'Tomato soup', when: '2026-12-10T12:30', carbs_g: null },
+      body: { description: 'Tomato soup', when: '2026-12-10T12:30', carbs_g: null, timezone: null },
     });
-    expect(calls.find((c) => c.method === 'PATCH')?.body).toHaveProperty('timezone', null);
+    expect((patch?.body as { foods: unknown[] }).foods).toHaveLength(2);
   });
 
   it('a meal with no time words is checked before saving', async () => {
@@ -271,22 +273,6 @@ describe('MealsScreen', () => {
   });
 });
 
-it('MealForm starts from a draft, so a photo can fill it later', async () => {
-  const onSave = jest.fn(async () => undefined);
-  await render(
-    <MealForm
-      initial={{ description: 'Rice bowl' }}
-      saveLabel="Log meal"
-      onSave={onSave}
-      onCancel={jest.fn()}
-    />,
-  );
-  await fireEvent.press(screen.getByText('Log meal'));
-  expect(onSave).toHaveBeenCalledWith(
-    expect.objectContaining({ description: 'Rice bowl', carbs_g: null }),
-  );
-});
-
 describe('calories and nutrients', () => {
   it('shows the estimate of a meal, and each food when asked', async () => {
     await renderMeals();
@@ -309,7 +295,11 @@ describe('calories and nutrients', () => {
     expect(card.getByLabelText('Calories, 1240')).toBeTruthy();
     expect(card.getByLabelText('Carbs, 110 g')).toBeTruthy();
     expect(card.getByLabelText('Fiber, 12 g')).toBeTruthy();
-    expect(await card.findByText(/Oatmeal of the day\. 230 calories/)).toBeTruthy();
+    expect(
+      await card.findByText(
+        /Oatmeal of the day\. From Clarity, not changeable here\. 230 calories/,
+      ),
+    ).toBeTruthy();
     await fireEvent.press(card.getByText('Previous day'));
     expect(await card.findByLabelText('Calories, 1650')).toBeTruthy();
     expect(card.getByText(/1 meal has no estimate yet, so the totals are low/)).toBeTruthy();

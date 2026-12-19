@@ -1,12 +1,15 @@
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { unwrap } from '@/api/client';
-import type { MealDay } from '@/api/types';
+import type { EstimateItem, MealDay, MealEstimated, MealIn, MealResponse } from '@/api/types';
 import { useApi } from '@/api/useApi';
-import { AppText, Button, Card, ErrorBanner } from '@/components/ui';
+import { AppText, Button, Card, ErrorBanner, FeedbackBanner, type Feedback } from '@/components/ui';
 import { formatDate, formatTime } from '@/lib/format';
 import { nutritionLine, shiftDay } from '@/lib/nutrition';
 import { space } from '@/theme';
+
+import { MealActions, type MealMode } from './MealActions';
 
 const PARTS = [
   ['kcal', 'Calories', ''],
@@ -23,6 +26,9 @@ export function MealDayCard({
   total,
   version,
   onDay,
+  estimate,
+  onChange,
+  onDelete,
 }: {
   day: string;
   today: string;
@@ -31,7 +37,16 @@ export function MealDayCard({
   /** Changes when a meal was logged, changed or deleted, to load the day's meals again. */
   version: number;
   onDay: (day: string) => void;
+  /** Prices meals for the check. */
+  estimate: (items: EstimateItem[]) => Promise<MealEstimated[]>;
+  /** Saves a change to a meal. Throws when the server refuses. */
+  onChange: (id: number, body: MealIn) => Promise<{ est_kcal: number | null }>;
+  /** Asks first, then deletes. Answers with what happened, or null when it was not confirmed. */
+  onDelete: (meal: MealResponse) => Promise<Feedback | null>;
 }) {
+  /** The one meal with a check or a field open, and which. */
+  const [open, setOpen] = useState<{ id: number; mode: MealMode } | null>(null);
+  const [done, setDone] = useState<Feedback | null>(null);
   const { data, error, reload } = useApi(
     (api) =>
       unwrap(
@@ -74,21 +89,55 @@ export function MealDayCard({
         </AppText>
       ) : null}
       {error ? <ErrorBanner message={error} onRetry={() => reload()} /> : null}
+      <FeedbackBanner value={done} />
       {total
         ? data?.map((m) => (
-            <AppText key={m.id} variant="small">
-              {`${formatTime(m.ts.slice(11, 16))} ${m.description || 'Meal'}. ${
-                m.est_kcal === null
-                  ? 'No estimate yet'
-                  : nutritionLine({
-                      kcal: m.est_kcal,
-                      carbs_g: m.carbs_used_g,
-                      protein_g: m.est_protein_g,
-                      fat_g: m.est_fat_g,
-                      fiber_g: m.est_fiber_g,
+            <View key={m.id} style={styles.meal} testID={`day-meal-${m.id}`}>
+              <AppText variant="small">
+                {`${formatTime(m.ts.slice(11, 16))} ${m.description || 'Meal'}. ${
+                  m.logged_here ? '' : 'From Clarity, not changeable here. '
+                }${
+                  m.est_kcal === null
+                    ? 'No estimate yet'
+                    : nutritionLine({
+                        kcal: m.est_kcal,
+                        carbs_g: m.carbs_used_g,
+                        protein_g: m.est_protein_g,
+                        fat_g: m.est_fat_g,
+                        fiber_g: m.est_fiber_g,
+                      })
+                }`}
+              </AppText>
+              {m.logged_here ? (
+                <MealActions
+                  meal={m}
+                  mode={open?.id === m.id ? open.mode : null}
+                  setMode={(mode) => {
+                    setOpen(mode ? { id: m.id, mode } : null);
+                    setDone(null);
+                  }}
+                  estimate={estimate}
+                  onSave={async (body) => {
+                    const saved = await onChange(m.id, body);
+                    setOpen(null);
+                    setDone({
+                      ok: true,
+                      message:
+                        saved.est_kcal === null
+                          ? 'Meal changed.'
+                          : `Meal changed. ${Math.round(saved.est_kcal)} calories.`,
+                    });
+                  }}
+                  onDelete={(meal) =>
+                    void onDelete(meal).then((result) => {
+                      if (!result) return;
+                      setOpen(null);
+                      setDone(result);
                     })
-              }`}
-            </AppText>
+                  }
+                />
+              ) : null}
+            </View>
           ))
         : null}
       <View style={styles.actions}>
@@ -108,6 +157,7 @@ export function MealDayCard({
 }
 
 const styles = StyleSheet.create({
+  meal: { gap: space.xs },
   parts: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.lg, rowGap: space.sm },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md },
 });
