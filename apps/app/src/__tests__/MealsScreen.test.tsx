@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createApiClient } from '@/api/client';
@@ -343,8 +343,12 @@ describe('saying several meals at once', () => {
     await say(TEXT);
     const title = await screen.findByText('Step 2 of 2: check and save');
     expect(title.props.accessibilityRole).toBe('header');
-    expect(announce).toHaveBeenCalledWith('Step 2 of 2: check and save');
-    expect(screen.getByRole('button', { name: '✓ Save 2 meals' })).toBeTruthy();
+    expect(title.props.accessibilityLiveRegion).toBe('polite');
+    expect(title.props['aria-live']).toBe('polite');
+    await waitFor(() => expect(announce).toHaveBeenCalledWith('Step 2 of 2: check and save'));
+    announce.mockRestore();
+    const save = screen.getByRole('button', { name: '✓ Save 2 meals' });
+    expect(StyleSheet.flatten(save.props.style)).toMatchObject({ backgroundColor: '#0aac23' });
     await fireEvent.press(screen.getAllByText('Remove this meal')[1]!);
     expect(screen.getByRole('button', { name: '✓ Save meal' })).toBeTruthy();
   });

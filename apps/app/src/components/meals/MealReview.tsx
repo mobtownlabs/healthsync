@@ -37,7 +37,10 @@ export function MealReview({
   const scrollToTop = useScrollToTop();
   useEffect(() => {
     scrollToTop();
-    AccessibilityInfo.announceForAccessibility(TITLE);
+    // Late, so VoiceOver does not drop it as the focused button unmounts. On the web the live
+    // region on the title does this job, because the announcement is a no-op there.
+    const timer = setTimeout(() => AccessibilityInfo.announceForAccessibility(TITLE), 100);
+    return () => clearTimeout(timer);
   }, [scrollToTop]);
   const [rows, setRows] = useState<Row[]>(() =>
     meals.map((m, key) => ({
@@ -81,7 +84,7 @@ export function MealReview({
       style={[styles.wrap, { backgroundColor: theme.seriesBand, borderColor: theme.series }]}
       testID="meal-review"
     >
-      <AppText variant="heading" bold accessibilityRole="header">
+      <AppText variant="heading" accessibilityLiveRegion="polite" aria-live="polite">
         {TITLE}
       </AppText>
       <AppText>Check what was understood, then save.</AppText>
