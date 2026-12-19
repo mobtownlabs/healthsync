@@ -60,14 +60,14 @@ function write(n: number): string {
 function pluralize(rest: string, from: number, to: number): string {
   const m = /^(\s*)([A-Za-z]+)(?![A-Za-z/])/.exec(rest);
   if (!m) return rest;
-  const word = m[2];
+  const word = m[2] ?? '';
   if (NO_PLURAL.includes(word.toLowerCase())) return rest;
   let next = word;
   if (from <= 1 && to > 1 && !word.endsWith('s')) next = `${word}s`;
   else if (from > 1 && to <= 1 && word.endsWith('s') && !word.endsWith('ss')) {
     next = word.slice(0, -1);
   }
-  return m[1] + next + rest.slice(m[0].length);
+  return (m[1] ?? '') + next + rest.slice(m[0].length);
 }
 
 export function stepAmount(amount: string, dir: 1 | -1): string | null {
