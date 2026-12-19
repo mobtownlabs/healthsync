@@ -37,7 +37,9 @@ from healthsync import (
     connections,
     ingest,
     legal,
+    meal_estimate,
     meal_photo,
+    meal_tags,
     meal_text,
     queries,
     schedules,
@@ -607,6 +609,39 @@ class MealTextIn(Strict):
     text: str = Field(max_length=meal_text.MAX_TEXT, description="What the person typed or said, e.g. eggs at 8, then a latte at 10")
     timezone: PhoneZone = Field(None, description="The time zone the phone is in. Today and yesterday are counted there, and the "
                                                   "times returned are on its clock. Send the same zone with POST /meals")
+
+
+class FoodName(Strict):
+    food: str = Field(max_length=100)
+    amount: str = Field(max_length=60)
+
+
+class EstimateItem(Strict):
+    description: str = Field(max_length=meal_log.MAX_DESCRIPTION)
+    carbs_g: float | None = Field(None, ge=0, le=meal_log.MAX_CARBS_G, description="Carbs in grams, if counted")
+    foods: list[FoodName] | None = Field(None, max_length=meal_tags.MAX_FOODS,
+                                         description="Foods and amounts to price exactly as given, instead of Claude choosing them")
+
+
+class MealEstimateIn(Strict):
+    meals: list[EstimateItem] = Field(min_length=1, max_length=meal_text.MAX_MEALS)
+
+
+class MealTotals(BaseModel):
+    kcal: float
+    carbs_g: float
+    protein_g: float
+    fat_g: float
+    fiber_g: float
+
+
+class MealEstimated(BaseModel):
+    foods: list[MealFood] = Field(description="Empty when no estimate could be made for this meal")
+    totals: MealTotals | None = Field(description="The sums of the foods, rounded to 0.1. Null when there is no estimate")
+
+
+class MealsEstimated(BaseModel):
+    meals: list[MealEstimated] = Field(description="In the order sent")
 
 
 class MealRead(BaseModel):
@@ -1179,6 +1214,18 @@ def read_meal_text(uid, session, body: MealTextIn):
         return {"meals": meal_text.read(body.text, ZoneInfo(body.timezone) if body.timezone else None)}
     except meal_text.MealHelpError as exc:
         raise ApiError(exc.status, exc.code, exc.message) from None
+
+
+@endpoint("POST", "/meals/estimate", summary="Estimate the foods and calories of meals", tag="Meals", body=MealEstimateIn,
+          response=MealsEstimated, errors=[429, 502, 504])
+def estimate_meals(uid, session, body: MealEstimateIn):
+    """Asks Claude with the person's own Anthropic key, and stores nothing. Show the foods for the person to check, then
+    save with POST /meals. Send foods to have exactly those priced. A meal Claude gave no usable foods for has empty foods."""
+    try:
+        priced = meal_estimate.estimate([m.model_dump() for m in body.meals])
+    except meal_estimate.MealHelpError as exc:
+        raise ApiError(exc.status, exc.code, exc.message) from None
+    return {"meals": [{"foods": foods or [], "totals": meal_estimate.totals(foods) if foods else None} for foods in priced]}
 
 
 @endpoint("PATCH", "/meals/{meal_id}", summary="Change a logged meal", tag="Meals", body=MealPatch, response=LoggedMeal,

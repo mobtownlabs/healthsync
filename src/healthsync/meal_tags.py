@@ -268,10 +268,15 @@ NUTRITION_SCHEMA = {
 _LIMITS = {"kcal": 4000, "carbs_g": 500, "protein_g": 300, "fat_g": 300, "fiber_g": 100}
 
 
-def _foods(listed: object) -> list[dict] | None:
-    """The foods of one meal, checked, or None when any value is missing or the sum cannot be right."""
+MAX_FOODS = 12
+
+
+def check_foods(listed: object) -> list[dict] | None:
+    """The foods of one meal, checked, or None when any value is missing, there are more than 12 or the sum cannot be right."""
     from healthsync.meal_ai import plain
 
+    if isinstance(listed, list) and len(listed) > MAX_FOODS:
+        return None
     out = []
     for item in listed if isinstance(listed, list) else []:
         values = {n: item.get(n) for n in NUTRIENTS}
@@ -280,6 +285,9 @@ def _foods(listed: object) -> list[dict] | None:
         out.append({"food": plain(item.get("food"), 100) or "Food", "amount": plain(item.get("amount"), 60),
                     **{n: round(v, 1) for n, v in values.items()}})
     return out if out and all(sum(f[n] for f in out) <= _LIMITS[n] for n in NUTRIENTS) else None
+
+
+_foods = check_foods  # the name older callers use
 
 
 def _ask_nutrition(client: anthropic.Anthropic, model: str, lines: dict[int, str]) -> dict[int, list[dict]]:

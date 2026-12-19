@@ -1674,6 +1674,95 @@
         }
       }
     },
+    "/api/v1/meals/estimate": {
+      "post": {
+        "operationId": "estimate_meals",
+        "summary": "Estimate the foods and calories of meals",
+        "tags": [
+          "Meals"
+        ],
+        "description": "Asks Claude with the person's own Anthropic key, and stores nothing. Show the foods for the person to check, then save with POST /meals. Send foods to have exactly those priced. A meal Claude gave no usable foods for has empty foods.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MealEstimateIn"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MealsEstimated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid; message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Anthropic could not answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Anthropic took too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/meals/{meal_id}": {
       "patch": {
         "operationId": "update_meal",
@@ -6036,6 +6125,53 @@
         "title": "ErrorDetail",
         "type": "object"
       },
+      "EstimateItem": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "carbs_g": {
+            "anyOf": [
+              {
+                "maximum": 500,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Carbs in grams, if counted",
+            "title": "Carbs G"
+          },
+          "foods": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FoodName"
+                },
+                "maxItems": 12,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Foods and amounts to price exactly as given, instead of Claude choosing them",
+            "title": "Foods"
+          }
+        },
+        "required": [
+          "description"
+        ],
+        "title": "EstimateItem",
+        "type": "object"
+      },
       "Finding": {
         "additionalProperties": false,
         "properties": {
@@ -6136,6 +6272,27 @@
           "source"
         ],
         "title": "FitnessRow",
+        "type": "object"
+      },
+      "FoodName": {
+        "additionalProperties": false,
+        "properties": {
+          "food": {
+            "maxLength": 100,
+            "title": "Food",
+            "type": "string"
+          },
+          "amount": {
+            "maxLength": 60,
+            "title": "Amount",
+            "type": "string"
+          }
+        },
+        "required": [
+          "food",
+          "amount"
+        ],
+        "title": "FoodName",
         "type": "object"
       },
       "GarminKeyIn": {
@@ -7573,6 +7730,54 @@
         "title": "MealDay",
         "type": "object"
       },
+      "MealEstimateIn": {
+        "additionalProperties": false,
+        "properties": {
+          "meals": {
+            "items": {
+              "$ref": "#/components/schemas/EstimateItem"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Meals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "meals"
+        ],
+        "title": "MealEstimateIn",
+        "type": "object"
+      },
+      "MealEstimated": {
+        "properties": {
+          "foods": {
+            "description": "Empty when no estimate could be made for this meal",
+            "items": {
+              "$ref": "#/components/schemas/MealFood"
+            },
+            "title": "Foods",
+            "type": "array"
+          },
+          "totals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MealTotals"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sums of the foods, rounded to 0.1. Null when there is no estimate"
+          }
+        },
+        "required": [
+          "foods",
+          "totals"
+        ],
+        "title": "MealEstimated",
+        "type": "object"
+      },
       "MealFood": {
         "description": "One food of a meal, as estimated.",
         "properties": {
@@ -8082,6 +8287,39 @@
         "title": "MealTextIn",
         "type": "object"
       },
+      "MealTotals": {
+        "properties": {
+          "kcal": {
+            "title": "Kcal",
+            "type": "number"
+          },
+          "carbs_g": {
+            "title": "Carbs G",
+            "type": "number"
+          },
+          "protein_g": {
+            "title": "Protein G",
+            "type": "number"
+          },
+          "fat_g": {
+            "title": "Fat G",
+            "type": "number"
+          },
+          "fiber_g": {
+            "title": "Fiber G",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kcal",
+          "carbs_g",
+          "protein_g",
+          "fat_g",
+          "fiber_g"
+        ],
+        "title": "MealTotals",
+        "type": "object"
+      },
       "MealTrend": {
         "properties": {
           "period_start": {
@@ -8264,6 +8502,23 @@
           "rows"
         ],
         "title": "MealTrends",
+        "type": "object"
+      },
+      "MealsEstimated": {
+        "properties": {
+          "meals": {
+            "description": "In the order sent",
+            "items": {
+              "$ref": "#/components/schemas/MealEstimated"
+            },
+            "title": "Meals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "meals"
+        ],
+        "title": "MealsEstimated",
         "type": "object"
       },
       "MealsRead": {
