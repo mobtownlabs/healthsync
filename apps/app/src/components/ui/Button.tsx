@@ -4,7 +4,7 @@ import { radius, space, status, useTheme } from '@/theme';
 
 import { AppText } from './AppText';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'link';
+export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'confirm' | 'link';
 
 export function Button({
   title,
@@ -29,9 +29,20 @@ export function Button({
   const theme = useTheme();
   const inactive = disabled || loading;
   const background =
-    variant === 'primary' ? theme.series : variant === 'danger' ? status.critical : 'transparent';
+    variant === 'primary'
+      ? theme.series
+      : variant === 'danger'
+        ? status.critical
+        : variant === 'confirm'
+          ? status.good
+          : 'transparent';
   const border = variant === 'secondary' ? theme.inputBorder : background;
-  const tone = variant === 'primary' || variant === 'danger' ? 'onAccent' : 'link';
+  const tone =
+    variant === 'confirm'
+      ? 'onGood'
+      : variant === 'primary' || variant === 'danger'
+        ? 'onAccent'
+        : 'link';
   return (
     <Pressable
       testID={testID}
@@ -50,7 +61,11 @@ export function Button({
     >
       {loading ? (
         <>
-          <ActivityIndicator color={tone === 'onAccent' ? theme.onAccent : theme.link} />
+          <ActivityIndicator
+            color={
+              tone === 'onGood' ? '#191919' : tone === 'onAccent' ? theme.onAccent : theme.link
+            }
+          />
           {loadingTitle ? (
             <AppText tone={tone} bold>
               {loadingTitle}
