@@ -70,20 +70,27 @@ export const isStale = (i: Item) => !i.pricing && (wordsChanged(i) || foodsChang
 
 const edited = (r: FoodRow) => r.removed || !r.priced || r.amount !== r.base.amount;
 
+/** Whether the words differ from the last priced ones, so the foods are priced from scratch. */
+const wordsMoved = (i: Item) => !i.priced || i.priced.description !== i.description.trim();
+
+/** Every food of a current estimate is removed, so there is nothing to save as it is. */
+export const isBlocked = (i: Item) =>
+  !i.pricing && !i.failed && !isStale(i) && i.rows.length > 0 && i.rows.every((r) => r.removed);
+
 /** What to send to price this meal again. Words that changed start over, foods alone are re-priced. */
 export function requestFor(i: Item): EstimateItem {
   const item: EstimateItem = { description: i.description.trim() };
   if (i.carbs.trim()) item.carbs_g = Number(i.carbs);
-  const wordsMoved = !i.priced || i.priced.description !== i.description.trim();
-  if (!wordsMoved && i.rows.length) {
-    item.foods = i.rows.filter((r) => !r.removed).map((r) => ({ food: r.food, amount: r.amount }));
+  const kept = i.rows.filter((r) => !r.removed);
+  if (!wordsMoved(i) && kept.length) {
+    item.foods = kept.map((r) => ({ food: r.food, amount: r.amount }));
   }
   return item;
 }
 
 export function applyAnswer(i: Item, answer: MealEstimated | undefined, sent: Item): Item {
   const priced = { description: sent.description.trim(), carbs: sent.carbs.trim() };
-  const dropped = i.rows.some(edited) && wordsChanged(i);
+  const dropped = sent.rows.some(edited) && wordsMoved(sent) && sent.rows.length > 0;
   if (!answer || answer.foods.length === 0) {
     return { ...i, rows: [], priced, failed: NO_ESTIMATE, pricing: false, replaced: false };
   }

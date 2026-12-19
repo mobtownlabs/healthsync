@@ -22,6 +22,7 @@ import {
   applyAnswer,
   applyFailure,
   bodyFor,
+  isBlocked,
   isStale,
   openItem,
   requestFor,
@@ -119,6 +120,7 @@ export function MealReview({
 
   const busy = saving || items.some((i) => i.pricing);
   const stale = items.some(isStale);
+  const blocked = items.some(isBlocked);
 
   function problem(): string | null {
     if (items.some((i) => !i.description.trim())) return 'Describe each meal in a few words.';
@@ -209,6 +211,11 @@ export function MealReview({
               />
             </>
           ) : null}
+          {isBlocked(r) ? (
+            <AppText variant="small" tone="secondary">
+              Every food is removed. Undo one, or change the words and update the estimate.
+            </AppText>
+          ) : null}
           {r.replaced ? (
             <Notice message="Your food changes were replaced by the new estimate." />
           ) : null}
@@ -224,7 +231,7 @@ export function MealReview({
       ))}
       {error ? <ErrorBanner message={error} /> : null}
       <View style={styles.actions}>
-        {stale ? (
+        {blocked && !stale ? null : stale ? (
           <Button
             title="Update estimate"
             onPress={() => void update()}
