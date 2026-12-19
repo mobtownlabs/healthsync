@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import type { MealIn, MealRead, MealSuggestion } from '@/api/types';
+import { ApiError } from '@/api/client';
+import type { EstimateItem, MealEstimated, MealIn, MealRead, MealSuggestion } from '@/api/types';
 import { errorMessage } from '@/api/useApi';
 import { AppText, Button, DateTimeField, ErrorBanner, Notice, TextField } from '@/components/ui';
 import { localNowIso } from '@/lib/format';
@@ -9,7 +10,7 @@ import { namesATime } from '@/lib/mealText';
 import { space } from '@/theme';
 
 import { MealPhoto } from './MealPhoto';
-import { MealReview } from './MealReview';
+import { MealReview, asDraft } from './MealReview';
 
 /** What the form starts from. All of it is optional. */
 export type MealDraft = { description?: string; when?: string; carbsG?: number | null };
@@ -17,6 +18,8 @@ export type MealDraft = { description?: string; when?: string; carbsG?: number |
 /** The most the server takes (meals.py). */
 const MAX_DESCRIPTION = 500;
 const MAX_CARBS_G = 500;
+
+const noEstimate = () => Promise.reject(new ApiError('No estimate is available here.', 0, 'none'));
 
 /**
  * The time of a meal read from a sentence, next to the one in the form. What the words say wins.
@@ -43,6 +46,7 @@ export function MealForm({
   onSave,
   read,
   onSaveAll,
+  estimate = noEstimate,
   onCancel,
 }: {
   initial?: MealDraft;
@@ -51,6 +55,8 @@ export function MealForm({
   onSave: (body: MealIn) => Promise<void>;
   read?: (text: string) => Promise<MealRead[]>;
   onSaveAll?: (bodies: MealIn[], saved: () => void) => Promise<void>;
+  /** Prices meals for the check. Without it the check saves meals with no foods. */
+  estimate?: (items: EstimateItem[]) => Promise<MealEstimated[]>;
   onCancel: () => void;
 }) {
   const [description, setDescription] = useState(initial?.description ?? '');
@@ -135,7 +141,14 @@ export function MealForm({
   }
 
   if (found && onSaveAll) {
-    return <MealReview meals={found} onSave={onSaveAll} onBack={() => setFound(null)} />;
+    return (
+      <MealReview
+        meals={found.map(asDraft)}
+        estimate={estimate}
+        onSave={onSaveAll}
+        onBack={() => setFound(null)}
+      />
+    );
   }
 
   return (

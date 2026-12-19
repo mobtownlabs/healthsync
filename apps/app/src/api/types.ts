@@ -30,6 +30,8 @@ export type EstimateItem = Omit<S['EstimateItem'], 'carbs_g' | 'foods'> & {
   carbs_g?: number | null;
   foods?: S['FoodName'][] | null;
 };
+/** The foods and sums found for one meal. Empty foods and null totals when there is no estimate. */
+export type MealEstimated = S['MealEstimated'];
 /** What one day's meals add up to. */
 export type MealDay = S['MealDay'];
 /** A meal read out of a sentence, for the person to check. */
