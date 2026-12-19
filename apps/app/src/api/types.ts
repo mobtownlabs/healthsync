@@ -8,6 +8,9 @@ export type Dashboard = S['Dashboard'];
 export type Dose = S['Dose'];
 export type DoseLogged = S['DoseLogged'];
 
+/** One food of a meal, as estimated. */
+export type MealFood = S['MealFood'];
+
 /** A meal with the glucose around it, and what is sent to log one. */
 export type MealResponse = S['MealResponse'];
 export type MealIn = Omit<S['MealIn'], 'more_to_come' | 'timezone' | 'foods'> & {
