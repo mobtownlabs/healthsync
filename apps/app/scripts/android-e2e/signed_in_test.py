@@ -337,8 +337,8 @@ def say_two_meals(p: Phone) -> None:
     p.tap_on("Log a meal", "Meals")
     p.type_into(p.scroll_to("the description", lambda n: n.says("What you ate") and "EditText" in n.cls, "Meals"),
                 "Test eggs at 9 then test latte at 11 yesterday")
-    p.tap_on("Log meal", "Meals")
-    p.tap_on("Save 2 meals", "Meals")
+    p.tap_on("Read meal", "Meals")
+    p.tap_on("✓ Save 2 meals", "Meals")
     stored = p.wait_until("both meals with estimates on the server", lambda: (found := rows(
         "select detail, strftime('%H:%M', ts), est_kcal, est_foods from health_events where detail in ('Test eggs', 'Test latte') order by ts"
     )) and len(found) == 2 and all(m[2] for m in found) and found)

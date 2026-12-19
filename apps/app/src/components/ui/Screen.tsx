@@ -44,7 +44,7 @@ export function Screen({
 }) {
   const theme = useTheme();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
+  const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: true }), []);
   return (
     <SafeAreaView
       edges={['top', 'left', 'right']}

@@ -81,6 +81,10 @@ export function MealForm({
     setSuggestion({ ...next, used });
   }
 
+  /** Whether pressing the main button reads the text with Claude first, rather than saving it. */
+  const reads =
+    !!read && !!onSaveAll && description.trim() !== unread && namesATime(description.trim());
+
   async function save() {
     const grams = carbs.trim() ? Number(carbs) : null;
     if (!description.trim()) {
@@ -98,7 +102,7 @@ export function MealForm({
     setError(null);
     setSaving(true);
     const text = description.trim();
-    if (read && onSaveAll && text !== unread && namesATime(text)) {
+    if (read && reads) {
       try {
         const meals = await read(text);
         const [first, ...others] = meals;
@@ -184,10 +188,10 @@ export function MealForm({
       {error ? <ErrorBanner message={error} /> : null}
       <View style={styles.actions}>
         <Button
-          title={saveLabel}
+          title={reads ? 'Read meal' : saveLabel}
           onPress={() => void save()}
           loading={saving}
-          loadingTitle={read ? 'Working out the meal' : undefined}
+          loadingTitle={reads ? 'Reading your meal' : undefined}
         />
         <Button title="Cancel" variant="secondary" onPress={onCancel} disabled={saving} />
       </View>
