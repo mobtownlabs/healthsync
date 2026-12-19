@@ -30,15 +30,18 @@ def _line(i: int, meal: dict) -> str:
 
 
 def estimate(meals: list[dict]) -> list[list[dict] | None]:
-    """The checked foods of each meal, in order, or None for a meal Claude gave no valid foods for.
-    Raises MealHelpError."""
+    """The checked foods of each meal, in order, or None for a meal Claude gave no valid foods for, or
+    not as many as it was given. Raises MealHelpError."""
     prompt = "Meals, one per line as id: description:\n" + "\n".join(_line(i, m) for i, m in enumerate(meals))
     data = ask(TASK, estimate_throttle, meal_tags.NUTRITION_SYSTEM, meal_tags.NUTRITION_SCHEMA, prompt)
     found: dict[int, list[dict]] = {}
     for answer in data.get("meals") or []:
         ident = answer.get("id") if isinstance(answer, dict) else None
         if isinstance(ident, int) and not isinstance(ident, bool) and 0 <= ident < len(meals) and ident not in found:
-            if foods := meal_tags.check_foods(answer.get("foods")):
+            foods = meal_tags.check_foods(answer.get("foods"))
+            given = meals[ident].get("foods")
+            # Given foods come back as many, so a food the person removed never returns.
+            if foods and (not given or len(foods) == len(given)):
                 found[ident] = foods
     return [found.get(i) for i in range(len(meals))]
 

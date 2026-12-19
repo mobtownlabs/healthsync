@@ -78,6 +78,14 @@ def test_a_bad_answer_gives_no_estimate_for_that_meal(send, claude):
     assert second == {"foods": [], "totals": None}
 
 
+def test_given_foods_must_come_back_as_many(send, claude):
+    # A removed food must not come back: two given and three priced is no estimate for that meal.
+    claude.answer = {"meals": [{"id": 0, "foods": [food("Toast"), food("Latte"), food("Butter")]}]}
+    given = [{"food": "Toast", "amount": "2 slices"}, {"food": "Latte", "amount": "12 oz"}]
+    (meal,) = send([{"description": "Toast, latte and butter", "foods": given}]).json["meals"]
+    assert meal == {"foods": [], "totals": None}
+
+
 def test_no_key_is_400_and_the_daily_limit_is_429(two_users, claude, send):  # noqa: F811
     theirs = _h(_token(two_users)["access"])
     r = send([{"description": "Toast"}], theirs)
