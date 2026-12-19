@@ -163,6 +163,8 @@ def claude_says(system: str, prompt: str) -> dict:
         said = {"day": "yesterday", "minute": 0, "half": "am", "usual": "none", "carbs_g": None}
         return {"meals": [{"description": "Test eggs", "hour": 9, **said}, {"description": "Test latte", "hour": 11, **said}]}
     if "estimate the nutrition" in system:
+        with open("estimate-calls.log", "a") as log:  # in the server's folder, for the test to count
+            log.write("estimate\n")
         return {"meals": [{"id": i, "foods": [FOOD]} for i in ids]}
     if "sort food tags" in system:
         return {"tags": [{"tag": "test food", "group": "Test group"}]}
