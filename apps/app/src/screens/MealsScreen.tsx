@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ApiError, unwrap } from '@/api/client';
-import type { MealIn, MealInWire, MealPatchWire, MealResponse } from '@/api/types';
+import type { MealIn, MealPatchWire, MealResponse } from '@/api/types';
 import { errorMessage, useApi } from '@/api/useApi';
 import { useAuth } from '@/auth/AuthProvider';
 import { ChartHeading, ChartList, type AnySpec } from '@/charts';
@@ -82,7 +82,12 @@ export default function MealsScreen() {
   async function logMeal(body: MealIn) {
     const res = await unwrap(
       api.POST('/api/v1/meals', {
-        body: { ...body, more_to_come: false, timezone: phoneTimeZone() } as MealInWire,
+        body: {
+          ...body,
+          foods: body.foods ?? null,
+          more_to_come: false,
+          timezone: phoneTimeZone(),
+        },
       }),
     );
     // A second meal within 2 minutes is not stored. The form stays open and says so.
@@ -101,7 +106,7 @@ export default function MealsScreen() {
         const more_to_come = done < bodies.length - 1;
         const res = await unwrap(
           api.POST('/api/v1/meals', {
-            body: { ...body, more_to_come, timezone: phoneTimeZone() } as MealInWire,
+            body: { ...body, foods: body.foods ?? null, more_to_come, timezone: phoneTimeZone() },
           }),
         );
         if (!res.logged) throw new ApiError(res.message, 409, 'duplicate');
@@ -174,6 +179,21 @@ export default function MealsScreen() {
             saveLabel="Log meal"
             onSave={logMeal}
             onSaveAll={logMeals}
+            estimate={async (items) =>
+              (
+                await unwrap(
+                  api.POST('/api/v1/meals/estimate', {
+                    body: {
+                      meals: items.map((i) => ({
+                        ...i,
+                        carbs_g: i.carbs_g ?? null,
+                        foods: i.foods ?? null,
+                      })),
+                    },
+                  }),
+                )
+              ).meals
+            }
             read={async (text) =>
               (
                 await unwrap(

@@ -322,7 +322,8 @@ def log_a_meal(p: Phone) -> None:
     p.tap_on("Log a meal", "Meals")
     p.type_into(p.scroll_to("the description", lambda n: n.says("What you ate") and "EditText" in n.cls, "Meals"), "Test porridge")
     p.type_into(p.scroll_to("the carbs", lambda n: n.says("Carbs in grams (optional)") and "EditText" in n.cls, "Meals"), "33")
-    p.tap_on("Log meal", "Meals")
+    p.tap_on("Read meal", "Meals")
+    p.tap_on("✓ Save meal", "Meals")
     stored = p.wait_until("the meal on the server", lambda: rows(
         "select carbs_g, source from health_events where kind = 'meal' and detail = 'Test porridge'"))
     if stored != [(33.0, "app")]:
