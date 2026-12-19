@@ -21,10 +21,13 @@ export function MealFoods({
   foods,
   onChange,
   disabled,
+  countedCarbs = null,
 }: {
   foods: FoodRow[];
   onChange: (next: FoodRow[]) => void;
   disabled?: boolean;
+  /** Carbs the person counted. The total uses them in place of the foods' carbs, as the day does. */
+  countedCarbs?: number | null;
 }) {
   const theme = useTheme();
   const update = (key: number, change: (row: FoodRow) => FoodRow) =>
@@ -43,6 +46,21 @@ export function MealFoods({
   };
 
   const counted = foods.filter((r) => r.priced && !r.removed);
+  const sum = totals(counted);
+  const total =
+    countedCarbs === null
+      ? nutritionLine(sum)
+      : [
+          nutritionLine({ ...sum, carbs_g: null, protein_g: null, fat_g: null, fiber_g: null }),
+          `${grams(countedCarbs)} g carbs (counted)`,
+          nutritionLine({
+            kcal: null,
+            carbs_g: null,
+            protein_g: sum.protein_g,
+            fat_g: sum.fat_g,
+            fiber_g: sum.fiber_g,
+          }),
+        ].join(', ');
 
   return (
     <View>
@@ -145,7 +163,7 @@ export function MealFoods({
       </View>
       <View style={styles.total}>
         <AppText bold>Meal total</AppText>
-        <AppText>{nutritionLine(totals(counted))}</AppText>
+        <AppText>{total}</AppText>
       </View>
     </View>
   );

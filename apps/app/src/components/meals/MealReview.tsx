@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 
+import { ApiError } from '@/api/client';
 import type { EstimateItem, MealEstimated, MealIn } from '@/api/types';
 import { errorMessage } from '@/api/useApi';
 import {
@@ -34,6 +35,13 @@ export type { Draft } from './reviewState';
 
 const TITLE = 'Step 2 of 2: check and save';
 const MAX_CARBS_G = 500;
+
+/** The carbs the person typed, when they are a number that can be saved. */
+function countedCarbs(text: string): number | null {
+  if (!text.trim()) return null;
+  const g = Number(text);
+  return g >= 0 && g <= MAX_CARBS_G ? g : null;
+}
 
 /** A draft from a meal that was just read, with nothing priced yet. */
 export const asDraft = (m: {
@@ -91,11 +99,11 @@ export function MealReview({
       all.map((r) => (todo.some((t) => t.key === r.key) ? { ...r, pricing: true } : r)),
     );
     let answers: MealEstimated[] = [];
-    let failure: string | null = null;
+    let failure: { message: string; code: string | null } | null = null;
     try {
       answers = await estimate(todo.map(requestFor));
     } catch (err) {
-      failure = errorMessage(err);
+      failure = { message: errorMessage(err), code: err instanceof ApiError ? err.code : null };
     }
     setItems((all) =>
       all.map((r) => {
@@ -104,7 +112,7 @@ export function MealReview({
         const sent = todo[at] as Item;
         return failure === null
           ? applyAnswer(r, answers[at], sent)
-          : applyFailure(r, failure, sent);
+          : applyFailure(r, failure.message, sent, failure.code);
       }),
     );
   }
@@ -201,13 +209,14 @@ export function MealReview({
               {r.failed}
             </AppText>
           ) : null}
-          {r.rows.length && !r.failed ? (
+          {r.rows.length ? (
             <>
               {r.was ? <AppText variant="small">{`Was ${nutritionLine(r.was)}`}</AppText> : null}
               <MealFoods
                 foods={r.rows}
                 onChange={(next) => change(r.key, { rows: next })}
                 disabled={busy}
+                countedCarbs={countedCarbs(r.carbs)}
               />
             </>
           ) : null}

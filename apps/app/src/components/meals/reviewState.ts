@@ -16,10 +16,24 @@ export type Draft = {
   needsEstimate?: boolean;
   /** The total before, shown above the new one when a meal is estimated again. */
   was?: Totals | null;
+  /** A meal that is already saved. A failed estimate keeps its last good foods when its words are the same. */
+  existing?: boolean;
+  /** The saved foods of a meal priced again on open, kept when that estimate fails. */
+  fallback?: MealFood[];
+  /** Why there are no numbers, when the estimate failed before the check opened. */
+  failed?: string;
 };
 
 export const AFTER_SAVING = ' It will be estimated after saving.';
-export const NO_ESTIMATE = `No estimate for this meal.${AFTER_SAVING}`;
+export const KEEPS_NUMBERS = ' The meal keeps the numbers shown.';
+const NONE_BACK = 'No estimate for this meal.';
+export const NO_ESTIMATE = `${NONE_BACK}${AFTER_SAVING}`;
+
+/** Why an estimate failed, and what happens next. With no key the server's message says it all. */
+export function failureText(message: string, code: string | null, kept: boolean): string {
+  if (code === 'no_api_key') return message;
+  return message + (kept ? KEEPS_NUMBERS : AFTER_SAVING);
+}
 
 export type Item = {
   key: number;
@@ -30,12 +44,15 @@ export type Item = {
   rows: FoodRow[];
   /** The words and carbs the rows were priced from, or null when they have not been priced. */
   priced: { description: string; carbs: string } | null;
-  /** Why there are no numbers, when the estimate failed. */
+  /** Why the estimate failed, and whether the meal keeps the numbers shown. */
   failed: string | null;
   pricing: boolean;
   /** True when the last update dropped food edits made before it. */
   replaced: boolean;
   was?: Totals | null;
+  existing: boolean;
+  /** The saved foods and the words they were priced from, kept when a new estimate of them fails. */
+  fallback: { description: string; foods: MealFood[] } | null;
 };
 
 export function openItem(d: Draft, key: number): Item {
@@ -48,7 +65,13 @@ export function openItem(d: Draft, key: number): Item {
     failed: null,
     replaced: false,
     was: d.was,
+    existing: !!d.existing,
+    fallback: d.fallback?.length ? { description: d.description.trim(), foods: d.fallback } : null,
   };
+  if (d.failed) {
+    const priced = { description: d.description.trim(), carbs: d.carbs.trim() };
+    return { ...base, rows: [], priced, failed: d.failed, pricing: false };
+  }
   if (d.foods === null) {
     return { ...base, rows: [], priced: null, pricing: true };
   }
@@ -75,7 +98,7 @@ const wordsMoved = (i: Item) => !i.priced || i.priced.description !== i.descript
 
 /** Every food of a current estimate is removed, so there is nothing to save as it is. */
 export const isBlocked = (i: Item) =>
-  !i.pricing && !i.failed && !isStale(i) && i.rows.length > 0 && i.rows.every((r) => r.removed);
+  !i.pricing && !isStale(i) && i.rows.length > 0 && i.rows.every((r) => r.removed);
 
 /** What to send to price this meal again. Words that changed start over, foods alone are re-priced. */
 export function requestFor(i: Item): EstimateItem {
@@ -91,9 +114,8 @@ export function requestFor(i: Item): EstimateItem {
 export function applyAnswer(i: Item, answer: MealEstimated | undefined, sent: Item): Item {
   const priced = { description: sent.description.trim(), carbs: sent.carbs.trim() };
   const dropped = sent.rows.some(edited) && wordsMoved(sent) && sent.rows.length > 0;
-  if (!answer || answer.foods.length === 0) {
-    return { ...i, rows: [], priced, failed: NO_ESTIMATE, pricing: false, replaced: false };
-  }
+  // No foods back is a failure too, so a saved meal keeps its numbers.
+  if (!answer || answer.foods.length === 0) return applyFailure(i, NONE_BACK, sent);
   return {
     ...i,
     rows: rowsFrom(answer.foods),
@@ -104,15 +126,40 @@ export function applyAnswer(i: Item, answer: MealEstimated | undefined, sent: It
   };
 }
 
-export function applyFailure(i: Item, message: string, sent: Item): Item {
+/**
+ * The estimate call failed. A saved meal whose words are the same keeps its last good foods, with
+ * typed amounts back as they were priced, so what is saved is what is shown. Otherwise there are no
+ * numbers, and the meal is estimated after saving.
+ */
+export function applyFailure(
+  i: Item,
+  message: string,
+  sent: Item,
+  code: string | null = null,
+): Item {
+  const priced = { description: sent.description.trim(), carbs: sent.carbs.trim() };
+  const rows = i.existing ? keptRows(i, sent) : null;
   return {
     ...i,
-    rows: [],
-    priced: { description: sent.description.trim(), carbs: sent.carbs.trim() },
-    failed: message + AFTER_SAVING,
+    rows: rows ?? [],
+    priced,
+    failed: failureText(message, code, rows !== null),
     pricing: false,
     replaced: false,
   };
+}
+
+function keptRows(i: Item, sent: Item): FoodRow[] | null {
+  if (sent.rows.some((r) => !r.removed)) {
+    if (wordsMoved(sent)) return null;
+    return sent.rows.map((r) =>
+      r.priced ? r : { ...r.base, key: r.key, base: r.base, removed: r.removed, priced: true },
+    );
+  }
+  if (sent.rows.length === 0 && i.fallback?.description === sent.description.trim()) {
+    return rowsFrom(i.fallback.foods);
+  }
+  return null;
 }
 
 /** The body to save. Foods go with it only when the estimate is current, never stale numbers. */
@@ -123,7 +170,8 @@ export function bodyFor(i: Item): MealIn {
     carbs_g: i.carbs.trim() ? Number(i.carbs) : null,
   };
   const kept = i.rows.filter((r) => !r.removed);
-  if (!i.failed && !isStale(i) && kept.length) {
+  // Rows that stay after a failure are the last good estimate, so they are sent too.
+  if (!isStale(i) && kept.length) {
     body.foods = kept.map((r) => ({
       food: r.food,
       amount: r.amount,

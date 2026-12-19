@@ -139,6 +139,22 @@ describe('MealReview', () => {
     expect(onSave.mock.calls[0]?.[0][0]).not.toHaveProperty('foods');
   });
 
+  it('with no key, the check shows the server message alone', async () => {
+    const message =
+      'Estimating calories needs your own Anthropic API key. Add one on the Profile page, or save it without an estimate.';
+    const estimate = async (): Promise<MealEstimated[]> => {
+      throw new ApiError(message, 400, 'no_api_key');
+    };
+    await open([draft()], estimate);
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.getByText('✓ Save meal')).toBeTruthy();
+  });
+
+  it('counted carbs show in the meal total', async () => {
+    await open([draft({ carbs: '40', foods: FOODS })], jest.fn());
+    expect(await screen.findByText(/^440 calories, 40 g carbs \(counted\)/)).toBeTruthy();
+  });
+
   it('a meal with no foods back is saved without foods', async () => {
     await open([draft()], async () => [{ foods: [], totals: null }]);
     expect(

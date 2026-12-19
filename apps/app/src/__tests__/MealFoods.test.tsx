@@ -53,6 +53,15 @@ describe('MealFoods', () => {
     expect(screen.getByText(/^620 calories/)).toBeTruthy();
   });
 
+  it('the total uses the counted carbs when there are some, and the foods keep theirs', async () => {
+    await render(<MealFoods foods={rowsFrom(FOODS)} onChange={jest.fn()} countedCarbs={33} />);
+    expect(
+      screen.getByText('620 calories, 33 g carbs (counted), 26 g protein, 0 g fat, 0 g fiber'),
+    ).toBeTruthy();
+    expect(screen.getByText('5 g protein · 33 g carbs')).toBeTruthy();
+    expect(screen.getByText('12 g protein · 1 g carbs')).toBeTruthy();
+  });
+
   it('✕ removes a food and Undo brings it back', async () => {
     await setup();
     await fireEvent.press(screen.getByLabelText('Remove Butter'));

@@ -49,6 +49,13 @@ def estimate_calls() -> int:
     return len(log.read_text().split()) if log.exists() else 0
 
 
+def one_estimate(p: Phone, asked: int, when: str) -> None:
+    """The fake Claude was asked for one estimate since `asked`, waiting for its log to catch up."""
+    p.wait_until("the estimate call in the fake Claude's log", lambda: estimate_calls() >= asked + 1)
+    if estimate_calls() != asked + 1:
+        raise Failed(f"the fake Claude priced the meal {estimate_calls() - asked} times {when}, not once")
+
+
 def first(nodes: list[Node], *labels: str, pkg: str = "") -> Node | None:
     return next((n for label in labels for n in nodes if n.says(label) and n.enabled and n.pkg.startswith(pkg)), None)
 
@@ -333,8 +340,7 @@ def log_a_meal(p: Phone) -> None:
     # The check shows the food and its calories before anything is saved.
     p.scroll_to("the food in the check", lambda n: n.says("Test food"), "Meals")
     p.scroll_to("its calories", lambda n: n.says("300 cal"), "Meals")
-    if estimate_calls() != asked + 1:
-        raise Failed(f"the fake Claude priced the meal {estimate_calls() - asked} times before the save, not once")
+    one_estimate(p, asked, "before the save")
     if rows("select 1 from health_events where detail = 'Test porridge'"):
         raise Failed("the meal was saved before it was checked")
     p.tap_on("Remove Test food", "Meals")
@@ -379,14 +385,14 @@ def redo_estimate(p: Phone) -> None:
     p.tap_on("Redo estimate", "Meals")
     p.scroll_to("the check", lambda n: n.says("Check and save"), "Meals")
     p.scroll_to("the food in the check", lambda n: n.says("Test food"), "Meals")
-    p.scroll_to("its calories", lambda n: n.says("300 cal"), "Meals")
-    if estimate_calls() != asked + 1:
-        raise Failed(f"the fake Claude priced the meal {estimate_calls() - asked} times, not once")
+    # The fake Claude gives 320 the second time a meal is priced, so the new estimate is the one saved.
+    p.scroll_to("its new calories", lambda n: n.says("320 cal"), "Meals")
+    one_estimate(p, asked, "for Redo")
     p.tap_on("✓ Save meal", "Meals")
     p.wait_until("the check to close", lambda: not first(p.nodes(), "✓ Save meal", pkg=APP))
     stored = p.wait_until("the meal on the server", lambda: rows(
-        "select est_kcal, est_foods from health_events where kind = 'meal' and detail = 'Test porridge'"))
-    if stored[0][0] != 300.0 or "Test food" not in stored[0][1]:
+        "select est_kcal, est_foods from health_events where kind = 'meal' and detail = 'Test porridge' and est_kcal = 320"))
+    if stored[0][0] != 320.0 or "Test food" not in stored[0][1]:
         raise Failed(f"the server stored {stored}")
     p.no_error_banner("Meals")
 

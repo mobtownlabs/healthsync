@@ -55,6 +55,8 @@ describe('stepAmount', () => {
     ['1.2 cups', -1, '½ cup'],
     ['1.1 oz', -1, '½ oz'],
     ['1.5 oz', -1, '½ oz'],
+    ['2 hummus', -1, '1 hummus'],
+    ['2 asparagus', -1, '1 asparagus'],
   ];
   it.each(cases)('%s %i gives %s', (amount, dir, want) => {
     expect(stepAmount(amount, dir)).toBe(want);

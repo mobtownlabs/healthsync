@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import type { EstimateItem, MealEstimated, MealFood, MealIn, MealResponse } from '@/api/types';
+import { ApiError } from '@/api/client';
 import { errorMessage } from '@/api/useApi';
 import { AppText, Button, ErrorBanner, TextField } from '@/components/ui';
 import { totals } from '@/lib/foods';
 import { space } from '@/theme';
 
 import { MealReview, type Draft } from './MealReview';
+import { failureText, NO_ESTIMATE } from './reviewState';
 
 /** What can be done to a meal logged here. */
 export type MealMode = 'edit' | 'add' | 'redo';
@@ -22,6 +24,7 @@ const base = (m: MealResponse) => ({
   when: m.ts.slice(0, 16),
   sure: true,
   carbs: m.carbs_g === null ? '' : String(m.carbs_g),
+  existing: true,
 });
 
 /** The total the meal has now, or null when it has no estimate. */
@@ -42,8 +45,13 @@ export const editDraft = (m: MealResponse): Draft =>
     ? { ...base(m), foods: m.est_foods }
     : { ...base(m), foods: [], needsEstimate: true };
 
-/** The meal's own words, priced again on open, next to the total it has now. */
-export const redoDraft = (m: MealResponse): Draft => ({ ...base(m), foods: null, was: wasOf(m) });
+/** The meal's own words, priced again on open, next to the total it has now. If that fails it keeps its foods. */
+export const redoDraft = (m: MealResponse): Draft => ({
+  ...base(m),
+  foods: null,
+  was: wasOf(m),
+  fallback: m.est_foods,
+});
 
 /** The meal with more words. With saved foods the new ones are added to them, otherwise all are priced. */
 export const addDraft = (m: MealResponse, added: string, foods: MealFood[] | null): Draft => ({
@@ -51,6 +59,14 @@ export const addDraft = (m: MealResponse, added: string, foods: MealFood[] | nul
   description: `${m.description}, ${added}`,
   foods: foods === null ? null : [...m.est_foods, ...foods],
   was: foods === null ? undefined : (wasOf(m) ?? totals(m.est_foods)),
+});
+
+/** The meal with more words that could not be priced. It is saved without foods and estimated later. */
+export const addFailedDraft = (m: MealResponse, added: string, failed: string): Draft => ({
+  ...base(m),
+  description: `${m.description}, ${added}`,
+  foods: [],
+  failed,
 });
 
 /**
@@ -130,10 +146,15 @@ function AddToMeal({
     setReading(true);
     try {
       const [answer] = await estimate([{ description: added }]);
-      if (!answer?.foods.length) return setError('That could not be priced. Try different words.');
-      setDraft(addDraft(meal, added, answer.foods));
+      // With nothing priced, the check still opens, and the whole meal is estimated after saving.
+      setDraft(
+        answer?.foods.length
+          ? addDraft(meal, added, answer.foods)
+          : addFailedDraft(meal, added, NO_ESTIMATE),
+      );
     } catch (err) {
-      setError(errorMessage(err));
+      const code = err instanceof ApiError ? err.code : null;
+      setDraft(addFailedDraft(meal, added, failureText(errorMessage(err), code, false)));
     } finally {
       setReading(false);
     }

@@ -75,7 +75,8 @@ function singularWord(word: string): string {
     return `${word.slice(0, -3)}y`;
   }
   if (/(ch|sh|x|ss)es$/.test(w) || /[^aeiou]oes$/.test(w)) return word.slice(0, -2);
-  if (w.endsWith('s') && !w.endsWith('ss')) return word.slice(0, -1);
+  // hummus, asparagus, glass: the s is part of the word.
+  if (w.endsWith('s') && !/(ss|us)$/.test(w)) return word.slice(0, -1);
   return word;
 }
 

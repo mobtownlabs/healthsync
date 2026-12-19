@@ -76,6 +76,18 @@ describe('applyAnswer', () => {
     expect(out.rows.every((r) => r.priced && !r.removed)).toBe(true);
   });
 
+  it('keeps the foods of a saved meal when no foods come back for its same words', () => {
+    const i = open({ existing: true });
+    const rows = i.rows.map((r) => (r.key === 1 ? { ...r, amount: 'a lot', priced: false } : r));
+    const sent = { ...i, rows };
+    const out = applyAnswer(sent, { foods: [], totals: null }, sent);
+    expect(out.failed).toBe('No estimate for this meal. The meal keeps the numbers shown.');
+    expect(bodyFor(out).foods?.map((f) => [f.food, f.amount, f.kcal])).toEqual([
+      ['Eggs', '2 large', 180],
+      ['Toast', '1 slice', 160],
+    ]);
+  });
+
   it('treats an empty answer as no estimate', () => {
     const i = open();
     const out = applyAnswer(i, { foods: [], totals: null }, i);
@@ -121,5 +133,12 @@ describe('isBlocked', () => {
     expect(isBlocked({ ...i, rows })).toBe(true);
     expect(isBlocked({ ...i, rows, description: 'Oatmeal' })).toBe(false);
     expect(isBlocked(i)).toBe(false);
+  });
+
+  it('is true when every kept food is removed after a failed estimate', () => {
+    const i = open({ existing: true });
+    const out = applyFailure(i, 'The daily limit is used up.', i, '429');
+    expect(out.failed).toBe('The daily limit is used up. The meal keeps the numbers shown.');
+    expect(isBlocked({ ...out, rows: out.rows.map((r) => ({ ...r, removed: true })) })).toBe(true);
   });
 });

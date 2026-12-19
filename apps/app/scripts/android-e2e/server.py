@@ -154,6 +154,17 @@ def proxy(port: int, web_port: int, mcp_port: int) -> ThreadingHTTPServer:
 
 
 FOOD = {"food": "Test food", "amount": "1 cup", "kcal": 300, "carbs_g": 30, "protein_g": 20, "fat_g": 10, "fiber_g": 5}
+PRICED: set[str] = set()  # meals priced before, by description, so a second estimate shows it is new
+PRICED_LOCK = threading.Lock()
+
+
+def priced_food(line: str) -> dict:
+    """300 calories the first time a meal is priced, 320 every time after, so Redo can be told apart."""
+    words = re.split(r" \(logged carbs |\. Use exactly ", line)[0]
+    with PRICED_LOCK:
+        again = words in PRICED
+        PRICED.add(words)
+    return {**FOOD, "kcal": 320} if again else FOOD
 
 
 def claude_says(system: str, prompt: str) -> dict:
@@ -165,7 +176,8 @@ def claude_says(system: str, prompt: str) -> dict:
     if "estimate the nutrition" in system:
         with open("estimate-calls.log", "a") as log:  # in the server's folder, for the test to count
             log.write("estimate\n")
-        return {"meals": [{"id": i, "foods": [FOOD]} for i in ids]}
+        lines = re.findall(r"^(\d+): (.*)$", prompt, re.M)
+        return {"meals": [{"id": int(i), "foods": [priced_food(line)]} for i, line in lines]}
     if "sort food tags" in system:
         return {"tags": [{"tag": "test food", "group": "Test group"}]}
     return {"meals": [{"id": i, "tags": ["test food"]} for i in ids]}

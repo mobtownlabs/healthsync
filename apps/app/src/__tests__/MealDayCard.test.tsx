@@ -90,7 +90,11 @@ const TOTAL = {
 
 type Call = { method: string; path: string; body: any };
 
-async function renderCard({ priced = [OATMEAL, BERRIES, BANANA], failEstimate = '' } = {}) {
+async function renderCard({
+  priced = [OATMEAL, BERRIES, BANANA],
+  failEstimate = '',
+  failCode = 'x',
+} = {}) {
   const calls: Call[] = [];
   const onChange = jest.fn(async (_id: number, _body: MealIn) => ({
     est_kcal: 335 as number | null,
@@ -107,7 +111,7 @@ async function renderCard({ priced = [OATMEAL, BERRIES, BANANA], failEstimate = 
         headers: { 'Content-Type': 'application/json' },
       });
     if (url.pathname === '/api/v1/meals/estimate') {
-      if (failEstimate) return reply({ error: { code: 'x', message: failEstimate } }, 429);
+      if (failEstimate) return reply({ error: { code: failCode, message: failEstimate } }, 429);
       const meals = (JSON.parse(text).meals as unknown[]).map(() => ({
         foods: priced,
         totals: { kcal: 335, carbs_g: 72, protein_g: 8, fat_g: 3, fiber_g: 13 },
@@ -210,13 +214,92 @@ describe('MealDayCard actions', () => {
     expect(body.foods?.map((f) => f.food)).toEqual(['Oatmeal', 'Berries', 'Banana']);
   });
 
-  it('Add to this meal shows why when the new words cannot be priced, and opens no check', async () => {
-    await renderCard({ failEstimate: 'The daily limit is used up.' });
+  it('Add to this meal opens the check with the combined words when the estimate fails', async () => {
+    const { calls, onChange } = await renderCard({ failEstimate: 'The daily limit is used up.' });
     await fireEvent.press(meal(5).getByText('Add to this meal'));
     await fireEvent.changeText(screen.getByLabelText('What else did you have?'), 'a banana');
     await fireEvent.press(screen.getByText('Read meal'));
-    expect(await screen.findByText('The daily limit is used up.')).toBeTruthy();
-    expect(screen.queryByTestId('meal-review')).toBeNull();
+    expect(
+      await screen.findByText('The daily limit is used up. It will be estimated after saving.'),
+    ).toBeTruthy();
+    expect(screen.getByTestId('meal-review')).toBeTruthy();
+    expect(screen.getByLabelText('What you ate').props.value).toBe(
+      'Oatmeal with berries, a banana',
+    );
+    expect(screen.queryByText('Oatmeal')).toBeNull();
+    await fireEvent.press(screen.getByText('✓ Save meal'));
+    expect(await screen.findByText('Meal changed. 335 calories.')).toBeTruthy();
+    expect(estimates(calls)).toHaveLength(1);
+    const [, body] = onChange.mock.calls[0] as [number, MealIn];
+    expect(body.description).toBe('Oatmeal with berries, a banana');
+    expect(body).not.toHaveProperty('foods');
+  });
+
+  it('Edit, a typed amount and a failed estimate save the foods shown before', async () => {
+    const { onChange } = await renderCard({ failEstimate: 'The daily limit is used up.' });
+    await fireEvent.press(meal(5).getByText('Edit'));
+    await fireEvent.changeText(screen.getByLabelText('Amount of Berries'), 'a handful');
+    await fireEvent.press(screen.getByLabelText('Remove Oatmeal'));
+    await fireEvent.press(screen.getByText('Update estimate'));
+    expect(
+      await screen.findByText('The daily limit is used up. The meal keeps the numbers shown.'),
+    ).toBeTruthy();
+    expect(screen.getByDisplayValue('1 cup')).toBeTruthy();
+    expect(screen.getByText('Oatmeal removed')).toBeTruthy();
+    await fireEvent.press(screen.getByText('✓ Save meal'));
+    await screen.findByText('Meal changed. 335 calories.');
+    const [, body] = onChange.mock.calls[0] as [number, MealIn];
+    expect(body.description).toBe('Oatmeal with berries');
+    expect(body.foods).toEqual([BERRIES]);
+  });
+
+  it('Edit with new words and a failed estimate saves without foods', async () => {
+    const { onChange } = await renderCard({ failEstimate: 'The daily limit is used up.' });
+    await fireEvent.press(meal(5).getByText('Edit'));
+    await fireEvent.changeText(screen.getByLabelText('What you ate'), 'Oatmeal with honey');
+    await fireEvent.press(screen.getByText('Update estimate'));
+    expect(
+      await screen.findByText('The daily limit is used up. It will be estimated after saving.'),
+    ).toBeTruthy();
+    expect(screen.queryByText('Berries')).toBeNull();
+    await fireEvent.press(screen.getByText('✓ Save meal'));
+    await screen.findByText('Meal changed. 335 calories.');
+    const [, body] = onChange.mock.calls[0] as [number, MealIn];
+    expect(body.description).toBe('Oatmeal with honey');
+    expect(body).not.toHaveProperty('foods');
+  });
+
+  it('a failed Redo keeps the saved foods', async () => {
+    const { onChange } = await renderCard({ failEstimate: 'The daily limit is used up.' });
+    await fireEvent.press(meal(5).getByText('Redo estimate'));
+    expect(
+      await screen.findByText('The daily limit is used up. The meal keeps the numbers shown.'),
+    ).toBeTruthy();
+    expect(screen.getByText('Oatmeal')).toBeTruthy();
+    await fireEvent.press(screen.getByText('✓ Save meal'));
+    await screen.findByText('Meal changed. 335 calories.');
+    const [, body] = onChange.mock.calls[0] as [number, MealIn];
+    expect(body.foods).toEqual([OATMEAL, BERRIES]);
+  });
+
+  it('a failed Redo of a meal with no saved foods saves without foods', async () => {
+    const { onChange } = await renderCard({ failEstimate: 'The daily limit is used up.' });
+    await fireEvent.press(meal(6).getByText('Redo estimate'));
+    expect(
+      await screen.findByText('The daily limit is used up. It will be estimated after saving.'),
+    ).toBeTruthy();
+    await fireEvent.press(screen.getByText('✓ Save meal'));
+    await screen.findByText('Meal changed. 335 calories.');
+    expect(onChange.mock.calls[0]?.[1]).not.toHaveProperty('foods');
+  });
+
+  it('with no key, Add opens the check with the server message alone', async () => {
+    await renderCard({ failEstimate: 'Add a key on the Profile page.', failCode: 'no_api_key' });
+    await fireEvent.press(meal(5).getByText('Add to this meal'));
+    await fireEvent.changeText(screen.getByLabelText('What else did you have?'), 'a banana');
+    await fireEvent.press(screen.getByText('Read meal'));
+    expect(await screen.findByText('Add a key on the Profile page.')).toBeTruthy();
+    expect(screen.getByTestId('meal-review')).toBeTruthy();
   });
 
   it('Add to a meal with no saved foods prices the combined words', async () => {
