@@ -164,8 +164,20 @@ These would make this a failure even if it technically works.
 2. **A stale estimate.** While the estimate is out of date, the main button is "Update estimate" and
    ✓ Save is hidden. Saving without numbers is offered only when the estimate call failed. It then
    sends no `foods`, and the server estimates after saving, as now. Stale numbers are never sent.
-3. **Removing a food** needs no Claude call. The app takes it out and the totals drop at once. A
-   changed amount needs "Update estimate". The server always adds up the foods it stores itself.
+3. **Editing foods in the check** (owner's request, Dec 19, see the mockups below).
+   - Each food row shows its name, calories, protein and carbs, an **✕** to remove it, and its
+     amount between **−** and **+**.
+   - ✕ removes the food at once, with no Claude call. A "Butter removed, Undo" line takes its place
+     until the check is saved or closed. Totals drop at once.
+   - − and + work when the amount starts with a number ("2 large", "1 slice", "12 oz"). They step by
+     1, or by ½ at 1 and below, never under ½. The food's nutrients scale in proportion at once, with
+     no Claude call, and the check stays savable. Amounts read naturally ("1 slice" becomes
+     "2 slices", "1 tbsp" becomes "2 tbsp").
+   - Tapping the amount lets the person type any amount ("a handful", "16 oz, oat milk"). That food
+     shows "not priced", and the main button becomes "Update estimate", which re-prices the edited
+     foods. Amounts without a leading number have no − or +.
+   - The server always adds up the foods it stores itself.
+   - Mockups: `docs/superpowers/specs/2026-12-19-meal-check-mockups.png`.
 4. **PATCH with only `foods`** is a change. It replaces the estimate, and on a meal joined to
    Clarity it sets the `edited` flag, so a later re-import leaves the approved foods alone.
 5. **Several meals in one check** save in order, as now. Each saved meal leaves the check. If one is
@@ -179,7 +191,6 @@ These would make this a failure even if it technically works.
 
 ## Left to the builder
 
-- The exact layout of food rows, and whether the amount is edited inline or after a tap.
 - The daily limit for estimates.
 - How "Was" and the old total are shown in Redo estimate.
 - Component split, for example a `MealFoods` component used by the check and the day card.
