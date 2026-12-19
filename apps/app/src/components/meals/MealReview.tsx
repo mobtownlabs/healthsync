@@ -1,12 +1,21 @@
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 
 import type { MealIn, MealRead } from '@/api/types';
 import { errorMessage } from '@/api/useApi';
-import { AppText, Button, DateTimeField, ErrorBanner, TextField } from '@/components/ui';
+import {
+  AppText,
+  Button,
+  DateTimeField,
+  ErrorBanner,
+  TextField,
+  useScrollToTop,
+} from '@/components/ui';
 import { localNowIso } from '@/lib/format';
 import { sameTime } from '@/lib/mealText';
-import { space } from '@/theme';
+import { radius, space, useTheme } from '@/theme';
+
+const TITLE = 'Step 2 of 2: check and save';
 
 type Row = { key: number; description: string; when: string; sure: boolean; carbs: string };
 
@@ -24,6 +33,12 @@ export function MealReview({
   onSave: (bodies: MealIn[], saved: () => void) => Promise<void>;
   onBack: () => void;
 }) {
+  const theme = useTheme();
+  const scrollToTop = useScrollToTop();
+  useEffect(() => {
+    scrollToTop();
+    AccessibilityInfo.announceForAccessibility(TITLE);
+  }, [scrollToTop]);
   const [rows, setRows] = useState<Row[]>(() =>
     meals.map((m, key) => ({
       key,
@@ -62,7 +77,13 @@ export function MealReview({
   }
 
   return (
-    <View style={styles.wrap} testID="meal-review">
+    <View
+      style={[styles.wrap, { backgroundColor: theme.seriesBand, borderColor: theme.series }]}
+      testID="meal-review"
+    >
+      <AppText variant="heading" bold accessibilityRole="header">
+        {TITLE}
+      </AppText>
       <AppText>Check what was understood, then save.</AppText>
       {rows.map((r) => (
         <View key={r.key} style={styles.row} testID={`meal-review-${r.key}`}>
@@ -102,7 +123,8 @@ export function MealReview({
       {error ? <ErrorBanner message={error} /> : null}
       <View style={styles.actions}>
         <Button
-          title={rows.length === 1 ? 'Save meal' : `Save ${rows.length} meals`}
+          title={rows.length === 1 ? '✓ Save meal' : `✓ Save ${rows.length} meals`}
+          variant="confirm"
           onPress={() => void save()}
           loading={saving}
           loadingTitle="Saving and estimating calories"
@@ -114,7 +136,7 @@ export function MealReview({
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: space.lg },
+  wrap: { gap: space.lg, borderWidth: 1, borderRadius: radius.md, padding: space.md },
   row: { gap: space.sm },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md },
 });
