@@ -242,3 +242,30 @@ def test_calls_are_limited_per_person(web, two_users, claude, send, monkeypatch)
     later = datetime.now().timestamp() + 86401
     monkeypatch.setattr("healthsync.security.time.time", lambda: later)
     assert meal_photo.photo_throttle.blocked("user 1") is False
+
+
+@pytest.mark.parametrize(("said", "kept"), [
+    ("Burger, partly eaten, with fries", "Burger with fries"),
+    ("Partly eaten burger with fries", "Burger with fries"),
+    ("Half-eaten slice of pepperoni pizza", "Slice of pepperoni pizza"),
+    ("Grilled chicken with a few bites taken out, white rice", "Grilled chicken, white rice"),
+    ("Sandwich with a bite taken, glass of milk", "Sandwich, glass of milk"),
+    ("Bitten apple and a coffee", "Apple and a coffee"),
+    ("Pasta with meat sauce (partially eaten)", "Pasta with meat sauce"),
+    ("Burger and fries, both partly eaten", "Burger and fries"),
+    ("Salad, some already eaten, iced tea", "Salad, iced tea"),
+    ("Half a bagel with cream cheese", "Half a bagel with cream cheese"),
+    ("Half serving of pasta, 2 eggs", "Half serving of pasta, 2 eggs"),
+    ("Two fried eggs, toast with butter", "Two fried eggs, toast with butter"),
+    ("Coffee, and a muffin", "Coffee, and a muffin"),
+])
+def test_as_served(said, kept):
+    assert meal_photo.as_served(said) == kept
+
+
+def test_a_started_meal_is_described_as_served(send, claude):
+    claude.answer = {**GOOD, "description": "Burger, partly eaten, with fries"}
+    r = send(photo())
+    assert r.status_code == 200, r.text
+    assert r.json["description"] == "Burger with fries"
+    assert "as it was served" in claude.calls[0]["system"]
