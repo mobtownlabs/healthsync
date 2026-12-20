@@ -113,3 +113,15 @@ def test_when_claude_cannot_answer(send, claude, error, status, code):
     claude.answer = error
     r = send([{"description": "Toast"}])
     assert (r.status_code, r.json["error"]["code"]) == (status, code)
+
+
+def test_a_blank_food_name_is_400(send, claude):
+    for name in ("", "   "):
+        assert send([{"description": "Toast", "foods": [{"food": name, "amount": "1"}]}]).status_code == 400
+    assert send([{"description": "Toast", "foods": [{"food": "Toast", "amount": ""}]}]).status_code == 200  # an empty amount is allowed
+
+
+def test_a_refused_key_is_400_api_key_refused(send, claude):
+    claude.answer = _status(anthropic.AuthenticationError, 401)
+    r = send([{"description": "Toast"}])
+    assert (r.status_code, r.json["error"]["code"]) == (400, "api_key_refused")

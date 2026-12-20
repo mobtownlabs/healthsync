@@ -44,6 +44,7 @@ from healthsync import (
     queries,
     schedules,
     tenancy,
+    timefmt,
     uploads,
 )
 from healthsync import meals as meal_log
@@ -561,7 +562,7 @@ class MealFoodIn(Strict):
     """A food the person approved. The server checks the list as a whole (1 to 12 foods, no negative numbers,
     sums a real meal could have) and answers 400 "Check the foods" when it is wrong."""
 
-    food: str = Field(max_length=100)
+    food: str = Field(max_length=100, pattern=r"\S")
     amount: str = Field(max_length=60)
     kcal: float
     carbs_g: float
@@ -631,7 +632,7 @@ class MealTextIn(Strict):
 
 
 class FoodName(Strict):
-    food: str = Field(max_length=100)
+    food: str = Field(max_length=100, pattern=r"\S")
     amount: str = Field(max_length=60)
 
 
@@ -689,6 +690,8 @@ class DoseIn(Strict):
     when: datetime = Field(description="Local time, e.g. 2026-12-05T08:00")
     dose_mg: float | None = Field(None, ge=0)
     note: str = Field("", max_length=500)
+    timezone: PhoneZone = Field(None, description="The time zone the phone is in, such as Asia/Tokyo. A local time sent is on its clock, "
+                                                  "and the dose is saved at the same moment on the profile's clock. Default the profile's zone")
 
 
 class DoseLogged(BaseModel):
@@ -1337,7 +1340,11 @@ def log_dose(uid, session, body: DoseIn):
     added and duplicate is true."""
     try:
         with session_scope() as s:
-            return queries.log_dose(s, body.drug, body.when.replace(tzinfo=None), body.dose_mg, body.note, "app")
+            when = _on_phone_clock(body.model_dump())["when"]
+            if body.timezone and when.tzinfo is not None:
+                when = when.astimezone(timefmt.tz())
+            when = when.replace(tzinfo=None)
+            return queries.log_dose(s, body.drug, when, body.dose_mg, body.note, "app")
     except ValueError as exc:
         raise ApiError(400, "invalid", str(exc)) from None
 

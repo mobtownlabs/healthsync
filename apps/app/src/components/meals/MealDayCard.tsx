@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { unwrap } from '@/api/client';
-import type { EstimateItem, MealDay, MealEstimated, MealIn, MealResponse } from '@/api/types';
+import type { EstimateItem, MealDay, MealEstimated, MealPatch, MealResponse } from '@/api/types';
 import { useApi } from '@/api/useApi';
 import { AppText, Button, Card, ErrorBanner, FeedbackBanner, type Feedback } from '@/components/ui';
 import { formatDate, formatTime } from '@/lib/format';
@@ -27,6 +27,8 @@ export function MealDayCard({
   version,
   onDay,
   estimate,
+  editing,
+  onEdit,
   onChange,
   onDelete,
 }: {
@@ -39,13 +41,18 @@ export function MealDayCard({
   onDay: (day: string) => void;
   /** Prices meals for the check. */
   estimate: (items: EstimateItem[]) => Promise<MealEstimated[]>;
+  /** The meal being changed, here on the card or in the screen's list. Only one at a time. */
+  editing: { where: 'card' | 'list'; id: number } | null;
+  /** The meal that now has something open here, or null when it was closed. */
+  onEdit: (id: number | null) => void;
   /** Saves a change to a meal. Throws when the server refuses. */
-  onChange: (id: number, body: MealIn) => Promise<{ est_kcal: number | null }>;
+  onChange: (id: number, body: MealPatch) => Promise<{ est_kcal: number | null }>;
   /** Asks first, then deletes. Answers with what happened, or null when it was not confirmed. */
   onDelete: (meal: MealResponse) => Promise<Feedback | null>;
 }) {
-  /** The one meal with a check or a field open, and which. */
+  /** Which of Edit, Add and Redo is open. Whether anything is open at all is the screen's `editing`. */
   const [open, setOpen] = useState<{ id: number; mode: MealMode } | null>(null);
+  const openId = editing?.where === 'card' ? editing.id : null;
   const [done, setDone] = useState<Feedback | null>(null);
   const { data, error, reload } = useApi(
     (api) =>
@@ -111,15 +118,17 @@ export function MealDayCard({
               {m.logged_here ? (
                 <MealActions
                   meal={m}
-                  mode={open?.id === m.id ? open.mode : null}
+                  mode={openId === m.id && open?.id === m.id ? open.mode : null}
                   setMode={(mode) => {
                     setOpen(mode ? { id: m.id, mode } : null);
+                    onEdit(mode ? m.id : null);
                     setDone(null);
                   }}
                   estimate={estimate}
                   onSave={async (body) => {
                     const saved = await onChange(m.id, body);
                     setOpen(null);
+                    onEdit(null);
                     setDone({
                       ok: true,
                       message:
@@ -132,6 +141,7 @@ export function MealDayCard({
                     void onDelete(meal).then((result) => {
                       if (!result) return;
                       setOpen(null);
+                      onEdit(null);
                       setDone(result);
                     })
                   }

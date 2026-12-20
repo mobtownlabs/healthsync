@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { useState } from 'react';
+import { StyleSheet } from 'react-native';
 
 import type { MealFood } from '@/api/types';
 import { MealFoods, rowsFrom, type FoodRow } from '@/components/meals/MealFoods';
@@ -72,6 +73,26 @@ describe('MealFoods', () => {
     expect(screen.getByText(/^620 calories/)).toBeTruthy();
   });
 
+  it('+ on a typed amount steps the number and keeps the food not priced', async () => {
+    await setup();
+    await fireEvent.changeText(screen.getByLabelText('Amount of Sourdough toast'), '3 slices');
+    await fireEvent.press(screen.getByLabelText('More Sourdough toast'));
+    expect(screen.getByDisplayValue('4 slices')).toBeTruthy();
+    expect(screen.getByText('not priced')).toBeTruthy();
+  });
+
+  it('the buttons are 44 by 44 and the amount has a fixed width', async () => {
+    await setup();
+    const box = (label: string) => StyleSheet.flatten(screen.getByLabelText(label).props.style);
+    for (const label of ['Remove Butter', 'Less Butter', 'More Butter'])
+      expect(box(label)).toMatchObject({ width: 44, height: 44 });
+    expect(StyleSheet.flatten(screen.getByLabelText('Amount of Butter').props.style).width).toBe(
+      112,
+    );
+    await fireEvent.press(screen.getByLabelText('Remove Butter'));
+    expect(box('Undo removing Butter').minHeight).toBe(44);
+  });
+
   it('+ doubles a slice of toast at once', async () => {
     const onChange = await setup();
     await fireEvent.press(screen.getByLabelText('More Sourdough toast'));
@@ -104,6 +125,20 @@ describe('MealFoods', () => {
     await setup([food('Trail mix', 'a handful', 150, 4, 12)]);
     expect(screen.queryByLabelText('More Trail mix')).toBeNull();
     expect(screen.queryByLabelText('Less Trail mix')).toBeNull();
+  });
+
+  it('keeps both step slots when the typed amount has no number', async () => {
+    await setup([food('Rice', '1 cup', 100, 2, 22)]);
+    await fireEvent.changeText(screen.getByLabelText('Amount of Rice'), '');
+    expect(screen.queryByLabelText('Less Rice')).toBeNull();
+    const slots = screen.getByLabelText('Amount of Rice').parent?.children ?? [];
+    expect(slots).toHaveLength(3);
+    for (const slot of [slots[0], slots[2]]) {
+      const style = StyleSheet.flatten(
+        (slot as unknown as { props: { style: object } }).props.style,
+      );
+      expect(style).toMatchObject({ width: 44, height: 44, opacity: 0 });
+    }
   });
 
   it('has no − at half a unit', async () => {

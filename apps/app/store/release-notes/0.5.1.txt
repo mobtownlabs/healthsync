@@ -1,0 +1,1 @@
+Doses logged while traveling are saved at the right time. Meal check buttons are bigger, amounts like ¼ cup and 2 x 8 oz step correctly, and only one meal edit is open at a time.

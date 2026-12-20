@@ -5997,6 +5997,19 @@
             "maxLength": 500,
             "title": "Note",
             "type": "string"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The time zone the phone is in, such as Asia/Tokyo. A local time sent is on its clock, and the dose is saved at the same moment on the profile's clock. Default the profile's zone",
+            "title": "Timezone"
           }
         },
         "required": [
@@ -6280,6 +6293,7 @@
         "properties": {
           "food": {
             "maxLength": 100,
+            "pattern": "\\S",
             "title": "Food",
             "type": "string"
           },
@@ -7830,6 +7844,7 @@
         "properties": {
           "food": {
             "maxLength": 100,
+            "pattern": "\\S",
             "title": "Food",
             "type": "string"
           },

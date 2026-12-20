@@ -401,6 +401,41 @@ def test_meals_log_change_and_delete(web, two_users, monkeypatch):
     assert far.status_code == 200
 
 
+def _new_york(web, h):
+    assert web.patch("/api/v1/me", headers=h, json={"timezone": "America/New_York"}).status_code == 200
+
+
+def test_dose_on_phone_clock(web, db):
+    """8:00 in Tokyo is 18:00 the day before in New York, the same moment."""
+    h = _h(_token(1)["access"])
+    _new_york(web, h)
+    r = web.post("/api/v1/doses", headers=h, json={"drug": "Testdrug", "when": "2026-12-10T08:00", "timezone": "Asia/Tokyo"})
+    assert r.status_code == 200 and r.json["ts"] == "2026-12-09T18:00"
+    assert web.get("/api/v1/doses?drug=testdrug", headers=h).json[0]["ts"] == "2026-12-09T18:00"
+    r = web.post("/api/v1/doses", headers=h, json={"drug": "Otherdrug", "when": "2026-12-10T08:00+09:00", "timezone": "Europe/Paris"})
+    assert r.json["ts"] == "2026-12-09T18:00"
+
+
+def test_dose_without_zone_unchanged(web, db):
+    h = _h(_token(1)["access"])
+    _new_york(web, h)
+    r = web.post("/api/v1/doses", headers=h, json={"drug": "Testdrug", "when": "2026-12-10T08:00"})
+    assert r.status_code == 200 and r.json["ts"] == "2026-12-10T08:00"
+
+
+def test_dose_offset_without_zone_keeps_wall_clock(web, db):
+    h = _h(_token(1)["access"])
+    _new_york(web, h)
+    r = web.post("/api/v1/doses", headers=h, json={"drug": "Testdrug", "when": "2026-12-10T08:00+09:00"})
+    assert r.status_code == 200 and r.json["ts"] == "2026-12-10T08:00"
+
+
+def test_dose_unknown_zone(web, db):
+    h = _h(_token(1)["access"])
+    r = web.post("/api/v1/doses", headers=h, json={"drug": "Testdrug", "when": "2026-12-10T08:00", "timezone": "Mars/Base"})
+    assert r.status_code == 400 and r.json["error"]["message"]
+
+
 def test_meals_from_a_phone_in_another_time_zone(web, monkeypatch):
     """A meal at 8:00 in Tokyo is saved at the same moment on the profile's clock (UTC here), so it
     lines up with glucose. Edits work the same way, and without a zone the time is the profile's."""
@@ -613,3 +648,10 @@ def test_schedule_suggestions(web, db):
     out = web.get("/api/v1/schedules/suggestions", headers=h).json
     assert out[0]["drug"] == "examplemed" and out[0]["pattern"] == "weekly" and out[0]["time_of_day"] == "21:00"
     assert out[0]["weekday"] == start.weekday() and out[0]["scheduled"] is False
+
+
+def test_dose_timezone_description_names_the_dose():
+    from healthsync.web.api import DoseIn
+
+    text = DoseIn.model_json_schema()["properties"]["timezone"]["description"]
+    assert "the dose is saved" in text and "meal" not in text

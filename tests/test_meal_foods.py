@@ -133,3 +133,35 @@ def test_foods_on_another_users_meal_is_404(web, h, two_users, claude):  # noqa:
 def test_a_description_must_not_be_empty_to_estimate(web, h):
     r = web.post(f"{URL}/estimate", headers=h, json={"meals": [{"description": ""}]})
     assert r.status_code == 400 and "description" in r.json["error"]["message"]
+
+
+@pytest.mark.parametrize("name", ["", "  "])
+def test_a_blank_food_name_is_refused(web, h, claude, name):
+    bad = [food(name)]
+    r = web.post(URL, headers=h, json={"description": "Toast", "when": _when(), "foods": bad})
+    assert r.status_code == 400
+    meal = web.post(URL, headers=h, json={"description": "Toast", "when": _when(), "foods": TWO}).json["meal"]
+    assert web.patch(f"{URL}/{meal['id']}", headers=h, json={"foods": bad}).status_code == 400
+    assert _row(meal["id"])["foods"] == TWO
+
+
+def test_a_food_with_an_empty_amount_is_kept(web, h, claude):
+    r = web.post(URL, headers=h, json={"description": "Toast", "when": _when(), "foods": [food("Toast", "")]})
+    assert r.status_code == 200 and r.json["meal"]["est_foods"][0]["amount"] == ""
+
+
+def test_patching_a_meal_that_does_not_exist_is_404(web, h, claude):
+    r = web.patch(f"{URL}/999999", headers=h, json={"foods": TWO})
+    assert r.status_code == 404 and r.json["error"]["code"] == "not_found"
+
+
+def test_foods_join_an_imported_clarity_meal(web, h, claude):
+
+    when = datetime.now().replace(second=0, microsecond=0) - timedelta(hours=2)
+    with session_scope() as s:
+        s.add(HealthEvent(ts=when + timedelta(minutes=10), kind="meal", detail="Toast with jam", source="clarity_pdf"))
+    r = web.post(URL, headers=h, json={"description": "Toast with jam", "when": when.strftime("%Y-%m-%dT%H:%M"), "foods": TWO})
+    assert r.status_code == 200, r.text
+    with session_scope() as s:
+        rows = s.scalars(select(HealthEvent).where(HealthEvent.kind == "meal")).all()
+        assert len(rows) == 1 and rows[0].est_foods == TWO

@@ -135,6 +135,13 @@ describe('isBlocked', () => {
     expect(isBlocked(i)).toBe(false);
   });
 
+  it('stays true when only the carbs changed, and is false when the words changed too', () => {
+    const i = open();
+    const rows = rowsFrom(FOODS).map((r) => ({ ...r, removed: true }));
+    expect(isBlocked({ ...i, rows, carbs: '30' })).toBe(true);
+    expect(isBlocked({ ...i, rows, carbs: '30', description: 'Oatmeal' })).toBe(false);
+  });
+
   it('is true when every kept food is removed after a failed estimate', () => {
     const i = open({ existing: true });
     const out = applyFailure(i, 'The daily limit is used up.', i, '429');

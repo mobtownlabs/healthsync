@@ -96,9 +96,12 @@ const edited = (r: FoodRow) => r.removed || !r.priced || r.amount !== r.base.amo
 /** Whether the words differ from the last priced ones, so the foods are priced from scratch. */
 const wordsMoved = (i: Item) => !i.priced || i.priced.description !== i.description.trim();
 
-/** Every food of a current estimate is removed, so there is nothing to save as it is. */
+/**
+ * Every food is removed and the words have not moved, so there is nothing to save or to re-price.
+ * A change to the carbs alone does not unblock it, because it re-prices the foods that are left.
+ */
 export const isBlocked = (i: Item) =>
-  !i.pricing && !isStale(i) && i.rows.length > 0 && i.rows.every((r) => r.removed);
+  !i.pricing && !wordsMoved(i) && i.rows.length > 0 && i.rows.every((r) => r.removed);
 
 /** What to send to price this meal again. Words that changed start over, foods alone are re-priced. */
 export function requestFor(i: Item): EstimateItem {

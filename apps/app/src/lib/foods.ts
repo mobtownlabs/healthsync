@@ -22,7 +22,10 @@ export function totals(foods: Food[]): Totals {
 }
 
 // The leading number of an amount, and where it ends.
-const LEADING = /^\s*(?:(\d+)\s+(\d+)\/(\d+)|(\d+)\s*½|(\d+)\/(\d+)|(\d+(?:\.\d+)?|\.\d+)|½)/;
+const LEADING =
+  /^\s*(?:(\d+)\s+(\d+)\/(\d+)|(\d+)\s*([¼½¾⅓⅔])|(\d+)\/(\d+)|(\d+(?:\.\d+)?|\.\d+)|([¼½¾⅓⅔]))/;
+
+const VULGAR: Record<string, number> = { '¼': 0.25, '½': 0.5, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3 };
 
 function parse(amount: string): { n: number; end: number } | null {
   const m = LEADING.exec(amount);
@@ -32,14 +35,14 @@ function parse(amount: string): { n: number; end: number } | null {
     if (Number(m[3]) === 0) return null;
     n = Number(m[1]) + Number(m[2]) / Number(m[3]);
   } else if (m[4] !== undefined) {
-    n = Number(m[4]) + 0.5;
-  } else if (m[5] !== undefined) {
-    if (Number(m[6]) === 0) return null;
-    n = Number(m[5]) / Number(m[6]);
-  } else if (m[7] !== undefined) {
-    n = Number(m[7]);
+    n = Number(m[4]) + (VULGAR[m[5] ?? ''] ?? 0);
+  } else if (m[6] !== undefined) {
+    if (Number(m[7]) === 0) return null;
+    n = Number(m[6]) / Number(m[7]);
+  } else if (m[8] !== undefined) {
+    n = Number(m[8]);
   } else {
-    n = 0.5;
+    n = VULGAR[m[9] ?? ''] ?? 0;
   }
   if (!Number.isFinite(n)) return null;
   return { n, end: m[0].length };
@@ -50,18 +53,31 @@ export function amountNumber(amount: string): number | null {
   return p && p.n > 0 ? p.n : null;
 }
 
+const WRITTEN: [string, number][] = [
+  ['¼', 0.25],
+  ['¾', 0.75],
+  ['⅓', 1 / 3],
+  ['⅔', 2 / 3],
+];
+
 function write(n: number): string {
   if (n === 0.5) return '½';
+  const whole = Math.floor(n + 1e-9);
+  const part = WRITTEN.find(([, v]) => Math.abs(n - whole - v) < 1e-6);
+  if (part) return `${whole > 0 ? whole : ''}${part[0]}`;
   return String(round1(n));
 }
 
 const SIZES = ['large', 'medium', 'small'];
 const NO_PLURAL = ['oz', 'g', 'ml', 'tbsp', 'tsp', 'lb'];
 const PLAIN_S_O = ['taco', 'burrito', 'avocado', 'photo', 'kilo', 'piano'];
+const VES_WORDS = ['loaf', 'half']; // loaf, loaves; half, halves
+const E_WORDS = ['shoes']; // the e is part of the word, not an es ending
 const IE_WORDS = ['cookies', 'brownies', 'smoothies', 'pies', 'veggies', 'calories'];
 
 function pluralWord(word: string): string {
   const w = word.toLowerCase();
+  if (VES_WORDS.includes(w)) return `${word.slice(0, -1)}ves`;
   if (/(ch|sh|x|ss|z)$/.test(w)) return `${word}es`;
   if (w.endsWith('s')) return word; // oats, fries: cannot tell, leave it
   if (w.endsWith('o') && !PLAIN_S_O.includes(w)) return `${word}es`;
@@ -71,6 +87,8 @@ function pluralWord(word: string): string {
 
 function singularWord(word: string): string {
   const w = word.toLowerCase();
+  if (VES_WORDS.map((v) => `${v.slice(0, -1)}ves`).includes(w)) return `${word.slice(0, -3)}f`;
+  if (E_WORDS.includes(w)) return word.slice(0, -1);
   if (w.endsWith('ies') && !IE_WORDS.includes(w) && w.length > 4) {
     return `${word.slice(0, -3)}y`;
   }
@@ -85,6 +103,7 @@ function pluralize(rest: string, from: number, to: number): string {
   const goUp = from <= 1 && to > 1;
   const goDown = from > 1 && to <= 1;
   if (!goUp && !goDown) return rest;
+  if (/^\s*[x×]\s*\d/i.test(rest)) return rest; // "2 x 8 oz": only the count steps
   const re = /(\s*)([A-Za-z]+)(?![A-Za-z/])/y;
   let at = 0;
   re.lastIndex = at;
@@ -99,6 +118,9 @@ function pluralize(rest: string, from: number, to: number): string {
     return rest;
   }
   const word = m[2] ?? '';
+  // "1 half cup": half is an amount word here, not the thing counted.
+  if (/^(half|halves)$/i.test(word) && /^\s+[A-Za-z]/.test(rest.slice(at + m[0].length)))
+    return rest;
   const next = goUp ? pluralWord(word) : singularWord(word);
   return rest.slice(0, at) + (m[1] ?? '') + next + rest.slice(at + m[0].length);
 }
@@ -111,7 +133,7 @@ export function stepAmount(amount: string, dir: 1 | -1): string | null {
   else if (p.n <= 0.5) return null;
   else next = Math.max(0.5, p.n - 1);
   const rest = pluralize(amount.slice(p.end), p.n, next);
-  return `${write(next)}${rest.startsWith(' ') || rest === '' ? '' : ' '}${rest}`;
+  return `${write(next)}${rest.startsWith(' ') || rest === '' || /^[x×]\s*\d/i.test(rest) ? '' : ' '}${rest}`;
 }
 
 export function scaleFood(food: Food, amount: string): Food {

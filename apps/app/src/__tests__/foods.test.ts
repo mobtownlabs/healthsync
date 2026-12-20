@@ -13,6 +13,15 @@ const food = {
 describe('stepAmount', () => {
   const cases: [string, 1 | -1, string | null][] = [
     ['1 slice', 1, '2 slices'],
+    ['1¾ cups', -1, '¾ cup'],
+    ['1¼ cups', 1, '2¼ cups'],
+    ['1⅓ cups', 1, '2⅓ cups'],
+    ['1 ⅔ cups', -1, '⅔ cup'],
+    ['¼ cup', 1, '1 cup'],
+    ['1x8 oz', 1, '2x8 oz'],
+    ['2x8 oz', -1, '1x8 oz'],
+    ['1 half cup', 1, '2 half cup'],
+    ['1 half', 1, '2 halves'],
     ['2 slices', -1, '1 slice'],
     ['1 slice', -1, '½ slice'],
     ['½ cup', -1, null],
@@ -57,6 +66,18 @@ describe('stepAmount', () => {
     ['1.5 oz', -1, '½ oz'],
     ['2 hummus', -1, '1 hummus'],
     ['2 asparagus', -1, '1 asparagus'],
+    ['2 x 8 oz', 1, '3 x 8 oz'],
+    ['1 x 8 oz', -1, '½ x 8 oz'],
+    ['1 x 8 oz', 1, '2 x 8 oz'],
+    ['2 x 8 oz', -1, '1 x 8 oz'],
+    ['1 shoe', 1, '2 shoes'],
+    ['2 shoes', -1, '1 shoe'],
+    ['1 loaf', 1, '2 loaves'],
+    ['2 loaves', -1, '1 loaf'],
+    ['1 half', 1, '2 halves'],
+    ['2 halves', -1, '1 half'],
+    ['¼ cup', 1, '1 cup'],
+    ['¾ cup', -1, '½ cup'],
   ];
   it.each(cases)('%s %i gives %s', (amount, dir, want) => {
     expect(stepAmount(amount, dir)).toBe(want);
@@ -83,10 +104,19 @@ describe('amountNumber', () => {
     expect(amountNumber('1/2 cup')).toBe(0.5);
     expect(amountNumber('1 1/2 cups')).toBe(1.5);
     expect(amountNumber('a handful')).toBeNull();
+    expect(amountNumber('¼ cup')).toBe(0.25);
+    expect(amountNumber('¾ cup')).toBe(0.75);
+    expect(amountNumber('1 ⅓ cups')).toBeCloseTo(1.333, 3);
+    expect(amountNumber('⅔ cup')).toBeCloseTo(0.667, 3);
+    expect(amountNumber('2 x 8 oz')).toBe(2);
   });
 });
 
 describe('scaleFood', () => {
+  it('prices a quarter step from the exact value', () => {
+    const amount = stepAmount('1¾ cups', -1) ?? '';
+    expect(scaleFood({ ...food, amount: '1¾ cups' }, amount).kcal).toBe(68.6);
+  });
   it('scales every nutrient', () => {
     const f = scaleFood(food, '2 slices');
     expect(f.amount).toBe('2 slices');

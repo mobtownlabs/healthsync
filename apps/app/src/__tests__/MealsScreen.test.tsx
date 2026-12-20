@@ -78,7 +78,7 @@ const total = (day: string, kcal: number, without_estimate = 0) => ({
 
 type Call = { method: string; path: string; query: string; body: unknown };
 
-type Options = { read?: unknown; readFails?: string; refuseMeal?: string };
+type Options = { dayLogged?: boolean; read?: unknown; readFails?: string; refuseMeal?: string };
 
 const READ_EGGS = {
   description: 'Eggs',
@@ -92,7 +92,10 @@ const PRICED = {
   totals: { kcal: 230, carbs_g: 45, protein_g: 7, fat_g: 3, fiber_g: 10 },
 };
 
-async function renderMeals(refuse?: string, { read, readFails, refuseMeal }: Options = {}) {
+async function renderMeals(
+  refuse?: string,
+  { dayLogged, read, readFails, refuseMeal }: Options = {},
+) {
   const calls: Call[] = [];
   const session = new Session(new TokenStore(memoryBackend()), 'http://test.invalid');
   const fetchFn = jest.fn(async (req: Request) => {
@@ -132,7 +135,11 @@ async function renderMeals(refuse?: string, { read, readFails, refuseMeal }: Opt
         day: total(TODAY, 1240),
       });
     if (url.pathname === '/api/v1/meals' && url.searchParams.get('start'))
-      return reply([{ ...IMPORTED, description: 'Oatmeal of the day' }]);
+      return reply([
+        dayLogged
+          ? { ...LOGGED, id: 3, description: 'Soup of the day' }
+          : { ...IMPORTED, description: 'Oatmeal of the day' },
+      ]);
     if (url.pathname === '/api/v1/meals') return reply([IMPORTED, LOGGED]);
     if (url.pathname === '/api/v1/meals/2' && req.method === 'PATCH') return reply(LOGGED);
     if (url.pathname === '/api/v1/meals/2' && req.method === 'DELETE')
@@ -231,6 +238,16 @@ describe('MealsScreen', () => {
       body: { description: 'Tomato soup', when: '2026-12-10T12:30', carbs_g: null, timezone: null },
     });
     expect((patch?.body as { foods: unknown[] }).foods).toHaveLength(2);
+  });
+
+  it("opening Edit on the day card closes the list's check", async () => {
+    await renderMeals(undefined, { dayLogged: true });
+    await fireEvent.press(within(screen.getByTestId('meal-2')).getByText('Change'));
+    expect(screen.getAllByTestId('meal-review')).toHaveLength(1);
+    await fireEvent.press(await within(await screen.findByTestId('day-meal-3')).findByText('Edit'));
+    expect(within(screen.getByTestId('meal-2')).queryByTestId('meal-review')).toBeNull();
+    expect(screen.getAllByTestId('meal-review')).toHaveLength(1);
+    expect(within(screen.getByTestId('meal-2')).getByText('Change')).toBeTruthy();
   });
 
   it('a meal with no time words is checked before saving', async () => {
