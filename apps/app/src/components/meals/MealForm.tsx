@@ -13,7 +13,6 @@ import { MealReview, asDraft, type Draft } from './MealReview';
 
 /** The most the server takes (meals.py). */
 const MAX_DESCRIPTION = 500;
-const MAX_CARBS_G = 500;
 
 /**
  * The time of a meal read from a sentence, next to the one in the form. What the words say wins.
@@ -49,7 +48,6 @@ export function MealForm({
 }) {
   const [description, setDescription] = useState('');
   const [when, setWhen] = useState(() => localNowIso());
-  const [carbs, setCarbs] = useState('');
   const [suggestion, setSuggestion] = useState<(MealSuggestion & { used: boolean }) | null>(null);
   /** The description as it is now, for a suggestion that arrives while the person types. */
   const typed = useRef('');
@@ -77,17 +75,12 @@ export function MealForm({
   const reads = !!read && description.trim() !== unread && namesATime(description.trim());
 
   async function save() {
-    const grams = carbs.trim() ? Number(carbs) : null;
     if (!description.trim()) {
       setError('Describe the meal in a few words.');
       return;
     }
     if (!when) {
       setError('Choose the date and time of the meal.');
-      return;
-    }
-    if (grams !== null && !(grams >= 0 && grams <= MAX_CARBS_G)) {
-      setError(`Carbs must be a number of grams from 0 to ${MAX_CARBS_G}.`);
       return;
     }
     setError(null);
@@ -111,10 +104,10 @@ export function MealForm({
             asDraft({
               ...m,
               ...checkedTime(m, when, whenSet, several),
-              carbs_g: several ? m.carbs_g : (grams ?? m.carbs_g),
+              carbs_g: m.carbs_g,
             }),
           )
-        : [asDraft({ description: text, when, time_sure: true, carbs_g: grams })],
+        : [asDraft({ description: text, when, time_sure: true, carbs_g: null })],
     );
     setSaving(false);
   }
@@ -170,12 +163,6 @@ export function MealForm({
           setWhen(next);
           setWhenSet(true);
         }}
-      />
-      <TextField
-        label="Carbs in grams (optional)"
-        value={carbs}
-        onChangeText={setCarbs}
-        keyboardType="decimal-pad"
       />
       {error ? <ErrorBanner message={error} /> : null}
       <View style={styles.actions}>

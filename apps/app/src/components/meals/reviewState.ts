@@ -41,6 +41,8 @@ export type Item = {
   when: string;
   sure: boolean;
   carbs: string;
+  /** Words in the "Anything else?" box, not yet priced or added to the description. */
+  more: string;
   rows: FoodRow[];
   /** The words and carbs the rows were priced from, or null when they have not been priced. */
   priced: { description: string; carbs: string } | null;
@@ -62,6 +64,7 @@ export function openItem(d: Draft, key: number): Item {
     when: d.when,
     sure: d.sure,
     carbs: d.carbs,
+    more: '',
     failed: null,
     replaced: false,
     was: d.was,
@@ -89,19 +92,48 @@ const wordsChanged = (i: Item) =>
 const foodsChanged = (i: Item) => i.rows.some((r) => !r.priced && !r.removed);
 
 /** Whether the numbers shown are out of date. Save is hidden until they are updated. */
-export const isStale = (i: Item) => !i.pricing && (wordsChanged(i) || foodsChanged(i));
+export const isStale = (i: Item) =>
+  !i.pricing && (wordsChanged(i) || foodsChanged(i) || !!i.more.trim());
 
 const edited = (r: FoodRow) => r.removed || !r.priced || r.amount !== r.base.amount;
 
 /** Whether the words differ from the last priced ones, so the foods are priced from scratch. */
-const wordsMoved = (i: Item) => !i.priced || i.priced.description !== i.description.trim();
+export const wordsMoved = (i: Item) => !i.priced || i.priced.description !== i.description.trim();
 
 /**
  * Every food is removed and the words have not moved, so there is nothing to save or to re-price.
  * A change to the carbs alone does not unblock it, because it re-prices the foods that are left.
  */
 export const isBlocked = (i: Item) =>
-  !i.pricing && !wordsMoved(i) && i.rows.length > 0 && i.rows.every((r) => r.removed);
+  !i.pricing &&
+  !i.more.trim() &&
+  !wordsMoved(i) &&
+  i.rows.length > 0 &&
+  i.rows.every((r) => r.removed);
+
+/** The meal with the words of the "Anything else?" box joined to its description, and the box empty. */
+export function joinMore(i: Item): Item {
+  const more = i.more.trim();
+  if (!more) return i;
+  return { ...i, description: `${i.description.trim()}, ${more}`, more: '' };
+}
+
+/**
+ * The added words' foods put after the meal's own, which keep their changes. The joined words count
+ * as priced, so only an amount typed on an older row can still make the meal stale.
+ */
+export function addFoods(i: Item, foods: MealFood[]): Item {
+  const joined = joinMore(i);
+  const start = i.rows.reduce((top, r) => Math.max(top, r.key + 1), 0);
+  const added = rowsFrom(foods).map((r) => ({ ...r, key: start + r.key }));
+  return {
+    ...joined,
+    rows: [...i.rows, ...added],
+    priced: { description: joined.description.trim(), carbs: i.carbs.trim() },
+    failed: null,
+    pricing: false,
+  };
+}
 
 /** What to send to price this meal again. Words that changed start over, foods alone are re-priced. */
 export function requestFor(i: Item): EstimateItem {

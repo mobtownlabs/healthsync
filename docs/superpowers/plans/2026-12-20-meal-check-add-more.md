@@ -16,7 +16,7 @@
 - Failure copy exactly `Those foods could not be estimated. Try again, or clear the box to save without them.`
 - UI text has no colons or double hyphens used as dashes.
 - Added words join as `<description trimmed>, <more trimmed>`; the description stays within 500 characters (`maxLength` of the box is `500 - description.trim().length - 2`; the box is hidden when that is below 1).
-- Counted carbs from a sentence (`Draft.carbs`) are still saved and shown; only the check's box goes. The first meal form (`MealForm.tsx`) keeps its carbs box.
+- Counted carbs from a sentence (`Draft.carbs`) are still saved and shown. Both carbs boxes go, the check's and the first meal form's (`MealForm.tsx`).
 - Each meal's added foods are priced with `estimate([{ description: more }])`, one call per meal with added words, never with the old words.
 
 ## Review Focus
@@ -65,7 +65,7 @@
 - Modify: `apps/app/app.config.ts`, `apps/app/src/__tests__/healthService.test.ts` (version 0.5.2)
 - Create: `apps/app/store/release-notes/0.5.2.txt`
 
-- [ ] **Step 1:** In `log_a_meal`, after Undo and before `✓ Save meal`, type `and a test apple` into `Anything else? (optional)`, tap `Update estimate`, check a second `Test food` row shows, then save. The stored row becomes `(33.0, "app", 600.0)` and its `detail` is `Test porridge, and a test apple`; update the two queries that read `detail = 'Test porridge'` and the list check accordingly. The carbs still come from the first form.
+- [ ] **Step 1:** In `log_a_meal`, after Undo and before `✓ Save meal`, type `and a test apple` into `Anything else? (optional)`, tap `Update estimate`, check a second `Test food` row shows, then save. The stored row becomes `(None, "app", 600.0)` and its `detail` is `Test porridge, and a test apple`; update the two queries that read `detail = 'Test porridge'` and the list check accordingly. With no carbs box, the stored row is `(None, "app", 600.0)`.
 - [ ] **Step 2:** Version 0.5.2 in `app.config.ts` and `healthService.test.ts`. Release notes text exactly: `Add foods the photo missed on the meal check with the new Anything else box. The carbs box on the check is gone.`
 - [ ] **Step 3: Run** `cd apps/app && python3 -m py_compile scripts/android-e2e/signed_in_test.py && npx jest`. Expected: pass.
 - [ ] **Step 4: Commit** `0.5.2: Anything else on the meal check`.

@@ -2,9 +2,11 @@ import type { MealFood } from '@/api/types';
 import { rowsFrom } from '@/components/meals/MealFoods';
 import {
   applyAnswer,
+  addFoods,
   applyFailure,
   bodyFor,
   isBlocked,
+  isStale,
   openItem,
   requestFor,
   type Draft,
@@ -147,5 +149,28 @@ describe('isBlocked', () => {
     const out = applyFailure(i, 'The daily limit is used up.', i, '429');
     expect(out.failed).toBe('The daily limit is used up. The meal keeps the numbers shown.');
     expect(isBlocked({ ...out, rows: out.rows.map((r) => ({ ...r, removed: true })) })).toBe(true);
+  });
+});
+
+describe('addFoods', () => {
+  it('gives new rows keys above the existing ones, joins the words and empties the box', () => {
+    const i = { ...open(), more: ' and a banana ' };
+    const out = addFoods(i, [f('Banana', '1 medium', 105)]);
+    expect(out.rows.map((r) => [r.key, r.food])).toEqual([
+      [0, 'Eggs'],
+      [1, 'Toast'],
+      [2, 'Banana'],
+    ]);
+    expect(out.description).toBe('Eggs and toast, and a banana');
+    expect(out.more).toBe('');
+    expect(isStale(out)).toBe(false);
+  });
+
+  it('typed words in the box make a meal stale and never blocked', () => {
+    const i = open();
+    const rows = rowsFrom(FOODS).map((r) => ({ ...r, removed: true }));
+    expect(isBlocked({ ...i, rows, more: 'a banana' })).toBe(false);
+    expect(isStale({ ...i, more: 'a banana' })).toBe(true);
+    expect(isStale({ ...i, more: '  ' })).toBe(false);
   });
 });

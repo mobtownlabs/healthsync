@@ -225,36 +225,146 @@ describe('MealReview', () => {
     expect(screen.getByText('Update estimate')).toBeTruthy();
   });
 
-  it('with every food removed, a carbs change does not unblock Save or Update estimate', async () => {
+  it('there is no carbs box on the check', async () => {
+    await open([draft()], async () => [answer(FOODS)]);
+    await screen.findByText('Meal total');
+    expect(screen.queryByLabelText('Carbs in grams (optional)')).toBeNull();
+  });
+
+  const BANANA = food('Banana', '1 medium', 105, 1, 27);
+  const MORE = 'Anything else? (optional)';
+
+  it('added words price only the new foods and append them', async () => {
+    const estimate = jest
+      .fn<Promise<MealEstimated[]>, [EstimateItem[]]>()
+      .mockResolvedValueOnce([answer(FOODS)])
+      .mockResolvedValueOnce([answer([BANANA])]);
+    const onSave = jest.fn(async (_b: MealIn[], saved: () => void) => saved());
+    await open([draft()], estimate, onSave);
+    await screen.findByText('Meal total');
+    await fireEvent.changeText(screen.getByLabelText(MORE), 'and a banana');
+    expect(screen.queryByText('✓ Save meal')).toBeNull();
+    await fireEvent.press(screen.getByText('Update estimate'));
+    await screen.findByText('✓ Save meal');
+    expect(estimate.mock.calls[1]?.[0]).toEqual([{ description: 'and a banana' }]);
+    expect(estimate).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText(MORE).props.value).toBe('');
+    await fireEvent.press(screen.getByText('✓ Save meal'));
+    const body = onSave.mock.calls[0]?.[0][0];
+    expect(body?.description).toBe('Eggs and toast, and a banana');
+    expect(body?.foods?.map((f) => f.food)).toEqual([
+      'Scrambled eggs',
+      'Sourdough toast',
+      'Butter',
+      'Banana',
+    ]);
+  });
+
+  it('added words keep earlier row changes', async () => {
+    const estimate = jest
+      .fn<Promise<MealEstimated[]>, [EstimateItem[]]>()
+      .mockResolvedValueOnce([answer(FOODS)])
+      .mockResolvedValueOnce([answer([BANANA])]);
+    const onSave = jest.fn(async (_b: MealIn[], saved: () => void) => saved());
+    await open([draft()], estimate, onSave);
+    await screen.findByText('Meal total');
+    await fireEvent.press(screen.getByLabelText('Remove Butter'));
+    await fireEvent.changeText(screen.getByLabelText(MORE), 'and a banana');
+    await fireEvent.press(screen.getByText('Update estimate'));
+    await fireEvent.press(await screen.findByText('✓ Save meal'));
+    expect(onSave.mock.calls[0]?.[0][0]?.foods?.map((f) => f.food)).toEqual([
+      'Scrambled eggs',
+      'Sourdough toast',
+      'Banana',
+    ]);
+    expect(screen.queryByText('Your food changes were replaced by the new estimate.')).toBeNull();
+  });
+
+  it('added words with a typed amount add first, then re-price the foods', async () => {
+    const estimate = jest
+      .fn<Promise<MealEstimated[]>, [EstimateItem[]]>()
+      .mockResolvedValueOnce([answer(FOODS)])
+      .mockResolvedValueOnce([answer([BANANA])])
+      .mockResolvedValueOnce([
+        answer([...FOODS.slice(0, 2), food('Butter', '2 tbsp', 200, 0, 0), BANANA]),
+      ]);
+    await open([draft()], estimate);
+    await screen.findByText('Meal total');
+    await fireEvent.changeText(screen.getByLabelText('Amount of Butter'), '2 tbsp');
+    await fireEvent.changeText(screen.getByLabelText(MORE), 'and a banana');
+    await fireEvent.press(screen.getByText('Update estimate'));
+    await screen.findByText('✓ Save meal');
+    expect(estimate.mock.calls[1]?.[0]).toEqual([{ description: 'and a banana' }]);
+    expect(estimate.mock.calls[2]?.[0][0]?.foods?.map((f) => f.food)).toEqual([
+      'Scrambled eggs',
+      'Sourdough toast',
+      'Butter',
+      'Banana',
+    ]);
+    expect(screen.queryByText('Your food changes were replaced by the new estimate.')).toBeNull();
+  });
+
+  it('added words unblock a meal with every food removed', async () => {
     await open([draft()], async () => [answer(FOODS)]);
     await screen.findByText('Meal total');
     for (const name of ['Scrambled eggs', 'Sourdough toast', 'Butter'])
       await fireEvent.press(screen.getByLabelText(`Remove ${name}`));
-    await fireEvent.changeText(screen.getByLabelText('Carbs in grams (optional)'), '40');
-    expect(
-      screen.getByText(
-        'Every food is removed. Undo one, or change the words and update the estimate.',
-      ),
-    ).toBeTruthy();
-    expect(screen.queryByText('✓ Save meal')).toBeNull();
     expect(screen.queryByText('Update estimate')).toBeNull();
+    await fireEvent.changeText(screen.getByLabelText(MORE), 'and a banana');
+    expect(screen.getByText('Update estimate')).toBeTruthy();
   });
 
-  it('changing only the carbs re-prices the foods and does not claim they were replaced', async () => {
+  it('added words with changed description price the whole meal once', async () => {
     const estimate = jest
       .fn<Promise<MealEstimated[]>, [EstimateItem[]]>()
       .mockResolvedValueOnce([answer(FOODS)])
-      .mockResolvedValueOnce([answer(FOODS)]);
+      .mockResolvedValueOnce([answer([...FOODS, BANANA])]);
     await open([draft()], estimate);
     await screen.findByText('Meal total');
-    await fireEvent.press(screen.getByLabelText('Remove Butter'));
-    await fireEvent.changeText(screen.getByLabelText('Carbs in grams (optional)'), '40');
+    await fireEvent.changeText(screen.getByLabelText('What you ate'), 'Eggs, toast and jam');
+    await fireEvent.changeText(screen.getByLabelText(MORE), 'and a banana');
     await fireEvent.press(screen.getByText('Update estimate'));
     await screen.findByText('✓ Save meal');
-    expect(estimate.mock.calls[1]?.[0][0]?.foods).toEqual([
-      { food: 'Scrambled eggs', amount: '2 large' },
-      { food: 'Sourdough toast', amount: '1 slice' },
+    expect(estimate.mock.calls[1]?.[0]).toEqual([
+      { description: 'Eggs, toast and jam, and a banana' },
     ]);
-    expect(screen.queryByText('Your food changes were replaced by the new estimate.')).toBeNull();
+    expect(estimate).toHaveBeenCalledTimes(2);
+  });
+
+  it('two meals, only the one with added words is priced again', async () => {
+    const estimate = jest
+      .fn<Promise<MealEstimated[]>, [EstimateItem[]]>()
+      .mockResolvedValueOnce([answer(FOODS), answer([food('Soup', '1 bowl', 200, 8, 20)])])
+      .mockResolvedValueOnce([answer([BANANA])]);
+    await open([draft(), draft({ description: 'Soup', when: '2026-12-05T12:00' })], estimate);
+    await screen.findAllByText('Meal total');
+    await fireEvent.changeText(screen.getAllByLabelText(MORE)[0]!, 'and a banana');
+    await fireEvent.press(screen.getByText('Update estimate'));
+    await screen.findByText('✓ Save 2 meals');
+    expect(estimate).toHaveBeenCalledTimes(2);
+    expect(estimate.mock.calls[1]?.[0]).toEqual([{ description: 'and a banana' }]);
+  });
+
+  it('when the added foods cannot be estimated, the box keeps its words', async () => {
+    const estimate = jest
+      .fn<Promise<MealEstimated[]>, [EstimateItem[]]>()
+      .mockResolvedValueOnce([answer(FOODS)])
+      .mockRejectedValueOnce(new ApiError('Claude could not estimate now.', 502, 'bad_gateway'));
+    await open([draft()], estimate);
+    await screen.findByText('Meal total');
+    await fireEvent.changeText(screen.getByLabelText(MORE), 'and a banana');
+    await fireEvent.press(screen.getByText('Update estimate'));
+    await screen.findByText(
+      'Those foods could not be estimated. Try again, or clear the box to save without them.',
+    );
+    expect(screen.getByLabelText(MORE).props.value).toBe('and a banana');
+    expect(screen.queryByText('✓ Save meal')).toBeNull();
+  });
+
+  it('counted carbs from a sentence are still saved', async () => {
+    const onSave = jest.fn(async (_b: MealIn[], saved: () => void) => saved());
+    await open([draft({ carbs: '40' })], async () => [answer(FOODS)], onSave);
+    await fireEvent.press(await screen.findByText('✓ Save meal'));
+    expect(onSave.mock.calls[0]?.[0][0]?.carbs_g).toBe(40);
   });
 });

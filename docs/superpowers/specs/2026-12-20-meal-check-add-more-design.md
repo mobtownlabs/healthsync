@@ -4,7 +4,7 @@ Approved by the owner on Dec 20, 2026.
 
 ## Why
 
-A photo can miss a food, or the person remembers a drink or a side before saving. They want to add it on the check, before the meal is locked in. The carbs box on the check is not needed.
+A photo can miss a food, or the person remembers a drink or a side before saving. They want to add it on the check, before the meal is locked in. The carbs boxes are not needed.
 
 ## Design
 
@@ -14,7 +14,7 @@ A photo can miss a food, or the person remembers a drink or a side before saving
 - If the description was also edited, Update estimate does what it does today (prices the whole meal), with the added words joined first.
 - If the added words cannot be priced, the box keeps its text and the check shows why, as for any estimate failure.
 - Carbs the person states in a sentence are still saved as counted carbs and shown in the total. They just have no box to change them on the check.
-- The first meal form keeps its carbs box (owner asked only about the check).
+- The first meal form loses its carbs box too (owner, Dec 20). A saved meal's counted carbs are kept when it is edited; the app no longer clears them.
 - Add to this meal on a saved meal is unchanged.
 - The description limit (500) still holds: the box takes only the room left.
 
