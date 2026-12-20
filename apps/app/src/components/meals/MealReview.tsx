@@ -150,7 +150,12 @@ export function MealReview({
     if (found) return setError(found);
     setError(null);
     // Changed words are priced whole, with the added words joined to them.
-    const joined = new Set(items.filter((i) => i.more.trim() && wordsMoved(i)).map((i) => i.key));
+    // So is a meal with no foods yet, such as one whose first estimate failed.
+    const joined = new Set(
+      items
+        .filter((i) => i.more.trim() && (wordsMoved(i) || i.rows.length === 0))
+        .map((i) => i.key),
+    );
     let next = items.map((i) => (joined.has(i.key) ? joinMore(i) : i));
     if (joined.size) setItems((all) => all.map((r) => (joined.has(r.key) ? joinMore(r) : r)));
     // Otherwise only the added words are priced, and their foods join the list.
@@ -169,10 +174,20 @@ export function MealReview({
         return found?.foods.length ? found.foods : null;
       };
       if (adds.some((a) => !foodsFor(a.key))) setError(MORE_FAILED);
+      // The answer is for the words that were sent. Words typed since stay, to be estimated.
       const settle = (r: Item) => {
-        if (!keys.has(r.key)) return r;
+        const sent = adds.find((a) => a.key === r.key);
+        if (!sent) return r;
         const foods = foodsFor(r.key);
-        return foods ? addFoods({ ...r, pricing: false }, foods) : { ...r, pricing: false };
+        if (!foods) return { ...r, pricing: false };
+        const done = addFoods(sent, foods);
+        return {
+          ...done,
+          when: r.when,
+          sure: r.sure,
+          description: r.description === sent.description ? done.description : r.description,
+          more: r.more === sent.more ? '' : r.more,
+        };
       };
       next = next.map(settle);
       setItems((all) => all.map(settle));

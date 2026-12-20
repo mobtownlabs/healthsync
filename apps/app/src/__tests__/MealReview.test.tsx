@@ -361,6 +361,40 @@ describe('MealReview', () => {
     expect(screen.queryByText('✓ Save meal')).toBeNull();
   });
 
+  it('added words after a failed estimate price the whole meal', async () => {
+    const estimate = jest
+      .fn<Promise<MealEstimated[]>, [EstimateItem[]]>()
+      .mockRejectedValueOnce(new ApiError('Claude could not estimate now.', 502, 'bad_gateway'))
+      .mockResolvedValueOnce([answer([...FOODS, BANANA])]);
+    const onSave = jest.fn(async (_b: MealIn[], saved: () => void) => saved());
+    await open([draft()], estimate, onSave);
+    await screen.findByText(/Claude could not estimate now/);
+    await fireEvent.changeText(screen.getByLabelText(MORE), 'and a banana');
+    await fireEvent.press(screen.getByText('Update estimate'));
+    await fireEvent.press(await screen.findByText('✓ Save meal'));
+    expect(estimate.mock.calls[1]?.[0]).toEqual([{ description: 'Eggs and toast, and a banana' }]);
+    expect(onSave.mock.calls[0]?.[0][0]?.foods).toHaveLength(4);
+  });
+
+  it('words typed while the added foods are priced stay to be estimated', async () => {
+    let finish: (v: MealEstimated[]) => void = () => undefined;
+    const estimate = jest
+      .fn<Promise<MealEstimated[]>, [EstimateItem[]]>()
+      .mockResolvedValueOnce([answer(FOODS)])
+      .mockImplementationOnce(() => new Promise((done) => (finish = done)));
+    await open([draft()], estimate);
+    await screen.findByText('Meal total');
+    await fireEvent.changeText(screen.getByLabelText(MORE), 'and a banana');
+    await fireEvent.press(screen.getByText('Update estimate'));
+    await fireEvent.changeText(screen.getByLabelText('What you ate'), 'Eggs and a steak');
+    await fireEvent.changeText(screen.getByLabelText(MORE), 'and jam');
+    finish([answer([BANANA])]);
+    await screen.findByText('Update estimate');
+    expect(screen.queryByText('✓ Save meal')).toBeNull();
+    expect(screen.getByLabelText('What you ate').props.value).toBe('Eggs and a steak');
+    expect(screen.getByLabelText(MORE).props.value).toBe('and jam');
+  });
+
   it('counted carbs from a sentence are still saved', async () => {
     const onSave = jest.fn(async (_b: MealIn[], saved: () => void) => saved());
     await open([draft({ carbs: '40' })], async () => [answer(FOODS)], onSave);
