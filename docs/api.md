@@ -139,7 +139,7 @@ The server stores only these inputs. It writes the report from the current data 
 | `GET /blood-pressure` | Blood pressure readings |
 | `POST /blood-pressure` | Add readings, with `dry_run` |
 | `GET /doses` | Logged doses, newest first |
-| `POST /doses` | Log a dose. A second dose of the same drug within 6 hours comes back with `duplicate: true` |
+| `POST /doses` | Log a dose. Send `timezone` (such as `Asia/Tokyo`) when the phone is away from the profile's zone, and a local `when` is saved at the same moment on the profile's clock. A second dose of the same drug within 6 hours comes back with `duplicate: true` |
 | `GET /doses/status` | For each active schedule, the last dose, next due time, state, seconds since and until, and the reminder plan |
 | `GET /schedules` | Medication schedules, paused ones included |
 | `POST /schedules` | Add a schedule (one per drug) |

@@ -1685,6 +1685,12 @@ export interface components {
              * @default
              */
             note: string;
+            /**
+             * Timezone
+             * @description The time zone the phone is in, such as Asia/Tokyo. Local times sent are on its clock, and the meal is saved at the same moment on the profile's clock. Default the profile's zone
+             * @default null
+             */
+            timezone: string | null;
         };
         /** DoseLogged */
         DoseLogged: {

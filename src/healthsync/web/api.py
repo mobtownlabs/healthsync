@@ -44,6 +44,7 @@ from healthsync import (
     queries,
     schedules,
     tenancy,
+    timefmt,
     uploads,
 )
 from healthsync import meals as meal_log
@@ -689,6 +690,7 @@ class DoseIn(Strict):
     when: datetime = Field(description="Local time, e.g. 2026-12-05T08:00")
     dose_mg: float | None = Field(None, ge=0)
     note: str = Field("", max_length=500)
+    timezone: PhoneZone
 
 
 class DoseLogged(BaseModel):
@@ -1337,7 +1339,10 @@ def log_dose(uid, session, body: DoseIn):
     added and duplicate is true."""
     try:
         with session_scope() as s:
-            return queries.log_dose(s, body.drug, body.when.replace(tzinfo=None), body.dose_mg, body.note, "app")
+            when = _on_phone_clock(body.model_dump())["when"]
+            if when.tzinfo is not None:
+                when = when.astimezone(timefmt.tz()).replace(tzinfo=None)
+            return queries.log_dose(s, body.drug, when, body.dose_mg, body.note, "app")
     except ValueError as exc:
         raise ApiError(400, "invalid", str(exc)) from None
 
