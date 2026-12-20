@@ -423,6 +423,13 @@ def test_dose_without_zone_unchanged(web, db):
     assert r.status_code == 200 and r.json["ts"] == "2026-12-10T08:00"
 
 
+def test_dose_offset_without_zone_keeps_wall_clock(web, db):
+    h = _h(_token(1)["access"])
+    _new_york(web, h)
+    r = web.post("/api/v1/doses", headers=h, json={"drug": "Testdrug", "when": "2026-12-10T08:00+09:00"})
+    assert r.status_code == 200 and r.json["ts"] == "2026-12-10T08:00"
+
+
 def test_dose_unknown_zone(web, db):
     h = _h(_token(1)["access"])
     r = web.post("/api/v1/doses", headers=h, json={"drug": "Testdrug", "when": "2026-12-10T08:00", "timezone": "Mars/Base"})

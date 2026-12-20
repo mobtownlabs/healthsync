@@ -1340,8 +1340,9 @@ def log_dose(uid, session, body: DoseIn):
     try:
         with session_scope() as s:
             when = _on_phone_clock(body.model_dump())["when"]
-            if when.tzinfo is not None:
-                when = when.astimezone(timefmt.tz()).replace(tzinfo=None)
+            if body.timezone and when.tzinfo is not None:
+                when = when.astimezone(timefmt.tz())
+            when = when.replace(tzinfo=None)
             return queries.log_dose(s, body.drug, when, body.dose_mg, body.note, "app")
     except ValueError as exc:
         raise ApiError(400, "invalid", str(exc)) from None
