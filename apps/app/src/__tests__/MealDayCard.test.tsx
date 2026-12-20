@@ -217,6 +217,32 @@ describe('MealDayCard actions', () => {
     expect(screen.getByTestId('meal-review')).toBeTruthy();
   });
 
+  it('Redo while Edit is open, and the reverse, gives a fresh check', async () => {
+    const { calls } = await renderCard();
+    await fireEvent.press(meal(5).getByText('Edit'));
+    expect(estimates(calls)).toHaveLength(0);
+    await fireEvent.press(meal(5).getByText('Redo estimate'));
+    expect(await screen.findByText('Banana')).toBeTruthy();
+    expect(estimates(calls)).toHaveLength(1);
+    expect(screen.getByText(/Was 230 calories/)).toBeTruthy();
+    await fireEvent.press(meal(5).getByText('Edit'));
+    expect(screen.queryByText('Banana')).toBeNull();
+    expect(screen.queryByText(/Was 230 calories/)).toBeNull();
+    expect(screen.getByText('Oatmeal')).toBeTruthy();
+  });
+
+  it('Edit or Redo while Add is open gives a fresh check', async () => {
+    const { calls } = await renderCard({ priced: [BANANA] });
+    await fireEvent.press(meal(5).getByText('Add to this meal'));
+    await fireEvent.changeText(screen.getByLabelText('What else did you have?'), 'a banana');
+    await fireEvent.press(screen.getByText('Read meal'));
+    await screen.findByText('Banana');
+    await fireEvent.press(meal(5).getByText('Redo estimate'));
+    await screen.findByText(/Was 230 calories/);
+    expect(screen.getByLabelText('What you ate').props.value).toBe('Oatmeal with berries');
+    expect(estimates(calls)).toHaveLength(2);
+  });
+
   it('a full meal says so after Add and has no field', async () => {
     await renderCard({ longMeal: 'x'.repeat(498) });
     await fireEvent.press(meal(5).getByText('Add to this meal'));

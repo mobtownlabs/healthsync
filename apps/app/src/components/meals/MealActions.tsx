@@ -124,6 +124,7 @@ export function MealActions({
       </View>
       {mode === 'edit' || mode === 'redo' ? (
         <MealReview
+          key={mode}
           title={CHANGE_TITLE}
           meals={[mode === 'edit' ? editDraft(meal) : redoDraft(meal)]}
           estimate={estimate}
