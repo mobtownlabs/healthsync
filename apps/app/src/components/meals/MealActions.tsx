@@ -1,7 +1,14 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import type { EstimateItem, MealEstimated, MealFood, MealIn, MealResponse } from '@/api/types';
+import type {
+  EstimateItem,
+  MealEstimated,
+  MealFood,
+  MealIn,
+  MealPatch,
+  MealResponse,
+} from '@/api/types';
 import { ApiError } from '@/api/client';
 import { errorMessage } from '@/api/useApi';
 import { AppText, Button, ErrorBanner, TextField } from '@/components/ui';
@@ -18,6 +25,18 @@ export type MealMode = 'edit' | 'add' | 'redo';
 export const CHANGE_TITLE = 'Check and save';
 
 const MAX_DESCRIPTION = 500;
+
+/** The words the Add field can still take, after the meal's own and the ", " that joins them. */
+const roomToAdd = (m: MealResponse) => MAX_DESCRIPTION - m.description.length - 2;
+
+/** A change to a meal. The time is the one shown, so no time zone is sent. */
+export const toPatch = (body: MealIn): MealPatch => ({
+  description: body.description,
+  when: body.when ?? null,
+  carbs_g: body.carbs_g ?? null,
+  timezone: null,
+  ...(body.foods === undefined ? {} : { foods: body.foods }),
+});
 
 const base = (m: MealResponse) => ({
   description: m.description,
@@ -70,9 +89,10 @@ export const addFailedDraft = (m: MealResponse, added: string, failed: string): 
 });
 
 /**
- * The buttons under one meal logged here, and whatever one of them opens, in place. `mode` and
- * `setMode` are the card's, so only one meal has anything open at a time. `onSave` throws when the
- * server refuses, and the check says why.
+ * The buttons under one meal logged here, and whatever one of them opens, below them. The buttons
+ * stay while something is open, so another can be pressed. `mode` and `setMode` are the card's, so
+ * only one meal has anything open at a time. `onSave` throws when the server refuses, and the check
+ * says why.
  */
 export function MealActions({
   meal,
@@ -86,34 +106,34 @@ export function MealActions({
   mode: MealMode | null;
   setMode: (mode: MealMode | null) => void;
   estimate: (items: EstimateItem[]) => Promise<MealEstimated[]>;
-  onSave: (body: MealIn) => Promise<void>;
+  onSave: (body: MealPatch) => Promise<void>;
   onDelete: (meal: MealResponse) => void;
 }) {
   const close = () => setMode(null);
   const save = async (bodies: MealIn[], saved: () => void) => {
-    await onSave(bodies[0] as MealIn);
+    await onSave(toPatch(bodies[0] as MealIn));
     saved();
   };
-  if (mode === 'edit' || mode === 'redo') {
-    return (
-      <MealReview
-        title={CHANGE_TITLE}
-        meals={[mode === 'edit' ? editDraft(meal) : redoDraft(meal)]}
-        estimate={estimate}
-        onSave={save}
-        onBack={close}
-      />
-    );
-  }
-  if (mode === 'add') {
-    return <AddToMeal meal={meal} estimate={estimate} onSave={save} onCancel={close} />;
-  }
   return (
-    <View style={styles.actions}>
-      <Button title="Edit" variant="link" onPress={() => setMode('edit')} />
-      <Button title="Add to this meal" variant="link" onPress={() => setMode('add')} />
-      <Button title="Redo estimate" variant="link" onPress={() => setMode('redo')} />
-      <Button title="Delete" variant="link" onPress={() => onDelete(meal)} />
+    <View style={styles.field}>
+      <View style={styles.actions}>
+        <Button title="Edit" variant="link" onPress={() => setMode('edit')} />
+        <Button title="Add to this meal" variant="link" onPress={() => setMode('add')} />
+        <Button title="Redo estimate" variant="link" onPress={() => setMode('redo')} />
+        <Button title="Delete" variant="link" onPress={() => onDelete(meal)} />
+      </View>
+      {mode === 'edit' || mode === 'redo' ? (
+        <MealReview
+          title={CHANGE_TITLE}
+          meals={[mode === 'edit' ? editDraft(meal) : redoDraft(meal)]}
+          estimate={estimate}
+          onSave={save}
+          onBack={close}
+        />
+      ) : null}
+      {mode === 'add' ? (
+        <AddToMeal meal={meal} estimate={estimate} onSave={save} onCancel={close} />
+      ) : null}
     </View>
   );
 }
@@ -171,13 +191,23 @@ function AddToMeal({
       />
     );
   }
+  if (roomToAdd(meal) < 1) {
+    return (
+      <View style={styles.field}>
+        <AppText variant="small">This meal is full. Use Edit to change it.</AppText>
+        <View style={styles.actions}>
+          <Button title="Cancel" variant="secondary" onPress={onCancel} />
+        </View>
+      </View>
+    );
+  }
   return (
     <View style={styles.field}>
       <TextField
         label="What else did you have?"
         value={text}
         onChangeText={setText}
-        maxLength={MAX_DESCRIPTION - meal.description.length - 2}
+        maxLength={roomToAdd(meal)}
         multiline
       />
       {error ? <ErrorBanner message={error} /> : null}

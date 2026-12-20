@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ApiError, unwrap } from '@/api/client';
-import type { EstimateItem, MealIn, MealResponse } from '@/api/types';
+import type { EstimateItem, MealIn, MealPatch, MealResponse } from '@/api/types';
 import { errorMessage, useApi } from '@/api/useApi';
 import { useAuth } from '@/auth/AuthProvider';
 import { ChartHeading, ChartList, type AnySpec } from '@/charts';
-import { editDraft, CHANGE_TITLE } from '@/components/meals/MealActions';
+import { editDraft, toPatch, CHANGE_TITLE } from '@/components/meals/MealActions';
 import { MealDayCard } from '@/components/meals/MealDayCard';
 import { MealEstimate } from '@/components/meals/MealEstimate';
 import { MealForm } from '@/components/meals/MealForm';
@@ -40,7 +40,8 @@ export default function MealsScreen() {
   const theme = useTheme();
   const [sort, setSort] = useState<'time' | 'rise'>('time');
   const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState<number | null>(null);
+  /** The one meal being changed, on the day card or in the list below, never both. */
+  const [editing, setEditing] = useState<{ where: 'card' | 'list'; id: number } | null>(null);
   /** The outcome of the last action, shown where it happened. */
   const [result, setResult] = useState<{ at: 'form' | 'list' | number; value: Feedback } | null>(
     null,
@@ -123,17 +124,11 @@ export default function MealsScreen() {
   }
 
   /** Save a change. The time is the one the list shows, so no time zone is sent. */
-  async function changeMeal(id: number, body: MealIn) {
+  async function changeMeal(id: number, body: MealPatch) {
     const saved = await unwrap(
       api.PATCH('/api/v1/meals/{meal_id}', {
         params: { path: { meal_id: String(id) } },
-        body: {
-          description: body.description,
-          when: body.when ?? null,
-          carbs_g: body.carbs_g ?? null,
-          timezone: null,
-          foods: body.foods ?? null,
-        },
+        body: { ...body, foods: body.foods ?? null },
       }),
     );
     await refreshAll();
@@ -218,6 +213,8 @@ export default function MealsScreen() {
           version={version}
           onDay={setDay}
           estimate={estimate}
+          editing={editing}
+          onEdit={(id) => setEditing(id === null ? null : { where: 'card', id })}
           onChange={changeMeal}
           onDelete={deleteMeal}
         />
@@ -279,13 +276,13 @@ export default function MealsScreen() {
               </AppText>
               <MealEstimate meal={m} />
               {feedback(m.id)}
-              {editing === m.id ? (
+              {editing?.where === 'list' && editing.id === m.id ? (
                 <MealReview
                   title={CHANGE_TITLE}
                   meals={[editDraft(m)]}
                   estimate={estimate}
                   onSave={async (bodies, saved) => {
-                    const done = await changeMeal(m.id, bodies[0] as MealIn);
+                    const done = await changeMeal(m.id, toPatch(bodies[0] as MealIn));
                     saved();
                     setEditing(null);
                     setResult({
@@ -307,7 +304,7 @@ export default function MealsScreen() {
                     title="Change"
                     variant="link"
                     onPress={() => {
-                      setEditing(m.id);
+                      setEditing({ where: 'list', id: m.id });
                       setResult(null);
                     }}
                   />

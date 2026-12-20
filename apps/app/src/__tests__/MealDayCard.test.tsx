@@ -1,8 +1,9 @@
+import { useState } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createApiClient, unwrap } from '@/api/client';
-import type { MealIn } from '@/api/types';
+import type { MealPatch } from '@/api/types';
 import { AuthProvider } from '@/auth/AuthProvider';
 import { Session } from '@/auth/session';
 import { memoryBackend, TokenStore } from '@/auth/tokenStore';
@@ -88,15 +89,28 @@ const TOTAL = {
   fiber_g: 10,
 };
 
+/** Holds the screen's one edit state, as MealsScreen does. */
+function Card(props: Omit<React.ComponentProps<typeof MealDayCard>, 'editing' | 'onEdit'>) {
+  const [editing, setEditing] = useState<{ where: 'card' | 'list'; id: number } | null>(null);
+  return (
+    <MealDayCard
+      {...props}
+      editing={editing}
+      onEdit={(id) => setEditing(id === null ? null : { where: 'card', id })}
+    />
+  );
+}
+
 type Call = { method: string; path: string; body: any };
 
 async function renderCard({
+  longMeal = '',
   priced = [OATMEAL, BERRIES, BANANA],
   failEstimate = '',
   failCode = 'x',
-} = {}) {
+}: { longMeal?: string; priced?: unknown[]; failEstimate?: string; failCode?: string } = {}) {
   const calls: Call[] = [];
-  const onChange = jest.fn(async (_id: number, _body: MealIn) => ({
+  const onChange = jest.fn(async (_id: number, _body: MealPatch) => ({
     est_kcal: 335 as number | null,
   }));
   const onDelete = jest.fn(async () => null);
@@ -118,7 +132,11 @@ async function renderCard({
       }));
       return reply({ meals });
     }
-    return reply([PRICED_MEAL, OLD_MEAL, IMPORTED]);
+    return reply([
+      longMeal ? { ...PRICED_MEAL, description: longMeal } : PRICED_MEAL,
+      OLD_MEAL,
+      IMPORTED,
+    ]);
   });
   const api = createApiClient('http://test.invalid', session, fetchFn);
   const estimate = async (items: unknown[]) =>
@@ -131,7 +149,7 @@ async function renderCard({
       }}
     >
       <AuthProvider session={session} api={api}>
-        <MealDayCard
+        <Card
           day="2026-12-10"
           today="2026-12-10"
           total={TOTAL}
@@ -187,6 +205,36 @@ describe('MealDayCard actions', () => {
     expect(meal(5).getByText('Edit')).toBeTruthy();
   });
 
+  it('the other actions stay on screen while Add is open', async () => {
+    await renderCard();
+    await fireEvent.press(meal(5).getByText('Add to this meal'));
+    expect(screen.getByText('What else did you have?')).toBeTruthy();
+    for (const label of ['Edit', 'Redo estimate', 'Delete']) {
+      expect(meal(5).getByText(label)).toBeTruthy();
+    }
+    await fireEvent.press(meal(5).getByText('Edit'));
+    expect(screen.queryByText('What else did you have?')).toBeNull();
+    expect(screen.getByTestId('meal-review')).toBeTruthy();
+  });
+
+  it('a full meal says so after Add and has no field', async () => {
+    await renderCard({ longMeal: 'x'.repeat(498) });
+    await fireEvent.press(meal(5).getByText('Add to this meal'));
+    expect(screen.getByText('This meal is full. Use Edit to change it.')).toBeTruthy();
+    expect(screen.queryByLabelText('What else did you have?')).toBeNull();
+    expect(meal(5).getByText('Edit')).toBeTruthy();
+  });
+
+  it('Add saves with no time zone', async () => {
+    const { onChange } = await renderCard({ priced: [BANANA] });
+    await fireEvent.press(meal(5).getByText('Add to this meal'));
+    await fireEvent.changeText(screen.getByLabelText('What else did you have?'), 'a banana');
+    await fireEvent.press(screen.getByText('Read meal'));
+    await fireEvent.press(await screen.findByText('✓ Save meal'));
+    await screen.findByText('Meal changed. 335 calories.');
+    expect(onChange.mock.calls[0]?.[1]).toHaveProperty('timezone', null);
+  });
+
   it('Edit of an older meal with no foods offers Update estimate', async () => {
     const { calls } = await renderCard();
     await fireEvent.press(meal(6).getByText('Edit'));
@@ -208,7 +256,7 @@ describe('MealDayCard actions', () => {
     await fireEvent.press(screen.getByText('✓ Save meal'));
     expect(await screen.findByText('Meal changed. 335 calories.')).toBeTruthy();
     expect(onChange).toHaveBeenCalledTimes(1);
-    const [id, body] = onChange.mock.calls[0] as [number, MealIn];
+    const [id, body] = onChange.mock.calls[0] as [number, MealPatch];
     expect(id).toBe(5);
     expect(body.description).toBe('Oatmeal with berries, a banana');
     expect(body.foods?.map((f) => f.food)).toEqual(['Oatmeal', 'Berries', 'Banana']);
@@ -230,7 +278,7 @@ describe('MealDayCard actions', () => {
     await fireEvent.press(screen.getByText('✓ Save meal'));
     expect(await screen.findByText('Meal changed. 335 calories.')).toBeTruthy();
     expect(estimates(calls)).toHaveLength(1);
-    const [, body] = onChange.mock.calls[0] as [number, MealIn];
+    const [, body] = onChange.mock.calls[0] as [number, MealPatch];
     expect(body.description).toBe('Oatmeal with berries, a banana');
     expect(body).not.toHaveProperty('foods');
   });
@@ -248,7 +296,7 @@ describe('MealDayCard actions', () => {
     expect(screen.getByText('Oatmeal removed')).toBeTruthy();
     await fireEvent.press(screen.getByText('✓ Save meal'));
     await screen.findByText('Meal changed. 335 calories.');
-    const [, body] = onChange.mock.calls[0] as [number, MealIn];
+    const [, body] = onChange.mock.calls[0] as [number, MealPatch];
     expect(body.description).toBe('Oatmeal with berries');
     expect(body.foods).toEqual([BERRIES]);
   });
@@ -264,7 +312,7 @@ describe('MealDayCard actions', () => {
     expect(screen.queryByText('Berries')).toBeNull();
     await fireEvent.press(screen.getByText('✓ Save meal'));
     await screen.findByText('Meal changed. 335 calories.');
-    const [, body] = onChange.mock.calls[0] as [number, MealIn];
+    const [, body] = onChange.mock.calls[0] as [number, MealPatch];
     expect(body.description).toBe('Oatmeal with honey');
     expect(body).not.toHaveProperty('foods');
   });
@@ -278,7 +326,7 @@ describe('MealDayCard actions', () => {
     expect(screen.getByText('Oatmeal')).toBeTruthy();
     await fireEvent.press(screen.getByText('✓ Save meal'));
     await screen.findByText('Meal changed. 335 calories.');
-    const [, body] = onChange.mock.calls[0] as [number, MealIn];
+    const [, body] = onChange.mock.calls[0] as [number, MealPatch];
     expect(body.foods).toEqual([OATMEAL, BERRIES]);
   });
 
