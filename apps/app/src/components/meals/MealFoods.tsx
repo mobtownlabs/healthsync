@@ -36,6 +36,8 @@ export function MealFoods({
   const step = (row: FoodRow, dir: 1 | -1) => {
     const amount = stepAmount(row.amount, dir);
     if (amount === null) return;
+    // A typed amount has no price to scale, so stepping it changes the words and stays not priced.
+    if (!row.priced) return update(row.key, (r) => ({ ...r, amount }));
     update(row.key, (r) => ({
       ...scaleFood(r.base, amount),
       key: r.key,
@@ -84,8 +86,8 @@ export function MealFoods({
                   accessibilityLabel={`Undo removing ${row.food}`}
                   accessibilityState={{ disabled: !!disabled }}
                   disabled={disabled}
-                  hitSlop={8}
                   onPress={() => update(row.key, (r) => ({ ...r, removed: false }))}
+                  style={styles.undo}
                 >
                   <AppText variant="small" tone="link" bold>
                     Undo
@@ -110,7 +112,6 @@ export function MealFoods({
                     accessibilityLabel={`Remove ${row.food}`}
                     accessibilityState={{ disabled: !!disabled }}
                     disabled={disabled}
-                    hitSlop={4}
                     onPress={() => update(row.key, (r) => ({ ...r, removed: true }))}
                     style={[styles.round, { borderColor: theme.inputBorder }]}
                   >
@@ -186,7 +187,6 @@ function StepButton({
       accessibilityLabel={label}
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
-      hitSlop={6}
       onPress={onPress}
       style={styles.step}
     >
@@ -202,9 +202,10 @@ const styles = StyleSheet.create({
   row: { padding: space.md, gap: space.sm },
   line: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   grow: { flex: 1 },
+  undo: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.sm },
   round: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     borderRadius: radius.pill,
     borderWidth: 1,
     alignItems: 'center',
@@ -217,11 +218,10 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     overflow: 'hidden',
   },
-  step: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  step: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   amount: {
-    minWidth: 72,
-    maxWidth: 160,
-    height: 36,
+    width: 112,
+    height: 44,
     paddingHorizontal: space.sm,
     textAlign: 'center',
   },

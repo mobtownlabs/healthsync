@@ -225,6 +225,21 @@ describe('MealReview', () => {
     expect(screen.getByText('Update estimate')).toBeTruthy();
   });
 
+  it('with every food removed, a carbs change does not unblock Save or Update estimate', async () => {
+    await open([draft()], async () => [answer(FOODS)]);
+    await screen.findByText('Meal total');
+    for (const name of ['Scrambled eggs', 'Sourdough toast', 'Butter'])
+      await fireEvent.press(screen.getByLabelText(`Remove ${name}`));
+    await fireEvent.changeText(screen.getByLabelText('Carbs in grams (optional)'), '40');
+    expect(
+      screen.getByText(
+        'Every food is removed. Undo one, or change the words and update the estimate.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText('✓ Save meal')).toBeNull();
+    expect(screen.queryByText('Update estimate')).toBeNull();
+  });
+
   it('changing only the carbs re-prices the foods and does not claim they were replaced', async () => {
     const estimate = jest
       .fn<Promise<MealEstimated[]>, [EstimateItem[]]>()

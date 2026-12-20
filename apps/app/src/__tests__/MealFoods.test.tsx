@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { useState } from 'react';
+import { StyleSheet } from 'react-native';
 
 import type { MealFood } from '@/api/types';
 import { MealFoods, rowsFrom, type FoodRow } from '@/components/meals/MealFoods';
@@ -70,6 +71,26 @@ describe('MealFoods', () => {
     await fireEvent.press(screen.getByLabelText('Undo removing Butter'));
     expect(screen.queryByText('Butter removed')).toBeNull();
     expect(screen.getByText(/^620 calories/)).toBeTruthy();
+  });
+
+  it('+ on a typed amount steps the number and keeps the food not priced', async () => {
+    await setup();
+    await fireEvent.changeText(screen.getByLabelText('Amount of Sourdough toast'), '3 slices');
+    await fireEvent.press(screen.getByLabelText('More Sourdough toast'));
+    expect(screen.getByDisplayValue('4 slices')).toBeTruthy();
+    expect(screen.getByText('not priced')).toBeTruthy();
+  });
+
+  it('the buttons are 44 by 44 and the amount has a fixed width', async () => {
+    await setup();
+    const box = (label: string) => StyleSheet.flatten(screen.getByLabelText(label).props.style);
+    for (const label of ['Remove Butter', 'Less Butter', 'More Butter'])
+      expect(box(label)).toMatchObject({ width: 44, height: 44 });
+    expect(StyleSheet.flatten(screen.getByLabelText('Amount of Butter').props.style).width).toBe(
+      112,
+    );
+    await fireEvent.press(screen.getByLabelText('Remove Butter'));
+    expect(box('Undo removing Butter').minHeight).toBe(44);
   });
 
   it('+ doubles a slice of toast at once', async () => {

@@ -240,7 +240,7 @@ export function MealReview({
       ))}
       {error ? <ErrorBanner message={error} /> : null}
       <View style={styles.actions}>
-        {blocked && !stale ? null : stale ? (
+        {blocked ? null : stale ? (
           <Button
             title="Update estimate"
             onPress={() => void update()}
