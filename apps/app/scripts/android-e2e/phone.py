@@ -216,10 +216,23 @@ class Phone:
             if found:
                 return self.wait(what, lambda ns: next((n for n in self.content(ns) if look(n)), None))
             if nodes == before:
+                # A meal estimate that is still loading can hold the screen still. Wait it out.
+                if any(n.has("Estimating calories") for n in nodes) and self.estimate_done():
+                    before = None
+                    continue
                 break
             before = nodes
             self.swipe(up=True)
         raise Failed(f"{what} is not on {where}")
+
+    def estimate_done(self) -> bool:
+        """Wait up to 30 seconds for "Estimating calories" to go away. True when it did."""
+        end = time.monotonic() + 30
+        while time.monotonic() < end:
+            time.sleep(0.5)
+            if not any(n.has("Estimating calories") for n in self.content(self.nodes())):
+                return True
+        return False
 
     def tap_on(self, label: str, where: str, cls: str = "") -> Node:
         """Scroll to something with exactly this label and tap it."""
