@@ -31,7 +31,8 @@ def _line(i: int, meal: dict) -> str:
 
 def estimate(meals: list[dict]) -> list[list[dict] | None]:
     """The checked foods of each meal, in order, or None for a meal Claude gave no valid foods for, or
-    not as many as it was given. Raises MealHelpError."""
+    not as many as it was given. When foods are given, the answer must list as many foods, or that meal gets
+    no estimate. Raises MealHelpError."""
     prompt = "Meals, one per line as id: description:\n" + "\n".join(_line(i, m) for i, m in enumerate(meals))
     data = ask(TASK, estimate_throttle, meal_tags.NUTRITION_SYSTEM, meal_tags.NUTRITION_SCHEMA, prompt)
     found: dict[int, list[dict]] = {}

@@ -6293,6 +6293,7 @@
         "properties": {
           "food": {
             "maxLength": 100,
+            "pattern": "\\S",
             "title": "Food",
             "type": "string"
           },
@@ -7843,6 +7844,7 @@
         "properties": {
           "food": {
             "maxLength": 100,
+            "pattern": "\\S",
             "title": "Food",
             "type": "string"
           },

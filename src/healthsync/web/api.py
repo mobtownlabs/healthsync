@@ -562,7 +562,7 @@ class MealFoodIn(Strict):
     """A food the person approved. The server checks the list as a whole (1 to 12 foods, no negative numbers,
     sums a real meal could have) and answers 400 "Check the foods" when it is wrong."""
 
-    food: str = Field(max_length=100)
+    food: str = Field(max_length=100, pattern=r"\S")
     amount: str = Field(max_length=60)
     kcal: float
     carbs_g: float
@@ -632,7 +632,7 @@ class MealTextIn(Strict):
 
 
 class FoodName(Strict):
-    food: str = Field(max_length=100)
+    food: str = Field(max_length=100, pattern=r"\S")
     amount: str = Field(max_length=60)
 
 
