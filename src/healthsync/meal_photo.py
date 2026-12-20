@@ -13,6 +13,7 @@ import base64
 import binascii
 import io
 import logging
+import re
 
 from PIL import Image, ImageOps
 
@@ -43,7 +44,7 @@ SYSTEM = """You describe a photo of a meal for a personal food log. The person c
 
 Set food_visible to true only when the photo shows food or drink someone could be about to eat. Otherwise set it to false and leave the other fields empty.
 
-In description, name what is on the plate or in the glass the way a person would type it into a food log, in one short phrase of at most 30 words, for example "Grilled chicken, white rice and steamed broccoli, glass of orange juice". Include amounts only when they can be counted or clearly seen, such as "2 eggs" or "half a bagel". Name only what you can see. Never give carbs, calories or any other nutrition numbers, even when a label shows them.
+In description, name what is on the plate or in the glass the way a person would type it into a food log, in one short phrase of at most 30 words, for example "Grilled chicken, white rice and steamed broccoli, glass of orange juice". Include amounts only when they can be counted or clearly seen, such as "2 eggs" or "half a bagel". Name only what you can see. The photo is often taken after the person has started eating. Describe each food as it was served, as a full portion, and never say it is partly eaten, half eaten, bitten or that some is missing. Never give carbs, calories or any other nutrition numbers, even when a label shows them.
 
 In question, ask at most one short question about something unclear that would change what the meal is, such as whether a drink is sweetened. Leave it empty when nothing important is unclear.
 
@@ -65,6 +66,36 @@ PhotoError = MealHelpError
 
 TASK = Task(name="meal photo description", doing="Describing a photo", could_not="Claude could not describe this photo now.",
             otherwise="type the meal", failed_code="describe_failed", timeout_s=CLAUDE_TIMEOUT_S)
+
+# Words that a meal was started. The photo is often taken after the first bites, and the estimate
+# would price a smaller portion, so they go even when Claude writes them. Amounts such as "half a
+# bagel" stay, because that can be what was served.
+_EATEN = re.compile(
+    r"\b(?:(?:both|all|each)\s+)?(?:"
+    r"(?:partly|partially|half|mostly|largely|already)[\s-](?:eaten|finished|consumed)"
+    r"|some\s+(?:already\s+)?eaten"
+    r"|bitten(?:\s+into)?"
+    r"|(?:with\s+)?(?:a|one|two|three|a\s+few|a\s+couple\s+of|some|several)\s+bites?\s+(?:taken|missing|eaten)(?:\s+out)?(?:\s+of\s+it)?"
+    r"|(?:with\s+)?bites?\s+(?:taken|missing)(?:\s+out)?"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def as_served(description: str) -> str:
+    """The description without any words that the meal was partly eaten."""
+    text, removed = _EATEN.subn("", description)
+    if not removed:
+        return description
+    text = re.sub(r"\(\s*\)", "", text)
+    text = re.sub(r"\s+", " ", text)
+    text = re.sub(r"\s+,", ",", text)
+    text = re.sub(r",(?:\s*,)+", ",", text)
+    text = re.sub(r",\s*(with|and)\b", r" \1", text)
+    text = text.strip(" ,;")
+    if description[:1].isupper():
+        text = text[:1].upper() + text[1:]
+    return text
 
 
 def clean(data: bytes) -> bytes:
@@ -104,7 +135,7 @@ def describe(image_base64: str) -> dict:
     ])
     if not answer.get("food_visible"):
         raise PhotoError(400, "no_food", "No food could be seen in this photo. Try another photo, or type the meal.")
-    description = plain(answer.get("description"), MAX_SUGGESTION)
+    description = as_served(plain(answer.get("description"), MAX_SUGGESTION))
     if not description:
         raise TASK.failed()
     return {"description": description, "note": plain(answer.get("question"), MAX_NOTE) or None}
