@@ -23,6 +23,7 @@ import {
 } from '@/components/ui';
 import { confirmAction } from '@/lib/confirm';
 import { localNowIso } from '@/lib/format';
+import { phoneTimeZone } from '@/lib/phoneZone';
 import { syncReminders } from '@/notifications/reminders';
 import { radius, space, useTheme } from '@/theme';
 
@@ -88,7 +89,13 @@ export default function DosesScreen() {
     try {
       const res = await unwrap(
         api.POST('/api/v1/doses', {
-          body: { drug: drug.trim(), when, dose_mg: mg, note: note.trim() },
+          body: {
+            drug: drug.trim(),
+            when,
+            dose_mg: mg,
+            note: note.trim(),
+            timezone: phoneTimeZone(),
+          },
         }),
       );
       // A second dose of the same drug within 6 hours is not stored, and the message says so.
@@ -111,7 +118,13 @@ export default function DosesScreen() {
     try {
       const res = await unwrap(
         api.POST('/api/v1/doses', {
-          body: { drug: row.drug, when: localNowIso(), dose_mg: row.dose_mg, note: '' },
+          body: {
+            drug: row.drug,
+            when: localNowIso(),
+            dose_mg: row.dose_mg,
+            note: '',
+            timezone: phoneTimeZone(),
+          },
         }),
       );
       setResult({ ok: true, message: res.message });

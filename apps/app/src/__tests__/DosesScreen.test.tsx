@@ -25,6 +25,9 @@ jest.mock('expo-notifications', () => ({
   SchedulableTriggerInputTypes: { DATE: 'date' },
 }));
 
+// The phone is abroad. New doses say so, and the server turns the time into the profile's clock.
+jest.mock('@/lib/phoneZone', () => ({ phoneTimeZone: () => 'Asia/Tokyo' }));
+
 type Call = { method: string; path: string; body: unknown };
 
 async function renderDoses(status = STATUS) {
@@ -119,7 +122,20 @@ describe('DosesScreen', () => {
     await fireEvent.press(await screen.findByText('Log dose now'));
     expect(await screen.findByText('Logged examplemed at Dec 10 12:00.')).toBeTruthy();
     const post = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/doses');
-    expect(post?.body).toMatchObject({ drug: 'examplemed', dose_mg: 2.5 });
+    expect(post?.body).toMatchObject({
+      drug: 'examplemed',
+      dose_mg: 2.5,
+      timezone: 'Asia/Tokyo',
+    });
+  });
+
+  it('sends the phone zone with a dose from the form', async () => {
+    const calls = await renderDoses();
+    await fireEvent.changeText(await screen.findByLabelText('Medication'), 'examplemed');
+    await fireEvent.press(screen.getByText('Log dose'));
+    expect(await screen.findByText('Logged examplemed at Dec 10 12:00.')).toBeTruthy();
+    const post = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/doses');
+    expect(post?.body).toMatchObject({ drug: 'examplemed', timezone: 'Asia/Tokyo' });
   });
 
   it('asks for permission only after the explanation, then schedules reminders', async () => {
