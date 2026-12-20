@@ -127,6 +127,20 @@ describe('MealFoods', () => {
     expect(screen.queryByLabelText('Less Trail mix')).toBeNull();
   });
 
+  it('keeps both step slots when the typed amount has no number', async () => {
+    await setup([food('Rice', '1 cup', 100, 2, 22)]);
+    await fireEvent.changeText(screen.getByLabelText('Amount of Rice'), '');
+    expect(screen.queryByLabelText('Less Rice')).toBeNull();
+    const slots = screen.getByLabelText('Amount of Rice').parent?.children ?? [];
+    expect(slots).toHaveLength(3);
+    for (const slot of [slots[0], slots[2]]) {
+      const style = StyleSheet.flatten(
+        (slot as unknown as { props: { style: object } }).props.style,
+      );
+      expect(style).toMatchObject({ width: 44, height: 44, opacity: 0 });
+    }
+  });
+
   it('has no − at half a unit', async () => {
     await setup([food('Rice', '½ cup', 100, 2, 22)]);
     expect(screen.queryByLabelText('Less Rice')).toBeNull();

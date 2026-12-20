@@ -53,8 +53,18 @@ export function amountNumber(amount: string): number | null {
   return p && p.n > 0 ? p.n : null;
 }
 
+const WRITTEN: [string, number][] = [
+  ['¼', 0.25],
+  ['¾', 0.75],
+  ['⅓', 1 / 3],
+  ['⅔', 2 / 3],
+];
+
 function write(n: number): string {
   if (n === 0.5) return '½';
+  const whole = Math.floor(n + 1e-9);
+  const part = WRITTEN.find(([, v]) => Math.abs(n - whole - v) < 1e-6);
+  if (part) return `${whole > 0 ? whole : ''}${part[0]}`;
   return String(round1(n));
 }
 
@@ -93,7 +103,7 @@ function pluralize(rest: string, from: number, to: number): string {
   const goUp = from <= 1 && to > 1;
   const goDown = from > 1 && to <= 1;
   if (!goUp && !goDown) return rest;
-  if (/^\s*x\s+\d/i.test(rest)) return rest; // "2 x 8 oz": only the count steps
+  if (/^\s*[x×]\s*\d/i.test(rest)) return rest; // "2 x 8 oz": only the count steps
   const re = /(\s*)([A-Za-z]+)(?![A-Za-z/])/y;
   let at = 0;
   re.lastIndex = at;
@@ -108,6 +118,9 @@ function pluralize(rest: string, from: number, to: number): string {
     return rest;
   }
   const word = m[2] ?? '';
+  // "1 half cup": half is an amount word here, not the thing counted.
+  if (/^(half|halves)$/i.test(word) && /^\s+[A-Za-z]/.test(rest.slice(at + m[0].length)))
+    return rest;
   const next = goUp ? pluralWord(word) : singularWord(word);
   return rest.slice(0, at) + (m[1] ?? '') + next + rest.slice(at + m[0].length);
 }
@@ -120,7 +133,7 @@ export function stepAmount(amount: string, dir: 1 | -1): string | null {
   else if (p.n <= 0.5) return null;
   else next = Math.max(0.5, p.n - 1);
   const rest = pluralize(amount.slice(p.end), p.n, next);
-  return `${write(next)}${rest.startsWith(' ') || rest === '' ? '' : ' '}${rest}`;
+  return `${write(next)}${rest.startsWith(' ') || rest === '' || /^[x×]\s*\d/i.test(rest) ? '' : ' '}${rest}`;
 }
 
 export function scaleFood(food: Food, amount: string): Food {

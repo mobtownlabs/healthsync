@@ -648,3 +648,10 @@ def test_schedule_suggestions(web, db):
     out = web.get("/api/v1/schedules/suggestions", headers=h).json
     assert out[0]["drug"] == "examplemed" and out[0]["pattern"] == "weekly" and out[0]["time_of_day"] == "21:00"
     assert out[0]["weekday"] == start.weekday() and out[0]["scheduled"] is False
+
+
+def test_dose_timezone_description_names_the_dose():
+    from healthsync.web.api import DoseIn
+
+    text = DoseIn.model_json_schema()["properties"]["timezone"]["description"]
+    assert "the dose is saved" in text and "meal" not in text

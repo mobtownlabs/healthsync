@@ -132,7 +132,9 @@ export function MealFoods({
                         disabled={disabled}
                         onPress={() => step(row, -1)}
                       />
-                    ) : null}
+                    ) : (
+                      <StepGap />
+                    )}
                     <TextInput
                       accessibilityLabel={`Amount of ${row.food}`}
                       editable={!disabled}
@@ -154,7 +156,9 @@ export function MealFoods({
                         disabled={disabled}
                         onPress={() => step(row, 1)}
                       />
-                    ) : null}
+                    ) : (
+                      <StepGap />
+                    )}
                   </View>
                 </View>
               </>
@@ -167,6 +171,18 @@ export function MealFoods({
         <AppText>{total}</AppText>
       </View>
     </View>
+  );
+}
+
+/** Holds a step button's place, so the amount box stays put while typing. */
+function StepGap() {
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      pointerEvents="none"
+      style={[styles.step, { opacity: 0 }]}
+    />
   );
 }
 

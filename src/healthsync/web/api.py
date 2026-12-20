@@ -690,7 +690,8 @@ class DoseIn(Strict):
     when: datetime = Field(description="Local time, e.g. 2026-12-05T08:00")
     dose_mg: float | None = Field(None, ge=0)
     note: str = Field("", max_length=500)
-    timezone: PhoneZone
+    timezone: PhoneZone = Field(None, description="The time zone the phone is in, such as Asia/Tokyo. A local time sent is on its clock, "
+                                                  "and the dose is saved at the same moment on the profile's clock. Default the profile's zone")
 
 
 class DoseLogged(BaseModel):

@@ -13,6 +13,15 @@ const food = {
 describe('stepAmount', () => {
   const cases: [string, 1 | -1, string | null][] = [
     ['1 slice', 1, '2 slices'],
+    ['1¾ cups', -1, '¾ cup'],
+    ['1¼ cups', 1, '2¼ cups'],
+    ['1⅓ cups', 1, '2⅓ cups'],
+    ['1 ⅔ cups', -1, '⅔ cup'],
+    ['¼ cup', 1, '1 cup'],
+    ['1x8 oz', 1, '2x8 oz'],
+    ['2x8 oz', -1, '1x8 oz'],
+    ['1 half cup', 1, '2 half cup'],
+    ['1 half', 1, '2 halves'],
     ['2 slices', -1, '1 slice'],
     ['1 slice', -1, '½ slice'],
     ['½ cup', -1, null],
@@ -104,6 +113,10 @@ describe('amountNumber', () => {
 });
 
 describe('scaleFood', () => {
+  it('prices a quarter step from the exact value', () => {
+    const amount = stepAmount('1¾ cups', -1) ?? '';
+    expect(scaleFood({ ...food, amount: '1¾ cups' }, amount).kcal).toBe(68.6);
+  });
   it('scales every nutrient', () => {
     const f = scaleFood(food, '2 slices');
     expect(f.amount).toBe('2 slices');

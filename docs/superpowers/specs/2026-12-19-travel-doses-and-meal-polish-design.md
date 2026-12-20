@@ -43,7 +43,7 @@ A dose logged on a phone in another time zone is saved at the same clock time on
 4. When a meal's description has no room left for Add (the field's maxLength would be 0 or less), Add shows "This meal is full. Use Edit to change it." instead of the field.
 5. With every food removed, a carbs-only change keeps Save blocked with the same "Every food is removed" message. Only changed words unblock it.
 6. Amounts: ¼, ¾ and ⅓ are read as numbers. "2 x 8 oz" steps the count before the x ("3 x 8 oz"). Plurals: "shoe" to "shoes", "loaf" to "loaves", "half" to "halves", and back.
-7. Server: empty or blank food names are refused (400). Empty amounts stay allowed, since Claude sometimes gives none. `docs/api.md` and the estimate docstring state that given foods must come back as many. Tests for more than 12 foods, `foods: []`, the `api_key_refused` 502, a POST with foods joining a Clarity meal, and a firmer 404 check.
+7. Server: empty or blank food names are refused (400). Empty amounts stay allowed, since Claude sometimes gives none. `docs/api.md` and the estimate docstring state that given foods must come back as many. Tests for more than 12 foods, `foods: []`, the `api_key_refused` 400, a POST with foods joining a Clarity meal, and a firmer 404 check.
 8. App props for changes are typed `MealPatch`. The Add test checks `timezone: null`.
 9. Emulator test: `scroll_to` waits while an estimate is loading instead of giving up.
 
