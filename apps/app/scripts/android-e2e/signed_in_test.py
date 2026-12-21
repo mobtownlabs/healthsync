@@ -334,7 +334,8 @@ def log_a_meal(p: Phone) -> None:
     p.go_to_tab("Meals")
     p.tap_on("Log a meal", "Meals")
     p.type_into(p.scroll_to("the description", lambda n: n.says("What you ate") and "EditText" in n.cls, "Meals"), "Test porridge")
-    p.type_into(p.scroll_to("the carbs", lambda n: n.says("Carbs in grams (optional)") and "EditText" in n.cls, "Meals"), "33")
+    if first(p.nodes(), "Carbs in grams (optional)", pkg=APP):
+        raise Failed("the meal form still has a carbs box")
     asked = estimate_calls()
     p.tap_on("Read meal", "Meals")
     # The check shows the food and its calories before anything is saved.
@@ -350,7 +351,7 @@ def log_a_meal(p: Phone) -> None:
     p.tap_on("✓ Save meal", "Meals")
     stored = p.wait_until("the meal on the server", lambda: rows(
         "select carbs_g, source, est_kcal from health_events where kind = 'meal' and detail = 'Test porridge'"))
-    if stored != [(33.0, "app", 300.0)]:
+    if stored != [(None, "app", 300.0)]:
         raise Failed(f"the server stored {stored}")
     p.no_error_banner("Meals")
     p.scroll_to("the meal in the list", lambda n: n.has("Test porridge") and "EditText" not in n.cls, "Meals")
@@ -363,16 +364,29 @@ def say_two_meals(p: Phone) -> None:
     p.type_into(p.scroll_to("the description", lambda n: n.says("What you ate") and "EditText" in n.cls, "Meals"),
                 "Test eggs at 9 then test latte at 11 yesterday")
     p.tap_on("Read meal", "Meals")
+    # Something the sentence missed is added to the last meal on the check, and only it is priced.
+    # Its box is the one nearest Save, so it is in view when Save is.
+    p.scroll_to("both meals in the check", lambda n: n.says("✓ Save 2 meals"), "Meals")
+    asked = estimate_calls()
+    boxes = [n for n in p.content(p.nodes()) if n.says("Anything else? (optional)") and "EditText" in n.cls]
+    if not boxes:
+        raise Failed("no Anything else box near Save")
+    p.type_into(boxes[-1], "and a test apple")
+    p.tap_on("Update estimate", "Meals")
+    p.scroll_to("the added food", lambda n: n.says("✓ Save 2 meals"), "Meals")
+    one_estimate(p, asked, "for the added food")
     p.tap_on("✓ Save 2 meals", "Meals")
     stored = p.wait_until("both meals with estimates on the server", lambda: (found := rows(
-        "select detail, strftime('%H:%M', ts), est_kcal, est_foods from health_events where detail in ('Test eggs', 'Test latte') order by ts"
+        "select detail, strftime('%H:%M', ts), est_kcal, est_foods from health_events"
+        " where detail in ('Test eggs', 'Test latte, and a test apple') order by ts"
     )) and len(found) == 2 and all(m[2] for m in found) and found)
-    if [m[:3] for m in stored] != [("Test eggs", "09:00", 300.0), ("Test latte", "11:00", 300.0)] or "Test food" not in stored[0][3]:
+    if [m[:3] for m in stored] != [("Test eggs", "09:00", 300.0), ("Test latte, and a test apple", "11:00", 600.0)] \
+            or stored[1][3].count("Test food") != 2:
         raise Failed(f"the server stored {stored}")
     p.to_top("Meals")
     p.no_error_banner("Meals")
     # Yesterday also has Test breakfast 1, whose estimate was still waiting.
-    p.scroll_to("yesterday's total", lambda n: n.says("Calories, 900"), "Meals")
+    p.scroll_to("yesterday's total", lambda n: n.says("Calories, 1200"), "Meals")
     p.tap_on("Next day", "Meals")
     p.scroll_to("today", lambda n: n.says("Today"), "Meals")
     redo_estimate(p)

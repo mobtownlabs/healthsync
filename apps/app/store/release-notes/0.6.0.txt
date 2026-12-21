@@ -1,1 +1,1 @@
-Connect Strava on the Connections screen. Your Strava workouts join the others, and a workout recorded by both Garmin and Strava counts once.
+Connect Strava on the Connections screen. Your Strava workouts join the others, and a workout recorded by both Garmin and Strava counts once. On the meal check, add foods the photo missed with the new Anything else box. The carbs boxes are gone.

@@ -20,13 +20,16 @@ import { radius, space, useTheme } from '@/theme';
 
 import { MealFoods } from './MealFoods';
 import {
+  addFoods,
   applyAnswer,
   applyFailure,
   bodyFor,
   isBlocked,
   isStale,
+  joinMore,
   openItem,
   requestFor,
+  wordsMoved,
   type Draft,
   type Item,
 } from './reviewState';
@@ -35,6 +38,10 @@ export type { Draft } from './reviewState';
 
 const TITLE = 'Step 2 of 2: check and save';
 const MAX_CARBS_G = 500;
+const MAX_DESCRIPTION = 500;
+const MORE = 'Anything else? (optional)';
+const MORE_FAILED =
+  'Those foods could not be estimated. Try again, or clear the box to save without them.';
 
 /** The carbs the person typed, when they are a number that can be saved. */
 function countedCarbs(text: string): number | null {
@@ -133,13 +140,6 @@ export function MealReview({
   function problem(): string | null {
     if (items.some((i) => !i.description.trim())) return 'Describe each meal in a few words.';
     if (items.some((i) => !i.when)) return 'Choose the date and time of each meal.';
-    if (
-      items.some((i) => {
-        const g = i.carbs.trim() ? Number(i.carbs) : null;
-        return g !== null && !(g >= 0 && g <= MAX_CARBS_G);
-      })
-    )
-      return 'Carbs must be a number of grams from 0 to 500.';
     if (sameTime(items.map((i) => i.when)))
       return 'Two of these meals have the same time. Change one, or remove it.';
     return null;
@@ -149,7 +149,50 @@ export function MealReview({
     const found = problem();
     if (found) return setError(found);
     setError(null);
-    await price(items.filter(isStale));
+    // Changed words are priced whole, with the added words joined to them.
+    // So is a meal with no foods yet, such as one whose first estimate failed.
+    const joined = new Set(
+      items
+        .filter((i) => i.more.trim() && (wordsMoved(i) || i.rows.length === 0))
+        .map((i) => i.key),
+    );
+    let next = items.map((i) => (joined.has(i.key) ? joinMore(i) : i));
+    if (joined.size) setItems((all) => all.map((r) => (joined.has(r.key) ? joinMore(r) : r)));
+    // Otherwise only the added words are priced, and their foods join the list.
+    const adds = next.filter((i) => i.more.trim());
+    if (adds.length) {
+      const keys = new Set(adds.map((a) => a.key));
+      setItems((all) => all.map((r) => (keys.has(r.key) ? { ...r, pricing: true } : r)));
+      let answers: (MealEstimated | undefined)[] = [];
+      try {
+        answers = await estimate(adds.map((a) => ({ description: a.more.trim() })));
+      } catch {
+        answers = [];
+      }
+      const foodsFor = (key: number) => {
+        const found = answers[adds.findIndex((a) => a.key === key)];
+        return found?.foods.length ? found.foods : null;
+      };
+      if (adds.some((a) => !foodsFor(a.key))) setError(MORE_FAILED);
+      // The answer is for the words that were sent. Words typed since stay, to be estimated.
+      const settle = (r: Item) => {
+        const sent = adds.find((a) => a.key === r.key);
+        if (!sent) return r;
+        const foods = foodsFor(r.key);
+        if (!foods) return { ...r, pricing: false };
+        const done = addFoods(sent, foods);
+        return {
+          ...done,
+          when: r.when,
+          sure: r.sure,
+          description: r.description === sent.description ? done.description : r.description,
+          more: r.more === sent.more ? '' : r.more,
+        };
+      };
+      next = next.map(settle);
+      setItems((all) => all.map(settle));
+    }
+    await price(next.filter((i) => isStale(i) && !i.more.trim()));
   }
 
   async function save() {
@@ -194,12 +237,15 @@ export function MealReview({
               This time is a guess. Change it if it is wrong.
             </AppText>
           )}
-          <TextField
-            label="Carbs in grams (optional)"
-            value={r.carbs}
-            onChangeText={(carbs) => change(r.key, { carbs })}
-            keyboardType="decimal-pad"
-          />
+          {MAX_DESCRIPTION - r.description.trim().length - 2 >= 1 ? (
+            <TextField
+              label={MORE}
+              value={r.more}
+              onChangeText={(more) => change(r.key, { more })}
+              maxLength={MAX_DESCRIPTION - r.description.trim().length - 2}
+              multiline
+            />
+          ) : null}
           {r.pricing ? (
             <AppText variant="small" tone="secondary">
               Estimating calories
