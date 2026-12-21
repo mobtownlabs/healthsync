@@ -162,7 +162,9 @@ def _sleep_footnote(session: Session, nights: dict, waiting: bool, today: date) 
 STEPS_STEADY = 0.07  # of the usual
 MEALS_STEADY = 0.10  # of the usual
 MIN_STEPS_BASELINE = 7  # days with phone steps before a by-this-time usual
-MIN_MEALS_BASELINE = 5  # days with a logged meal before a by-this-time usual
+MIN_MEALS_BASELINE = 5  # days with an estimated meal before a by-this-time usual
+MIN_USUAL_STEPS = 500  # a by-this-time usual below this (the day has barely started) gives no verdict
+MIN_USUAL_KCAL = 100
 
 
 def _usual_by_time(totals_by_day: dict[date, list[tuple[datetime, float]]], at: time) -> float | None:
@@ -215,7 +217,8 @@ def activity_card(session: Session, window: str, now: datetime) -> dict:
     cells = [(None if v is None else round(v), _count(v) if v is not None else DASH, n)
              for v, n in zip(values, (today_note, "a day", "a day", "usual"), strict=True)]
     if window == "today":
-        verdict = _verdict(today_value, usual_by_time, STEPS_STEADY, "up", rel=True) if todays else None
+        started = usual_by_time is not None and usual_by_time >= MIN_USUAL_STEPS
+        verdict = _verdict(today_value, usual_by_time, STEPS_STEADY, "up", rel=True) if todays and started else None
     else:
         verdict = (_verdict(values[HEADLINE[window]], usual, STEPS_STEADY, "up", rel=True)
                    if usual_n >= MIN_BASELINE else None)
@@ -260,7 +263,8 @@ def meals_card(session: Session, window: str, now: datetime) -> dict:
     for m in session.scalars(select(HealthEvent).where(
             HealthEvent.kind == "meal", HealthEvent.ts >= datetime.combine(first, time()),
             HealthEvent.ts < datetime.combine(today, time()))):
-        by_day.setdefault(m.ts.date(), []).append((m.ts, m.est_kcal or 0.0))
+        if m.est_kcal is not None:
+            by_day.setdefault(m.ts.date(), []).append((m.ts, m.est_kcal))
     usual_by_time = _usual_by_time(by_day, now.time()) if len(by_day) >= MIN_MEALS_BASELINE else None
 
     values = [today_value, three, seven, usual]
@@ -272,7 +276,8 @@ def meals_card(session: Session, window: str, now: datetime) -> dict:
         note = f"{meals_today} meal{'s' if meals_today != 1 else ''}"
         cells[0] = (cells[0][0], cells[0][1] if today_value is not None else "No estimate", note)
     if window == "today":
-        verdict = _verdict(today_value, usual_by_time, MEALS_STEADY, "neutral", rel=True)
+        started = usual_by_time is not None and usual_by_time >= MIN_USUAL_KCAL
+        verdict = _verdict(today_value, usual_by_time, MEALS_STEADY, "neutral", rel=True) if started else None
     else:
         verdict = (_verdict(values[HEADLINE[window]], usual, MEALS_STEADY, "neutral", rel=True)
                    if usual_n >= MIN_BASELINE else None)

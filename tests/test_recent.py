@@ -240,3 +240,33 @@ def test_meals_footnote_names_the_biggest_rise(db):
                                  device="d1", source="clarity_csv"))
     with session_scope() as s:
         assert "Biggest rise today, Bagel, +58 mg/dL" in recent.meals_card(s, "today", NOW)["footnote"]
+
+
+def test_no_step_verdict_before_the_usual_day_starts(db):
+    early = datetime(2026, 12, 21, 6, 30)
+    seed_phone_steps(days=30, per_hour=300, today_per_hour=400, until=early)  # baseline steps start at 7 am
+    with session_scope() as s:
+        s.add(PhoneSample(platform="health_connect", external_id=f"st{next(_ids)}", type="steps",
+                          start_ts=datetime(2026, 12, 21, 6, 0), end_ts=datetime(2026, 12, 21, 6, 10),
+                          day=early.date(), value=50, unit="count", source_app="app1", device="d1"))
+    with session_scope() as s:
+        c = recent.activity_card(s, "today", early)
+    assert c["cells"][0]["display"] == "50" and c["verdict"] is None
+
+
+def test_no_meal_verdict_before_the_usual_first_meal(db):
+    seed_meals(days=10, per_day=[(8, 500), (13, 700)], today=[(6, 200)])
+    with session_scope() as s:
+        c = recent.meals_card(s, "today", datetime(2026, 12, 21, 6, 30))
+    assert c["cells"][0]["display"] == "200 kcal" and c["verdict"] is None
+
+
+def test_unestimated_meals_do_not_lower_the_usual(db):
+    seed_meals(days=10, per_day=[(8, 500), (13, 700)], today=[(8, 500), (12, 700)])
+    with session_scope() as s:
+        for back in range(11, 21):  # earlier days with a meal but no estimate
+            s.add(HealthEvent(ts=datetime.combine(NOW.date() - timedelta(days=back), time(13)), kind="meal",
+                              source="app", est_kcal=None, detail="food"))
+    with session_scope() as s:
+        c = recent.meals_card(s, "today", NOW)
+    assert c["verdict"] == "usual"
