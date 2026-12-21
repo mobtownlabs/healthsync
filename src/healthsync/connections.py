@@ -286,8 +286,10 @@ def strava_disconnect() -> str:
     from healthsync.collectors import strava
     from healthsync.db.models import session_scope
 
-    _require_strava()
     store = user_token_store()
+    # Anyone with a Strava token can always delete their Strava data, even if Strava is no longer offered to them.
+    if not store.load(strava.TOKEN_NAME):
+        _require_strava()
     try:
         strava.deauthorize(store)
     except Exception:  # noqa: BLE001 - the person's data goes either way, including StravaRevoked

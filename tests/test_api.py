@@ -641,6 +641,45 @@ def test_disconnect_deletes_only_mine(web, two_users, strava_on, monkeypatch):
     assert left == [(two_users, f"x{two_users}")]
 
 
+def test_disconnect_resets_sync_state_so_reconnect_is_a_first_sync(web, two_users, strava_on, monkeypatch):
+    import httpx
+
+    from healthsync.collectors import strava
+    from healthsync.db.models import SyncState
+
+    monkeypatch.setattr(strava, "_TRANSPORT", httpx.MockTransport(lambda r: httpx.Response(200, json={})))
+    when = datetime.now()
+    for uid in (1, two_users):
+        tenancy.user_token_store(uid).save("strava", {"access_token": "t", "refresh_token": "r", "expires_at": 9e9})
+        with tenancy.as_user(uid), session_scope() as s:
+            s.add(SyncState(source="strava", last_success=when))
+    assert web.delete("/api/v1/connections/strava", headers=_h(_token(1)["access"])).status_code == 200
+    with tenancy.as_user(1), session_scope() as s:
+        assert strava._is_first_sync(s) is True
+    with tenancy.as_user(two_users), session_scope() as s:
+        assert strava._is_first_sync(s) is False
+
+
+def test_member_can_always_delete_their_strava_data(web, two_users, monkeypatch):
+    from healthsync import config
+    from healthsync.db.models import RawRecord
+
+    monkeypatch.setenv("HEALTHSYNC_STRAVA_CLIENT_ID", "12345")
+    config.get_settings.cache_clear()  # configured, not open: a member is not offered Strava
+    b = _h(_token(two_users)["access"])
+    assert web.post("/api/v1/connections/strava/start", headers=b).status_code == 403
+    tenancy.user_token_store(two_users).save("strava", {"access_token": "t", "refresh_token": "r", "expires_at": 9e9})
+    with tenancy.as_user(two_users), session_scope() as s:
+        s.add(RawRecord(source="strava", kind="activity", record_id="m1", day=datetime.now().date(), payload={"id": 1}))
+    assert web.delete("/api/v1/connections/strava", headers=b).status_code == 200
+    assert not tenancy.user_token_store(two_users).load("strava")
+    with tenancy.unscoped(), session_scope() as s:
+        assert s.query(RawRecord).filter_by(source="strava").count() == 0
+    # With no token and not available, there is nothing to delete and the answer stays 403.
+    assert web.delete("/api/v1/connections/strava", headers=b).status_code == 403
+    config.get_settings.cache_clear()
+
+
 def test_public_sign_up_reset_and_legal(web, monkeypatch):
     monkeypatch.setattr(meal_tags, "check_api_key", lambda k: None if k.startswith("sk-ant-") else "Not a key.")
     assert web.get("/api/v1/invites/nope").status_code == 410

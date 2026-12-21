@@ -144,10 +144,15 @@ def _mine():
 
 
 def delete_all(session) -> int:
-    """Every Strava row of the current user, and nobody else's."""
-    from healthsync.db.models import RawRecord
+    """Every Strava row of the current user, and nobody else's. Also forgets their last successful
+    sync, so connecting again counts as a first sync (90 days)."""
+    from healthsync.db.models import RawRecord, SyncState
 
-    return session.execute(delete(RawRecord).where(*_mine())).rowcount or 0
+    count = session.execute(delete(RawRecord).where(*_mine())).rowcount or 0
+    state = session.scalar(select(SyncState).where(SyncState.source == "strava"))
+    if state is not None:
+        state.last_success = None
+    return count
 
 
 def _is_first_sync(session) -> bool:

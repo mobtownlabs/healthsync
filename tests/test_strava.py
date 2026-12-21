@@ -229,6 +229,18 @@ def test_revoked_access_deletes_rows(monkeypatch):
     assert result == {"error": error}
 
 
+def test_revoked_access_makes_the_next_connect_a_first_sync(monkeypatch):
+    store = tenancy.user_token_store()
+    store.save("strava", {"access_token": "old", "refresh_token": "ref", "expires_at": time.time() - 10})
+    add_row(1, TODAY)
+    with session_scope() as s:
+        s.add(SyncState(source="strava", last_success=datetime.now(timezone.utc)))
+    serve(monkeypatch, lambda r: httpx.Response(400, json=REFRESH_REFUSED))
+    jobs.sync_source("strava")
+    with session_scope() as s:
+        assert strava._is_first_sync(s) is True
+
+
 def test_bad_client_secret_keeps_data(monkeypatch):
     store = tenancy.user_token_store()
     store.save("strava", {"access_token": "old", "refresh_token": "ref", "expires_at": time.time() - 10})
