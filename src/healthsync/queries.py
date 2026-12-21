@@ -7,7 +7,6 @@ lookups because Oura and Garmin field names drift between API versions.
 
 from __future__ import annotations
 
-import re
 import statistics
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
@@ -539,30 +538,24 @@ STRAVA_KINDS: dict[str, str] = {
     "Yoga": "yoga", "Rowing": "rowing", "VirtualRow": "rowing", "Elliptical": "elliptical",
 }
 
-# Broad groups of workout kinds (Garmin, Strava, Oura and phone names). Overlapping workouts are one
-# session only when their kinds share a group or one kind is not listed here.
+# Broad groups of workout kinds, with the spellings Garmin (typeKey), Oura (camelCase) and Health
+# Connect (snake_case) use. Overlapping workouts are one session only when their kinds share a group
+# or one kind is unknown: not listed here, empty, "other" or "other_workout".
 KIND_GROUPS: dict[str, str] = {
-    **dict.fromkeys(("running", "trail_running", "treadmill_running", "track_running", "indoor_running", "virtual_run",
-                     "ultra_run", "street_running", "run"), "run"),
-    **dict.fromkeys(("cycling", "road_biking", "mountain_biking", "gravel_cycling", "indoor_cycling", "virtual_ride",
-                     "e_bike_fitness", "e_bike_mountain", "cyclocross", "biking", "biking_stationary", "bike",
-                     "spinning"), "ride"),
-    **dict.fromkeys(("walking", "hiking", "casual_walking", "speed_walking", "indoor_walking", "walk", "hike"), "walk"),
-    **dict.fromkeys(("lap_swimming", "open_water_swimming", "swimming", "swimming_pool", "swimming_open_water",
-                     "swim"), "swim"),
-    **dict.fromkeys(("strength_training", "weightlifting", "weight_training", "strength", "calisthenics"), "strength"),
-    **dict.fromkeys(("yoga", "pilates", "rowing", "indoor_rowing", "elliptical", "stair_climbing", "hiit",
-                     "cardio", "breathwork", "meditation"), "other"),
+    **dict.fromkeys(("running", "trail_running", "treadmill_running"), "run"),
+    **dict.fromkeys(("cycling", "indoor_cycling", "mountain_biking", "virtual_ride", "mountainBiking", "biking"), "ride"),
+    **dict.fromkeys(("walking", "hiking", "snow_shoe_ws"), "walk"),
+    "lap_swimming": "swim",
+    **dict.fromkeys(("strength_training", "strengthTraining"), "strength"),
+    **dict.fromkeys(("resort_skiing", "backcountry_skiing", "cross_country_skiing_ws", "stand_up_paddleboarding_v2",
+                     "kayaking_v2", "soccer", "downhillSkiing", "crossCountrySkiing", "paddleSports", "climbing", "yoga",
+                     "houseWork", "yardwork", "cardiovascularExercise", "rock_climbing"), "other"),
 }
-_KIND_GROUPS_LOOSE = {k.replace("_", ""): v for k, v in KIND_GROUPS.items()}
 
 
 def _kind_group(kind: str | None) -> str | None:
-    """The kind's group, or None when unknown. Matches "strengthTraining" and "strength training" too."""
-    if not kind:
-        return None
-    key = str(kind).lower()
-    return KIND_GROUPS.get(key) or _KIND_GROUPS_LOOSE.get(re.sub(r"[^a-z0-9]", "", key))
+    """The kind's group, or None when unknown."""
+    return KIND_GROUPS.get(kind) if kind else None
 
 
 def _workout(source: str, day: date, t: datetime | None, activity: str | None, duration_min: float | None, **fields) -> dict:
@@ -599,7 +592,8 @@ def _same_session(s: dict, w: dict) -> bool:
 def workouts(session: Session, start: date, end: date) -> list[dict]:
     """Workouts from Garmin, Strava, Oura and the phone. A session recorded by several is one entry with
     `sources` naming them all (see `_same_session`). Sources join in SOURCE_PRIORITY["workouts"] order,
-    each field comes from the first that has it, and one session takes at most one workout per source."""
+    each field comes from the first that has it, and one session takes at most one Garmin, Strava or
+    Oura workout."""
     by_source: dict[str, list[dict]] = defaultdict(list)
     for r in _raw(session, "garmin", ["activities", "activity_summary"], start, end):
         p = r.payload
@@ -631,7 +625,9 @@ def workouts(session: Session, start: date, end: date) -> list[dict]:
     sessions: list[dict] = []
     for source in SOURCE_PRIORITY["workouts"]:
         for w in sorted(by_source.get(source, []), key=lambda x: (x["_t"] is None, x["_t"] or datetime.min)):
-            near = [s for s in sessions if source not in s["sources"] and _same_session(s, w)]
+            # One session takes at most one Garmin, Strava or Oura workout. Phone copies all join (Garmin
+            # Connect and Oura can each write the same session to one phone).
+            near = [s for s in sessions if (source in PHONE or source not in s["sources"]) and _same_session(s, w)]
             match = min(near, key=lambda s: abs(s["_t"] - w["_t"]), default=None)
             if match is None:
                 sessions.append({**w, "_kind": w["activity"]})
@@ -639,7 +635,8 @@ def workouts(session: Session, start: date, end: date) -> list[dict]:
             for k, v in w.items():
                 if not k.startswith("_") and k != "sources" and match[k] is None:
                     match[k] = v
-            match["sources"].append(source)
+            if source not in match["sources"]:
+                match["sources"].append(source)
     out = [{k: v for k, v in s.items() if not k.startswith("_")} for s in sessions]
     return sorted(out, key=lambda w: (w["day"], w["start"] or ""))
 

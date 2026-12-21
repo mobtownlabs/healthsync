@@ -281,3 +281,22 @@ def test_strava_activity_missing_times(db):
     assert len(w) == 2
     timed = next(x for x in w if x["start"])
     assert timed["duration_min"] is None
+
+
+def _hc(n, at):
+    return PhoneSample(platform="health_connect", external_id=f"wo-{n}", type="workout", start_ts=at,
+                       end_ts=at + (datetime(2026, 1, 1, 0, 30) - datetime(2026, 1, 1)), day=DAY, value=None,
+                       detail={"activity": "running", "duration_min": 30.0}, source_app="com.example.app")
+
+
+def test_two_phone_copies_of_one_session(db):
+    w = _workouts(_garmin(1, "07:25"), phone=[_hc(1, datetime(2026, 11, 27, 7, 26)), _hc(2, datetime(2026, 11, 27, 7, 28))])
+    assert len(w) == 1 and w[0]["sources"] == ["garmin", "health_connect"]
+
+
+def test_kind_groups_from_real_names(db):
+    w = _workouts(
+        _garmin(1, "09:00", kind="resort_skiing", seconds=10800.0), _oura("o1", "09:30", "10:30", "other"),
+        _garmin(2, "18:00", kind="strength_training", seconds=2700.0), _oura("o2", "18:15", "18:40", "houseWork"),
+    )
+    assert [x["sources"] for x in w] == [["garmin", "oura"], ["garmin"], ["oura"]]
