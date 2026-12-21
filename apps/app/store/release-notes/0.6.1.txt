@@ -1,0 +1,1 @@
+Connecting Strava returns straight to Connections instead of a "page could not be found" screen.

@@ -77,6 +77,7 @@ function Navigation() {
         />
         <Stack.Screen name="auth/callback" />
         <Stack.Screen name="oura/callback" />
+        <Stack.Screen name="strava/callback" />
       </Stack>
     </ThemeProvider>
   );
