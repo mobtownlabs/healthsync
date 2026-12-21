@@ -55,9 +55,9 @@ def strava_rows():
         return sorted(r.record_id for r in s.scalars(select(RawRecord).where(RawRecord.source == "strava")))
 
 
-def add_row(i, day):
+def add_row(i, day, **payload):
     with session_scope() as s:
-        s.add(RawRecord(source="strava", kind="activity", record_id=str(i), day=day, payload={"id": i}))
+        s.add(RawRecord(source="strava", kind="activity", record_id=str(i), day=day, payload={"id": i, **payload}))
 
 
 def test_authorize_url_asks_for_activities():
@@ -196,12 +196,30 @@ def test_busy_keeps_rows_and_says_so(monkeypatch):
     assert queries.connection_health(status, True) == {"level": "stale", "label": "Busy, the next sync continues"}
 
 
-@pytest.mark.parametrize("code", [400, 401])
-def test_revoked_access_deletes_rows(monkeypatch, code):
+def test_edge_activity_east_of_utc_survives(monkeypatch):
+    store = tenancy.user_token_store()
+    store.save("strava", fresh_tokens())
+    serve(monkeypatch, lambda r: httpx.Response(200, json=[activity(1)]))
+    with session_scope() as s:
+        strava.sync(s, store, today=TODAY)  # first sync
+    first_day = TODAY - timedelta(days=14)
+    # local date is the first day, but the UTC start (previous evening) is before `after`
+    add_row(9, first_day, start_date=f"{(first_day - timedelta(days=1)).isoformat()}T22:30:00Z",
+            start_date_local=f"{first_day.isoformat()}T08:30:00")
+    with session_scope() as s:
+        result = strava.sync(s, store, today=TODAY)
+    assert "9" in strava_rows()
+    assert result["removed"] == 0
+
+
+REFRESH_REFUSED = {"message": "Bad Request", "errors": [{"resource": "RefreshToken", "field": "refresh_token", "code": "invalid"}]}
+
+
+def test_revoked_access_deletes_rows(monkeypatch):
     store = tenancy.user_token_store()
     store.save("strava", {"access_token": "old", "refresh_token": "ref", "expires_at": time.time() - 10})
     add_row(1, TODAY)
-    serve(monkeypatch, lambda r: httpx.Response(code, json={"message": "Bad Request"}))
+    serve(monkeypatch, lambda r: httpx.Response(400, json=REFRESH_REFUSED))
     result = jobs.sync_source("strava")
     assert store.load("strava") is None
     assert strava_rows() == []
@@ -209,3 +227,18 @@ def test_revoked_access_deletes_rows(monkeypatch, code):
         error = s.scalars(select(SyncState).where(SyncState.source == "strava")).one().last_error
     assert error == "Strava access was removed. Connect Strava again on the Connections page."
     assert result == {"error": error}
+
+
+def test_bad_client_secret_keeps_data(monkeypatch):
+    store = tenancy.user_token_store()
+    store.save("strava", {"access_token": "old", "refresh_token": "ref", "expires_at": time.time() - 10})
+    add_row(1, TODAY)
+    body = {"message": "Authorization Error", "errors": [{"resource": "Application", "field": "client_secret", "code": "invalid"}]}
+    serve(monkeypatch, lambda r: httpx.Response(401, json=body))
+    result = jobs.sync_source("strava")
+    assert store.load("strava") is not None
+    assert strava_rows() == ["1"]
+    with session_scope() as s:
+        error = s.scalars(select(SyncState).where(SyncState.source == "strava")).one().last_error
+    assert error and "401" in error and "removed" not in error
+    assert "error" in result

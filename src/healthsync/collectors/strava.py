@@ -11,7 +11,7 @@ import urllib.parse
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from healthsync.config import get_settings
 from healthsync.store.tokens import TokenStore
@@ -89,6 +89,18 @@ def _usable(tokens: dict) -> dict:
     return out
 
 
+def _refresh_token_refused(resp: httpx.Response) -> bool:
+    """True only when Strava says the refresh token itself is bad (access removed). Wrong client
+    credentials and the like are ordinary errors that must not delete anyone's data."""
+    if resp.status_code != 400:
+        return False
+    try:
+        errors = resp.json().get("errors") or []
+    except (ValueError, AttributeError):
+        return False
+    return any(isinstance(e, dict) and (e.get("field") == "refresh_token" or e.get("resource") == "RefreshToken") for e in errors)
+
+
 def access_token(store: TokenStore) -> str:
     tokens = store.load(TOKEN_NAME)
     if not tokens:
@@ -96,7 +108,7 @@ def access_token(store: TokenStore) -> str:
     if time.time() < tokens.get("expires_at", 0):
         return tokens["access_token"]
     resp = _token_request({"grant_type": "refresh_token", "refresh_token": tokens["refresh_token"]})
-    if resp.status_code in (400, 401):
+    if _refresh_token_refused(resp):
         raise StravaRevoked(REVOKED_MESSAGE)
     resp.raise_for_status()
     fresh = _usable(resp.json())
@@ -132,13 +144,18 @@ def delete_all(session) -> int:
 
 
 def _is_first_sync(session) -> bool:
-    from sqlalchemy import select
-
     from healthsync.db.models import RawRecord, SyncState
 
     has_rows = session.scalar(select(RawRecord.id).where(*_mine()).limit(1)) is not None
     synced = session.scalar(select(SyncState.id).where(SyncState.source == "strava", SyncState.last_success.is_not(None)))
     return not has_rows and synced is None
+
+
+def _utc_start(text: str | None) -> int | None:
+    try:
+        return int(datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()) if text else None
+    except ValueError:
+        return None
 
 
 def sync(session, store: TokenStore, today: date | None = None) -> dict:
@@ -180,6 +197,19 @@ def sync(session, store: TokenStore, today: date | None = None) -> dict:
             page += 1
     from healthsync.db.models import RawRecord
 
-    stale = delete(RawRecord).where(*_mine(), RawRecord.day >= first_day, RawRecord.record_id.not_in(seen))
-    removed = session.execute(stale).rowcount or 0
+    # `after` is midnight UTC but `day` is the local start date, so only rows whose UTC start is
+    # certainly inside the fetched range may go (a row without a start must be a day past the edge).
+    removed = 0
+    candidates = session.scalars(
+        select(RawRecord).where(*_mine(), RawRecord.day >= first_day - timedelta(days=1), RawRecord.record_id.not_in(seen))
+    ).all()
+    for row in candidates:
+        started = _utc_start((row.payload or {}).get("start_date"))
+        if started is not None:
+            inside = started >= after
+        else:
+            inside = row.day is not None and row.day > first_day
+        if inside:
+            session.delete(row)
+            removed += 1
     return {"activities": len(seen), "removed": removed}
