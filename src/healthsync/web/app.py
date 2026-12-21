@@ -114,9 +114,9 @@ CONNECTIONS = """{% macro head(title, h, anchor) %}<div class=card-head id="{{ a
 {% if connected.oura and health.oura.level == 'ok' %}<p class=muted>No action needed. Reconnect only if Oura asks you to or a sync fails.</p>{% endif %}
 </section>
 
-{% if strava_available %}<section class=card>{{ head('Strava', health.strava, 'strava') }}
+{% if strava_available or connected.strava %}<section class=card>{{ head('Strava', health.strava, 'strava') }}
 <p>Workouts you log in Strava, for when your watch or phone does not send them. Sessions the other sources already have are counted once.</p>{{ synced('strava') }}
-<form method=get action="{{ url_for('strava_start') }}"><button class=plain aria-label="{{ 'Reconnect Strava' if connected.strava else 'Connect with Strava' }}" style="background:none;border:none;padding:0"><img src="{{ url_for('static', filename='strava/connect.svg') }}" alt="{{ 'Reconnect Strava' if connected.strava else 'Connect with Strava' }}" width=190 height=38></button></form>
+{% if strava_available %}<form method=get action="{{ url_for('strava_start') }}"><button class=plain aria-label="{{ 'Reconnect Strava' if connected.strava else 'Connect with Strava' }}" style="background:none;border:none;padding:0"><img src="{{ url_for('static', filename='strava/connect.svg') }}" alt="{{ 'Reconnect Strava' if connected.strava else 'Connect with Strava' }}" width=190 height=38></button></form>{% endif %}
 {% if connected.strava %}<form method=post action="{{ url_for('strava_disconnect') }}"><input type=hidden name=csrf value="{{ csrf }}">
 <button class=link>Disconnect Strava and remove its workouts</button></form>{% endif %}
 <p><img src="{{ url_for('static', filename='strava/powered-by.svg') }}" alt="Powered by Strava" width=150 height=15></p>

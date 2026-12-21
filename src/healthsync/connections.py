@@ -45,7 +45,8 @@ def overview(session) -> dict:
         "garmin_bp": bool((store.load(garmin_bp.TOKEN_NAME) or {}).get("tokens")),
     }
     strava_ok = strava_available()
-    if strava_ok:
+    # A person with a Strava token always sees it, so they can always disconnect and delete their data.
+    if strava_ok or store.load("strava"):
         connected["strava"] = bool(store.load("strava"))
     # Apple Health and Health Connect appear once the app has sent something from them.
     connected.update({p: True for p in queries.PHONE if p in status})

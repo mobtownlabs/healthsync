@@ -243,3 +243,20 @@ def test_strava_card_only_when_available(web, monkeypatch):
         assert "Connect with Strava" in web.get("/connections").text
     finally:
         config.get_settings.cache_clear()
+
+
+def test_strava_card_for_a_connected_member_offers_only_disconnect(web, monkeypatch):
+    from healthsync import accounts, tenancy
+    from tests.conftest import TEST_PASSWORD
+
+    member = accounts.create("sam@example.com", TEST_PASSWORD + " x", name="Sam")
+    monkeypatch.setenv("HEALTHSYNC_STRAVA_CLIENT_ID", "12345")
+    config.get_settings.cache_clear()
+    try:
+        tenancy.user_token_store(member.id).save("strava", {"access_token": "t", "refresh_token": "r", "expires_at": 9e9})
+        login(web, password=TEST_PASSWORD + " x", email="sam@example.com")
+        page = web.get("/connections").text
+        assert "Disconnect Strava" in page and "Powered by Strava" in page
+        assert "Connect with Strava" not in page and "Reconnect Strava" not in page
+    finally:
+        config.get_settings.cache_clear()
