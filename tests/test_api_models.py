@@ -99,6 +99,9 @@ def _wearables(day: date) -> None:
                                   "distance": 9100.0, "averageHR": 121.0, "calories": 310.0}),
         ("garmin", "vo2max_daily", {"generic": {"vo2MaxPreciseValue": 35.2}}),
         ("garmin", "hrv_daily", {"lastNightAvg": 44}),
+        ("strava", "activity", {"id": 1, "name": "Evening ride", "sport_type": "Ride", "start_date_local": f"{iso}T17:04:00Z",
+                                "moving_time": 2350, "distance": 9050.0, "total_elevation_gain": 61.0, "kilojoules": 290.0,
+                                "external_id": "garmin_ping_1"}),
     ]
     with session_scope() as s:
         upsert_raw(s, [{"source": src, "kind": kind, "record_id": f"rich-{kind}-{day}", "day": day, "payload": p} for src, kind, p in raw])
@@ -118,7 +121,7 @@ def sparse(web):
         s.add(_phone("resting_heart_rate", 1, noon, 57.0))
     raw = [("oura", "daily_sleep", {}), ("oura", "daily_activity", {}), ("oura", "workout", {}), ("oura", "vO2_max", {}),
            ("garmin", "daily_summary", {}), ("garmin", "stress_daily", {}), ("garmin", "activities", {}), ("garmin", "vo2max_daily", {}),
-           ("garmin", "hrv_daily", {})]
+           ("garmin", "hrv_daily", {}), ("strava", "activity", {})]
     with session_scope() as s:
         upsert_raw(s, [{"source": src, "kind": kind, "record_id": kind, "day": DAY + timedelta(days=1), "payload": p} for src, kind, p in raw])
         upsert_raw(s, [{"source": "garmin", "kind": "weight_range", "record_id": "w", "day": DAY + timedelta(days=1), "payload": {"weight": 80.5}}])

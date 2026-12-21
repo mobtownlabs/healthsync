@@ -7,6 +7,7 @@ lookups because Oura and Garmin field names drift between API versions.
 
 from __future__ import annotations
 
+import re
 import statistics
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
@@ -48,6 +49,7 @@ SOURCE_PRIORITY: dict[str, tuple[str, ...]] = {
     "body_composition": ("garmin", *PHONE),
     "glucose": ("clarity_csv", "*", *PHONE),
     "blood_pressure": ("garmin_bpm", "garmin_manual", "*", *PHONE),
+    "workouts": ("garmin", "strava", "oura", *PHONE),
 }
 
 
@@ -461,9 +463,8 @@ def _phone_workouts(session: Session, start: date, end: date) -> list[dict]:
     out = []
     for r in _phone(session, ["workout"], start, end):
         d = r.detail or {}
-        out.append({"day": r.day.isoformat(), "start": r.start_ts.isoformat(timespec="minutes"), "activity": d.get("activity"),
-                    "duration_min": d.get("duration_min"), "distance_m": d.get("distance_m"), "avg_hr_bpm": None,
-                    "kcal": d.get("kcal"), "intensity": None, "sources": [r.platform], "_t": r.start_ts})
+        out.append(_workout(r.platform, r.day, r.start_ts, d.get("activity"), d.get("duration_min"),
+                            distance_m=d.get("distance_m"), kcal=d.get("kcal")))
     return out
 
 
@@ -526,75 +527,120 @@ def _local_dt(text: str | None) -> datetime | None:
 
 
 WORKOUT_MERGE_WINDOW = timedelta(minutes=10)
+GARMIN_UPLOAD_WINDOW = timedelta(minutes=30)  # Garmin and its Strava copy can disagree on the start after a pause
+
+# Strava's sport_type to Garmin's type key, so counts by type do not split one sport in two. Other
+# sport types are kept, lowercased.
+STRAVA_KINDS: dict[str, str] = {
+    "Run": "running", "TrailRun": "running", "VirtualRun": "running",
+    "Ride": "cycling", "GravelRide": "cycling", "MountainBikeRide": "cycling", "EBikeRide": "cycling",
+    "EMountainBikeRide": "cycling", "VirtualRide": "virtual_ride",
+    "Walk": "walking", "Hike": "hiking", "Swim": "lap_swimming", "WeightTraining": "strength_training",
+    "Yoga": "yoga", "Rowing": "rowing", "VirtualRow": "rowing", "Elliptical": "elliptical",
+}
+
+# Broad groups of workout kinds (Garmin, Strava, Oura and phone names). Overlapping workouts are one
+# session only when their kinds share a group or one kind is not listed here.
+KIND_GROUPS: dict[str, str] = {
+    **dict.fromkeys(("running", "trail_running", "treadmill_running", "track_running", "indoor_running", "virtual_run",
+                     "ultra_run", "street_running", "run"), "run"),
+    **dict.fromkeys(("cycling", "road_biking", "mountain_biking", "gravel_cycling", "indoor_cycling", "virtual_ride",
+                     "e_bike_fitness", "e_bike_mountain", "cyclocross", "biking", "biking_stationary", "bike",
+                     "spinning"), "ride"),
+    **dict.fromkeys(("walking", "hiking", "casual_walking", "speed_walking", "indoor_walking", "walk", "hike"), "walk"),
+    **dict.fromkeys(("lap_swimming", "open_water_swimming", "swimming", "swimming_pool", "swimming_open_water",
+                     "swim"), "swim"),
+    **dict.fromkeys(("strength_training", "weightlifting", "weight_training", "strength", "calisthenics"), "strength"),
+    **dict.fromkeys(("yoga", "pilates", "rowing", "indoor_rowing", "elliptical", "stair_climbing", "hiit",
+                     "cardio", "breathwork", "meditation"), "other"),
+}
+_KIND_GROUPS_LOOSE = {k.replace("_", ""): v for k, v in KIND_GROUPS.items()}
+
+
+def _kind_group(kind: str | None) -> str | None:
+    """The kind's group, or None when unknown. Matches "strengthTraining" and "strength training" too."""
+    if not kind:
+        return None
+    key = str(kind).lower()
+    return KIND_GROUPS.get(key) or _KIND_GROUPS_LOOSE.get(re.sub(r"[^a-z0-9]", "", key))
+
+
+def _workout(source: str, day: date, t: datetime | None, activity: str | None, duration_min: float | None, **fields) -> dict:
+    """One source's workout, with `_t` (start) and `_end` (start plus duration, when known) for merging."""
+    row = {"day": day.isoformat(), "start": t.isoformat(timespec="minutes") if t else None, "activity": activity,
+           "duration_min": duration_min, "distance_m": None, "avg_hr_bpm": None, "kcal": None, "intensity": None,
+           "name": None, "elevation_gain_m": None, **fields}
+    row["sources"] = [source]
+    row["_t"] = t
+    row["_end"] = t + timedelta(minutes=duration_min) if t and duration_min else None
+    return row
+
+
+def _same_session(s: dict, w: dict) -> bool:
+    """Whether workout `w` is session `s` again: starts within 10 minutes, or overlaps by at least half of
+    the shorter one with kinds in the same group (or one unknown), or is Strava's copy of a Garmin upload."""
+    if not (s["_t"] and w["_t"]):
+        return False
+    gap = abs(s["_t"] - w["_t"])
+    if gap <= WORKOUT_MERGE_WINDOW:
+        return True
+    if (w["sources"][0] == "strava" and s["sources"][0] == "garmin" and gap <= GARMIN_UPLOAD_WINDOW
+            and str(w.get("_external_id") or "").lower().startswith("garmin")):
+        return True
+    if s["_end"] and w["_end"]:
+        overlap = min(s["_end"], w["_end"]) - max(s["_t"], w["_t"])
+        shorter = min(s["_end"] - s["_t"], w["_end"] - w["_t"])
+        a, b = _kind_group(s["_kind"]), _kind_group(w["activity"])
+        if overlap.total_seconds() > 0 and overlap >= shorter / 2 and (a is None or b is None or a == b):
+            return True
+    return False
 
 
 def workouts(session: Session, start: date, end: date) -> list[dict]:
-    """Workouts from Oura, Garmin and the phone. A session recorded by several, starting within 10
-    minutes, is one entry with `sources` naming them all. Garmin's distance, heart rate and duration win."""
-    oura, garmin = [], []
+    """Workouts from Garmin, Strava, Oura and the phone. A session recorded by several is one entry with
+    `sources` naming them all (see `_same_session`). Sources join in SOURCE_PRIORITY["workouts"] order,
+    each field comes from the first that has it, and one session takes at most one workout per source."""
+    by_source: dict[str, list[dict]] = defaultdict(list)
+    for r in _raw(session, "garmin", ["activities", "activity_summary"], start, end):
+        p = r.payload
+        by_source["garmin"].append(_workout(
+            "garmin", r.day, _local_dt(p.get("startTimeLocal")), _dig(p, "activityType.typeKey", "activityType", "activityName"),
+            round((_dig(p, "duration", "durationInSeconds") or 0) / 60, 1) or None,
+            distance_m=_dig(p, "distance", "distanceInMeters"), avg_hr_bpm=_dig(p, "averageHR", "averageHeartRateInBeatsPerMinute"),
+            kcal=_dig(p, "calories")))
+    for r in _raw(session, "strava", ["activity"], start, end):
+        p = r.payload
+        sport = p.get("sport_type") or p.get("type")
+        kind = STRAVA_KINDS.get(sport, str(sport).lower()) if sport else None
+        moving = p.get("moving_time")
+        w = _workout("strava", r.day, _local_dt(p.get("start_date_local")), kind, round(moving / 60, 1) if moving else None,
+                     distance_m=p.get("distance"), avg_hr_bpm=p.get("average_heartrate"),
+                     kcal=p.get("kilojoules") if _kind_group(kind) == "ride" else None,
+                     name=p.get("name"), elevation_gain_m=p.get("total_elevation_gain"))
+        w["_external_id"] = p.get("external_id")
+        by_source["strava"].append(w)
     for r in _raw(session, "oura", ["workout"], start, end):
         p = r.payload
         s_dt, e_dt = _local_dt(p.get("start_datetime")), _local_dt(p.get("end_datetime"))
-        oura.append(
-            {
-                "day": r.day.isoformat(),
-                "start": s_dt.isoformat(timespec="minutes") if s_dt else None,
-                "activity": p.get("activity"),
-                "duration_min": round((e_dt - s_dt).total_seconds() / 60, 1) if s_dt and e_dt else None,
-                "distance_m": p.get("distance"),
-                "avg_hr_bpm": None,
-                "kcal": p.get("calories"),
-                "intensity": p.get("intensity"),
-                "sources": ["oura"],
-                "_t": s_dt,
-            }
-        )
-    for r in _raw(session, "garmin", ["activities", "activity_summary"], start, end):
-        p = r.payload
-        s_dt = _local_dt(p.get("startTimeLocal"))
-        garmin.append(
-            {
-                "day": r.day.isoformat(),
-                "start": s_dt.isoformat(timespec="minutes") if s_dt else None,
-                "activity": _dig(p, "activityType.typeKey", "activityType", "activityName"),
-                "duration_min": round((_dig(p, "duration", "durationInSeconds") or 0) / 60, 1) or None,
-                "distance_m": _dig(p, "distance", "distanceInMeters"),
-                "avg_hr_bpm": _dig(p, "averageHR", "averageHeartRateInBeatsPerMinute"),
-                "kcal": _dig(p, "calories"),
-                "intensity": None,
-                "sources": ["garmin"],
-                "_t": s_dt,
-            }
-        )
-    out = []
-    unmatched_oura = list(oura)
-    for g in garmin:
-        match = None
-        if g["_t"]:
-            near = [o for o in unmatched_oura if o["_t"] and abs(o["_t"] - g["_t"]) <= WORKOUT_MERGE_WINDOW]
-            match = min(near, key=lambda o: abs(o["_t"] - g["_t"]), default=None)
-        if match:
-            unmatched_oura.remove(match)
-            merged = {k: (g[k] if g[k] is not None else match[k]) for k in g if k not in ("sources", "_t")}
-            merged["intensity"] = match["intensity"]
-            merged["sources"] = ["garmin", "oura"]
-            out.append(merged)
-        else:
-            out.append({k: v for k, v in g.items() if k != "_t"})
-    out.extend({k: v for k, v in o.items() if k != "_t"} for o in unmatched_oura)
-    # Phone workouts fill gaps. One that matches a Garmin or Oura session (Garmin Connect and Oura also
-    # write workouts to Apple Health and Health Connect) only adds its platform to `sources`.
-    for p in _phone_workouts(session, start, end):
-        near = [w for w in out if w["start"] and abs(datetime.fromisoformat(w["start"]) - p["_t"]) <= WORKOUT_MERGE_WINDOW]
-        match = min(near, key=lambda w: abs(datetime.fromisoformat(w["start"]) - p["_t"]), default=None)
-        if match:
-            for k in ("duration_min", "distance_m", "kcal", "activity"):
-                if match[k] is None:
-                    match[k] = p[k]
-            if p["sources"][0] not in match["sources"]:
-                match["sources"] = [*match["sources"], p["sources"][0]]
-        else:
-            out.append({k: v for k, v in p.items() if k != "_t"})
+        by_source["oura"].append(_workout(
+            "oura", r.day, s_dt, p.get("activity"), round((e_dt - s_dt).total_seconds() / 60, 1) if s_dt and e_dt else None,
+            distance_m=p.get("distance"), kcal=p.get("calories"), intensity=p.get("intensity")))
+    for w in _phone_workouts(session, start, end):
+        by_source[w["sources"][0]].append(w)
+
+    sessions: list[dict] = []
+    for source in SOURCE_PRIORITY["workouts"]:
+        for w in sorted(by_source.get(source, []), key=lambda x: (x["_t"] is None, x["_t"] or datetime.min)):
+            near = [s for s in sessions if source not in s["sources"] and _same_session(s, w)]
+            match = min(near, key=lambda s: abs(s["_t"] - w["_t"]), default=None)
+            if match is None:
+                sessions.append({**w, "_kind": w["activity"]})
+                continue
+            for k, v in w.items():
+                if not k.startswith("_") and k != "sources" and match[k] is None:
+                    match[k] = v
+            match["sources"].append(source)
+    out = [{k: v for k, v in s.items() if not k.startswith("_")} for s in sessions]
     return sorted(out, key=lambda w: (w["day"], w["start"] or ""))
 
 

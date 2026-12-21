@@ -4286,10 +4286,20 @@ export interface components {
             /** Intensity */
             intensity: string | null;
             /**
+             * Name
+             * @description The activity's title on Strava
+             */
+            name: string | null;
+            /**
+             * Elevation Gain M
+             * @description Elevation gain from Strava
+             */
+            elevation_gain_m: number | null;
+            /**
              * Sources
              * @description Every source that recorded this session
              */
-            sources: ("oura" | "garmin" | "apple_health" | "health_connect")[];
+            sources: ("garmin" | "strava" | "oura" | "apple_health" | "health_connect")[];
         };
         /** WorkoutCount */
         WorkoutCount: {

@@ -12540,12 +12540,37 @@
             ],
             "title": "Intensity"
           },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The activity's title on Strava",
+            "title": "Name"
+          },
+          "elevation_gain_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Elevation gain from Strava",
+            "title": "Elevation Gain M"
+          },
           "sources": {
             "description": "Every source that recorded this session",
             "items": {
               "enum": [
-                "oura",
                 "garmin",
+                "strava",
+                "oura",
                 "apple_health",
                 "health_connect"
               ],
@@ -12564,6 +12589,8 @@
           "avg_hr_bpm",
           "kcal",
           "intensity",
+          "name",
+          "elevation_gain_m",
           "sources"
         ],
         "title": "Workout",

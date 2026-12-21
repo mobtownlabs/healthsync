@@ -193,7 +193,9 @@ class Workout(BaseModel):
     avg_hr_bpm: float | None
     kcal: float | None
     intensity: str | None
-    sources: list[Literal["oura", "garmin", "apple_health", "health_connect"]] = Field(
+    name: str | None = Field(description="The activity's title on Strava")
+    elevation_gain_m: float | None = Field(description="Elevation gain from Strava")
+    sources: list[Literal["garmin", "strava", "oura", "apple_health", "health_connect"]] = Field(
         description="Every source that recorded this session")
 
 
