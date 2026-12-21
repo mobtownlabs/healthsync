@@ -321,7 +321,7 @@ def test_summary_while_sleep_is_waiting(db):
 
 
 def test_warning_only_when_a_source_is_failing(db):
-    seed_sync_state("oura", NOW - timedelta(days=2))
+    seed_sync_state("oura", datetime(2026, 12, 19, 12))  # midday, so no zone moves it to another day
     with session_scope() as s:
         w = recent.recent_view(s, "today", NOW)["warning"]
     assert w == {"source": "oura", "text": "Oura has not synced since Dec 19. Open Connections to check it."}
@@ -336,6 +336,13 @@ def test_warning_when_the_last_sync_failed(db):
     with session_scope() as s:
         w = recent.recent_view(s, "today", NOW)["warning"]
     assert w == {"source": "garmin", "text": "Garmin needs fixing. Open Connections to check it."}
+
+
+def test_no_warning_while_a_sync_is_busy(db):
+    with session_scope() as s:
+        s.add(SyncState(source="oura", last_success=NOW - timedelta(days=2), last_error="busy: another sync is running"))
+    with session_scope() as s:
+        assert recent.recent_view(s, "today", NOW)["warning"] is None
 
 
 def test_unknown_window(db):

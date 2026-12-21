@@ -342,6 +342,8 @@ def _warning(session: Session, now: datetime) -> dict | None:
     from healthsync.timefmt import to_local
 
     for s in queries.sync_status(session):
+        if (s["last_error"] or "").startswith("busy: "):
+            continue  # a sync is running, the next one continues
         last = to_local(datetime.fromisoformat(s["last_success"])) if s["last_success"] else None
         status = {**s, "last_success": last.replace(tzinfo=None).isoformat() if last else None}
         level = queries.connection_health(status, True, now)["level"]

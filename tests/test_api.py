@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-from healthsync import accounts, meal_tags, tenancy
+from healthsync import accounts, meal_tags, tenancy, timefmt
 from healthsync.db.models import (
     GlucoseReading,
     HealthEvent,
@@ -213,9 +213,6 @@ def test_each_token_sees_only_its_own_data(web, two_users):
     assert web.get("/api/v1/uploads", headers=mine).json["uploads"] == []
     assert len(web.get("/api/v1/uploads", headers=theirs).json["uploads"]) == 1
     assert web.get("/api/v1/dashboard", headers=mine).json["recent_doses"][0]["drug"] == "examplemed"
-    mine_recent, theirs_recent = (web.get("/api/v1/recent", headers=x) for x in (mine, theirs))
-    assert mine_recent.status_code == theirs_recent.status_code == 200
-    assert mine_recent.json["cards"][0]["series"] != theirs_recent.json["cards"][0]["series"] or not mine_recent.json["cards"][0]["series"]
     readout = web.get("/api/v1/readout?days=30", headers=theirs).json
     assert readout["medications"] and "othermed" in json.dumps(readout["medications"]) and "examplemed" not in json.dumps(readout)
     # Writes land with the token's user.
@@ -324,6 +321,17 @@ def test_recent_endpoint(web, two_users):
         s.add(SyncState(source="oura", last_success=datetime(2020, 1, 1)))
     warning = web.get("/api/v1/recent", headers=h).json["warning"]
     assert warning["source"] == "oura" and warning["text"].startswith("Oura has not synced since Jan 1")
+
+
+def test_recent_is_per_user(web, two_users, monkeypatch):
+    frozen = datetime(2026, 6, 15, 13, 40, tzinfo=timefmt.tz())
+    monkeypatch.setattr(timefmt, "now_local", lambda: frozen)
+    with tenancy.as_user(1), session_scope() as s:
+        for i in range(12):
+            s.add(GlucoseReading(ts=datetime(2026, 6, 15, 8) + timedelta(minutes=5 * i), mg_dl=100, device="t", source="test"))
+    mine, theirs = (web.get("/api/v1/recent", headers=_h(_token(u)["access"])).json["cards"][0] for u in (1, two_users))
+    assert mine["cells"][0]["value"] == 100.0 and len(mine["series"]) == 12
+    assert theirs["cells"][0]["value"] is None and theirs["series"] == []
 
 
 def test_home_charts_and_health_data(web, two_users):
