@@ -187,14 +187,14 @@ describe('MealsScreen', () => {
     const calls = await renderMeals();
     await fireEvent.press(screen.getByText('Log a meal'));
     await fireEvent.changeText(screen.getByLabelText('What you ate'), '  Lentil soup ');
-    await fireEvent.changeText(screen.getByLabelText('Carbs in grams (optional)'), '30');
+    expect(screen.queryByLabelText('Carbs in grams (optional)')).toBeNull();
     const before = calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/meals').length;
     await fireEvent.press(screen.getByText('Read meal'));
     await fireEvent.press(await screen.findByText('✓ Save meal'));
     expect(await screen.findByText('Meal logged for Dec 10 12:30.')).toBeTruthy();
     const post = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/meals');
     expect(post).toMatchObject({
-      body: { description: 'Lentil soup', carbs_g: 30, timezone: 'Asia/Tokyo' },
+      body: { description: 'Lentil soup', carbs_g: null, timezone: 'Asia/Tokyo' },
     });
     expect((post?.body as { when: string }).when).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
     expect(screen.queryByTestId('meal-form')).toBeNull();
@@ -211,11 +211,7 @@ describe('MealsScreen', () => {
     await fireEvent.press(screen.getByText('Read meal'));
     expect(await screen.findByText('Describe the meal in a few words.')).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText('What you ate'), 'Soup');
-    await fireEvent.changeText(screen.getByLabelText('Carbs in grams (optional)'), 'lots');
-    await fireEvent.press(screen.getByText('Read meal'));
-    expect(await screen.findByText(/Carbs must be a number/)).toBeTruthy();
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
-    await fireEvent.changeText(screen.getByLabelText('Carbs in grams (optional)'), '');
     await fireEvent.press(screen.getByText('Read meal'));
     await fireEvent.press(await screen.findByText('✓ Save meal'));
     expect(await screen.findByText('That time is in the future.')).toBeTruthy();
@@ -228,14 +224,13 @@ describe('MealsScreen', () => {
     expect(screen.getByText('Check and save')).toBeTruthy();
     expect(screen.getByLabelText('What you ate').props.value).toBe('Lentil soup');
     await fireEvent.changeText(screen.getByLabelText('What you ate'), 'Tomato soup');
-    await fireEvent.changeText(screen.getByLabelText('Carbs in grams (optional)'), '');
     await fireEvent.press(screen.getByText('Update estimate'));
     await fireEvent.press(await screen.findByText('✓ Save meal'));
     expect(await screen.findByText('Meal changed.')).toBeTruthy();
     const patch = calls.find((c) => c.method === 'PATCH');
     expect(patch).toMatchObject({
       path: '/api/v1/meals/2',
-      body: { description: 'Tomato soup', when: '2026-12-10T12:30', carbs_g: null, timezone: null },
+      body: { description: 'Tomato soup', when: '2026-12-10T12:30', carbs_g: 30, timezone: null },
     });
     expect((patch?.body as { foods: unknown[] }).foods).toHaveLength(2);
   });
