@@ -116,6 +116,13 @@ def access_token(store: TokenStore) -> str:
     return fresh["access_token"]
 
 
+def deauthorize(store: TokenStore) -> None:
+    """Tell Strava to drop this app's access. Best effort: the caller ignores any failure."""
+    token = access_token(store)
+    with _client() as client:
+        client.post(DEAUTHORIZE_URL, data={"access_token": token})
+
+
 def keep(activity: dict) -> dict:
     """The whitelist: only these fields, and only when Strava sent them."""
     return {k: activity[k] for k in KEPT_FIELDS if k in activity}

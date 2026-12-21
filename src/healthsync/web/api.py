@@ -880,6 +880,7 @@ class Connections(BaseModel):
     claude: ClaudeConnection
     next_sync: str
     mcp_url: str
+    strava_available: bool = Field(description="Show the Strava card; false until Strava is configured and open to this account")
 
 
 class UrlOut(BaseModel):
@@ -1514,6 +1515,31 @@ def oura_finish(uid, session, body: OuraFinish):
         return {"message": connections.oura_finish_for_app(body.code, body.state, session)}
     except connections.OuraStateError as exc:
         raise ApiError(400, "invalid_state", str(exc)) from None
+
+
+@endpoint("POST", "/connections/strava/start", summary="Start connecting Strava", tag="Connections", response=UrlOut)
+def strava_start(uid, session):
+    """Like /connections/oura/start, returning to healthsync://strava/callback. Refused with 403 when Strava is not
+    available to this account (`strava_available` in /connections)."""
+    return {"url": connections.strava_start_for_app(session)}
+
+
+@endpoint("POST", "/connections/strava/finish", summary="Finish connecting Strava", tag="Connections", body=OuraFinish,
+          response=Message)
+def strava_finish(uid, session, body: OuraFinish):
+    """With the code and state from healthsync://strava/callback. The state must be unexpired, unused and started by
+    this same signed-in session. If Strava refuses the code the answer is 400 `invalid_state` with a plain message."""
+    try:
+        return {"message": connections.strava_finish_for_app(body.code, body.state, session)}
+    except connections.StravaStateError as exc:
+        raise ApiError(400, "invalid_state", str(exc)) from None
+
+
+@endpoint("DELETE", "/connections/strava", summary="Disconnect Strava and remove its workouts", tag="Connections",
+          response=Message)
+def strava_disconnect(uid, session):
+    """Deletes the token and every Strava workout of this account, even if Strava cannot be told."""
+    return {"message": connections.strava_disconnect()}
 
 
 @endpoint("PUT", "/connections/garmin/key", summary="Save the Garmin personal API key", tag="Connections", body=GarminKeyIn,

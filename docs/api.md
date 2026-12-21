@@ -218,9 +218,12 @@ See [Sending phone health data](#sending-phone-health-data) below for the payloa
 
 | Method and path | What it does |
 |---|---|
-| `GET /connections` | Oura, Garmin, Garmin blood pressure, and Apple Health or Health Connect once the app has sent data, with lights, and whether Claude is connected |
+| `GET /connections` | Oura, Garmin, Garmin blood pressure, Strava when `strava_available` is true, and Apple Health or Health Connect once the app has sent data, with lights, and whether Claude is connected |
 | `POST /connections/oura/start` | A URL to open in an in-app browser to connect Oura |
 | `POST /connections/oura/finish` | Finish connecting Oura with the `code` and `state` the app received |
+| `POST /connections/strava/start` | A URL to open in an in-app browser to connect Strava. 403 unless `strava_available` |
+| `POST /connections/strava/finish` | Finish connecting Strava with the `code` and `state` the app received |
+| `DELETE /connections/strava` | Disconnect Strava and remove its workouts from healthsync |
 | `PUT /connections/garmin/key` | Save the Garmin personal API key |
 | `POST /connections/garmin-bp/start` | Sign in to Garmin Connect for blood pressure |
 | `POST /connections/garmin-bp/code` | Finish with the one-time code Garmin sent |
@@ -234,6 +237,8 @@ Connecting Oura from the app takes three steps, so only the person who started i
 3. The app sends `code` and `state` to `POST /connections/oura/finish` with its own token. The server checks that the state is unexpired, unused and was started by this same session, uses it up, and only then exchanges the code.
 
 So a link passed to someone else cannot connect their Oura account to the starter's account. The scheme is the app's own, taken from the first custom-scheme entry in `APP_ALLOWED_REDIRECTS`. The website's Connections page keeps its own flow, finished by the signed-in browser.
+
+Strava works the same way, returning to `healthsync://strava/callback`. `strava_available` in `GET /connections` is false until the server has a Strava client id, and then true only for owners and admins until the server setting `STRAVA_OPEN` is turned on. While it is false `connected` has no `strava` entry and the three Strava endpoints answer 403. If Strava refuses the code (the person said no, or this Strava app is at its limit of connected athletes), `finish` answers 400 `invalid_state` with the message `Strava did not connect. Try again, or check that this Strava app may connect more athletes.` The website shows the same message on the Connections page. Disconnecting deletes the token and every Strava workout of the account, even when Strava cannot be told.
 
 ### Admin (owners and admins)
 

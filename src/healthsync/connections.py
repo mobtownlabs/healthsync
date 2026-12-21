@@ -18,12 +18,17 @@ from healthsync.tenancy import user_token_store
 GARMIN_KEY_NAME = "garmin_api_key"
 OURA_STATE_KIND = "oura_state"
 OURA_STATE_TTL = 900
+STRAVA_STATE_KIND = "strava_state"
 
 GARMIN_KEY_SAVED = "Garmin key saved. It is stored encrypted and never shown again."
 GARMIN_BP_SIGNED_IN = "Signed in to Garmin Connect. Blood pressure readings arrive with the next sync."
 GARMIN_BP_NEEDS_CODE = "Garmin sent you a one-time code. Enter it to finish signing in."
 GARMIN_BP_SIGNED_OUT = "Signed out of Garmin Connect. Blood pressure stops syncing until you sign in again."
 OURA_CONNECTED = "Oura connected. The first sync runs on the next timer, or run a backfill."
+STRAVA_CONNECTED = "Strava connected. The first sync pulls your last 90 days."
+STRAVA_DISCONNECTED = "Strava disconnected. Its workouts were removed from healthsync."
+STRAVA_REFUSED = "Strava did not connect. Try again, or check that this Strava app may connect more athletes."
+STRAVA_NOT_AVAILABLE = "Strava is not available for this account."
 
 
 def overview(session) -> dict:
@@ -39,6 +44,9 @@ def overview(session) -> dict:
         "garmin": bool(key.get("key")),
         "garmin_bp": bool((store.load(garmin_bp.TOKEN_NAME) or {}).get("tokens")),
     }
+    strava_ok = strava_available()
+    if strava_ok:
+        connected["strava"] = bool(store.load("strava"))
     # Apple Health and Health Connect appear once the app has sent something from them.
     connected.update({p: True for p in queries.PHONE if p in status})
     health = {src: queries.connection_health(status.get(src), connected[src]) for src in connected}
@@ -47,6 +55,7 @@ def overview(session) -> dict:
     return {
         "status": status,
         "connected": connected,
+        "strava_available": strava_ok,
         "health": health,
         "summary": summary,
         "garmin_key_saved": (key.get("saved_at") or "")[:10] or None,
@@ -182,3 +191,109 @@ def oura_finish(code: str) -> str:
 
     oura.exchange_code(code, user_token_store())
     return OURA_CONNECTED
+
+
+# ---------------------------------------------------------------- Strava
+
+
+class StravaStateError(ValueError):
+    """The Strava state is unknown, expired, used, or belongs to another user or session, or Strava refused."""
+
+
+def strava_available() -> bool:
+    """Whether the current user sees Strava: the app is configured, and either Strava is open to
+    everyone or this user is an owner or admin."""
+    from healthsync import accounts
+
+    settings = get_settings()
+    if not settings.strava_client_id:
+        return False
+    if settings.strava_open:
+        return True
+    user = accounts.get(tenancy.require_user_id())
+    return user is not None and user.role in ("owner", "admin")
+
+
+def _require_strava() -> None:
+    from healthsync.accounts import PermissionDenied
+
+    if not strava_available():
+        raise PermissionDenied(STRAVA_NOT_AVAILABLE)
+
+
+def strava_start_for_app(app_session: str | None) -> str:
+    """The Strava sign-in URL for the app's in-app browser, with its state kept on the server
+    exactly as for Oura (see oura_start_for_app)."""
+    from healthsync.collectors import strava
+    from healthsync.mcp_server.oauth import stash
+
+    _require_strava()
+    url, state = strava.authorize_url()
+    stash(STRAVA_STATE_KIND, state, {"user_id": tenancy.require_user_id(), "session": app_session}, OURA_STATE_TTL)
+    return url
+
+
+def is_app_strava_state(state: str) -> bool:
+    """Whether this is an unexpired, unused state of an app-started Strava sign-in. Does not use it up."""
+    from healthsync.mcp_server.oauth import peek
+
+    return peek(STRAVA_STATE_KIND, state or "") is not None
+
+
+def strava_app_return_url(code: str, state: str) -> str:
+    """Where the Strava callback sends the browser for an app-started sign-in: back into the app."""
+    import urllib.parse
+
+    return f"{app_scheme()}://strava/callback?" + urllib.parse.urlencode({"code": code, "state": state})
+
+
+def strava_finish_for_app(code: str, state: str, app_session: str | None) -> str:
+    """Finish an app-started Strava sign-in for the signed-in user. The state must be unexpired,
+    unused, and started by this same user and app session. It is used up before the exchange."""
+    from healthsync.mcp_server.oauth import peek, take
+
+    _require_strava()
+    data = peek(STRAVA_STATE_KIND, state or "")
+    if (
+        data is None
+        or str(data.get("user_id")) != str(tenancy.require_user_id())
+        or data.get("session") != app_session
+        or not take(STRAVA_STATE_KIND, state)
+    ):
+        raise StravaStateError("This Strava sign-in has expired or was not started here. Start connecting Strava again.")
+    if not (code or "").strip():
+        raise StravaStateError("Strava sent no code. Start connecting Strava again.")
+    return strava_finish(code.strip())
+
+
+def strava_finish(code: str) -> str:
+    import httpx
+
+    from healthsync.collectors import strava
+
+    _require_strava()
+    try:
+        strava.exchange_code(code, user_token_store())
+    except httpx.HTTPError:
+        raise StravaStateError(STRAVA_REFUSED) from None
+    clear_error("strava")
+    return STRAVA_CONNECTED
+
+
+def strava_disconnect() -> str:
+    """Tell Strava to drop access (any failure is ignored), then delete this user's Strava rows,
+    the token and the last sync error."""
+    from healthsync.collectors import strava
+    from healthsync.db.models import session_scope
+
+    _require_strava()
+    store = user_token_store()
+    try:
+        strava.deauthorize(store)
+    except Exception:  # noqa: BLE001 - the person's data goes either way, including StravaRevoked
+        pass
+    with session_scope() as s:
+        strava.delete_all(s)
+    store.save(strava.TOKEN_NAME, {})
+    clear_error("strava")
+    return STRAVA_DISCONNECTED
