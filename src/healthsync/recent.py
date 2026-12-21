@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from healthsync import queries
-from healthsync.db.models import GlucoseReading
+from healthsync.db.models import GlucoseReading, HealthEvent
 
 WINDOWS = ("today", "3d", "7d")
 HEADLINE = {"today": 0, "3d": 1, "7d": 2}
@@ -155,3 +155,142 @@ def _sleep_footnote(session: Session, nights: dict, waiting: bool, today: date) 
             synced = to_local(datetime.fromisoformat(s["last_success"]))
             return f"{text}, synced {clock(synced)}"
     return text
+
+
+# ---------------------------------------------------------------- activity
+
+STEPS_STEADY = 0.07  # of the usual
+MEALS_STEADY = 0.10  # of the usual
+MIN_STEPS_BASELINE = 7  # days with phone steps before a by-this-time usual
+MIN_MEALS_BASELINE = 5  # days with a logged meal before a by-this-time usual
+
+
+def _usual_by_time(totals_by_day: dict[date, list[tuple[datetime, float]]], at: time) -> float | None:
+    """The mean over days of the running total up to the clock time `at`."""
+    if not totals_by_day:
+        return None
+    return statistics.fmean(sum(v for ts, v in samples if ts.time() <= at) for samples in totals_by_day.values())
+
+
+def _phone_step_samples(session: Session, start: date, end: date) -> dict[date, list[tuple[datetime, float]]]:
+    """Each day's step samples from the one recording app and device with the largest total, as
+    queries._phone_totals picks, with the sample times kept."""
+    groups: dict[tuple, list[tuple[datetime, float]]] = {}
+    for r in queries._phone(session, ["steps"], start, end):
+        groups.setdefault((r.day, r.platform, r.source_app, r.device), []).append((r.start_ts, r.value or 0.0))
+    best: dict[date, list[tuple[datetime, float]]] = {}
+    for (day, *_), samples in groups.items():
+        if day not in best or sum(v for _, v in samples) > sum(v for _, v in best[day]):
+            best[day] = samples
+    return best
+
+
+def _count(n: float) -> str:
+    return f"{round(n):,}"
+
+
+def activity_card(session: Session, window: str, now: datetime) -> dict:
+    today = now.date()
+    yesterday = today - timedelta(days=1)
+    samples = _phone_step_samples(session, today - timedelta(days=30), today)
+    todays = [(ts, v) for ts, v in samples.get(today, []) if ts <= now]
+    baseline = {d: s for d, s in samples.items() if d != today}
+    usual_by_time = _usual_by_time(baseline, now.time()) if len(baseline) >= MIN_STEPS_BASELINE else None
+
+    rows = queries.steps(session, today - timedelta(days=30), today)
+    daily = {date.fromisoformat(r["day"]): r["steps"] for r in rows}
+
+    def mean(count: int) -> tuple[float | None, int]:
+        got = [daily[d] for d in (yesterday - timedelta(days=i) for i in range(count)) if d in daily]
+        return (statistics.fmean(got) if got else None), len(got)
+
+    three, seven, (usual, usual_n) = mean(3)[0], mean(7)[0], mean(30)
+    if todays:
+        today_value: float | None = sum(v for _, v in todays)
+        today_note = f"usual {_count(usual_by_time)} by {clock(now)}" if usual_by_time is not None else "steps"
+    else:
+        today_value = daily.get(today)  # Garmin's total, no time of day to compare with
+        today_note = "steps"
+    values = [today_value, three, seven, usual]
+    cells = [(None if v is None else round(v), _count(v) if v is not None else DASH, n)
+             for v, n in zip(values, (today_note, "a day", "a day", "usual"), strict=True)]
+    if window == "today":
+        verdict = _verdict(today_value, usual_by_time, STEPS_STEADY, "up", rel=True) if todays else None
+    else:
+        verdict = (_verdict(values[HEADLINE[window]], usual, STEPS_STEADY, "up", rel=True)
+                   if usual_n >= MIN_BASELINE else None)
+    series = [[r["day"], r["steps"]] for r in rows if date.fromisoformat(r["day"]) > today - timedelta(days=7)]
+    return _card("activity", "Activity", ["Today", "3 days", "7 days", "30 days"], cells, window, verdict,
+                 _activity_footnote(session, todays, now), series)
+
+
+def _activity_footnote(session: Session, todays: list, now: datetime) -> str:
+    today = now.date()
+    workouts = [w for w in queries.workouts(session, today, today) if w["day"] == today.isoformat()]
+    parts = []
+    if workouts:
+        names = ", ".join(f"{(w['activity'] or 'workout').replace('_', ' ').capitalize()}"
+                          + (f" {round(w['duration_min'])} min" if w["duration_min"] else "") for w in workouts)
+        parts.append(f"{len(workouts)} workout{'s' if len(workouts) != 1 else ''} today, {names}")
+    if todays:
+        parts.append(f"Steps as of {clock(max(ts for ts, _ in todays))}")
+    return ". ".join(parts)
+
+
+# ---------------------------------------------------------------- meals
+
+
+def meals_card(session: Session, window: str, now: datetime) -> dict:
+    today = now.date()
+    yesterday = today - timedelta(days=1)
+    first = today - timedelta(days=30)
+    days = {date.fromisoformat(d["day"]): d for d in queries.meal_days(session, first, today)}
+    kcal = {d: row["kcal"] for d, row in days.items() if row["kcal"] is not None and d != today}
+
+    def mean(count: int) -> tuple[float | None, int]:
+        got = [kcal[d] for d in (yesterday - timedelta(days=i) for i in range(count)) if d in kcal]
+        return (statistics.fmean(got) if got else None), len(got)
+
+    three, seven, (usual, usual_n) = mean(3)[0], mean(7)[0], mean(30)
+    now_day = days.get(today)
+    today_value = now_day["kcal"] if now_day else None
+    meals_today = now_day["meals"] if now_day else 0
+
+    by_day: dict[date, list[tuple[datetime, float]]] = {}
+    for m in session.scalars(select(HealthEvent).where(
+            HealthEvent.kind == "meal", HealthEvent.ts >= datetime.combine(first, time()),
+            HealthEvent.ts < datetime.combine(today, time()))):
+        by_day.setdefault(m.ts.date(), []).append((m.ts, m.est_kcal or 0.0))
+    usual_by_time = _usual_by_time(by_day, now.time()) if len(by_day) >= MIN_MEALS_BASELINE else None
+
+    values = [today_value, three, seven, usual]
+    cells = [(None if v is None else round(v), f"{_count(v)} kcal" if v is not None else DASH, n)
+             for v, n in zip(values, ("", "a day", "a day", "usual"), strict=True)]
+    if not meals_today:
+        cells[0] = (None, "No meals yet", "")
+    else:
+        note = f"{meals_today} meal{'s' if meals_today != 1 else ''}"
+        cells[0] = (cells[0][0], cells[0][1] if today_value is not None else "No estimate", note)
+    if window == "today":
+        verdict = _verdict(today_value, usual_by_time, MEALS_STEADY, "neutral", rel=True)
+    else:
+        verdict = (_verdict(values[HEADLINE[window]], usual, MEALS_STEADY, "neutral", rel=True)
+                   if usual_n >= MIN_BASELINE else None)
+    card = _card("meals", "Meals", ["Today", "3 days", "7 days", "30 days"], cells, window, verdict,
+                 _meals_footnote(session, today), [[d.isoformat(), k] for d, k in sorted(kcal.items())
+                                                   if d > today - timedelta(days=7)])
+    for cell, (_, display, _) in zip(card["cells"], cells, strict=True):
+        cell["display"] = display  # a missing value reads as a sentence here, not a dash
+    return card
+
+
+def _meals_footnote(session: Session, today: date) -> str:
+    rises = [m for m in queries.largest_rise_first(queries.meal_responses(session, today, today))
+             if m["rise_mg_dl"] is not None and m["rise_mg_dl"] > 0]
+    if not rises:
+        return ""
+    top = rises[0]
+    name = (top["description"] or "Meal").strip()
+    if len(name) > 40:
+        name = name[:39].rstrip() + "…"
+    return f"Biggest rise today, {name}, +{round(top['rise_mg_dl'])} mg/dL"

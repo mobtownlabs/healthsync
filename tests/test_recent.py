@@ -1,9 +1,9 @@
-"""The Recent view on Home: glucose and sleep cards."""
+"""The Recent view on Home: glucose, sleep, activity and meals cards."""
 
 from datetime import datetime, time, timedelta
 
 from healthsync import recent
-from healthsync.db.models import GlucoseReading, SyncState, session_scope
+from healthsync.db.models import GlucoseReading, HealthEvent, PhoneSample, SyncState, session_scope
 from healthsync.db.upsert import upsert_raw
 from tests.conftest import set_profile
 
@@ -114,3 +114,129 @@ def test_verdict_rules():
     assert recent._verdict(4100, 4000, 0.07, "neutral", rel=True) == "usual"
     assert recent._verdict(None, 80, 2, "up") is None
     assert recent._verdict(80, None, 2, "up") is None
+
+
+# ---------------------------------------------------------------- activity and meals
+
+_ids = iter(range(1, 1_000_000))
+
+
+def seed_phone_steps(days: int, per_hour: int, today_per_hour: int, until: datetime):
+    """One sample an hour from 7 am. Today has `today_per_hour` up to `until`, each earlier day
+    `per_hour` for 7 am to 9 pm."""
+    today = NOW.date()
+    with session_scope() as s:
+        for back in range(0, days + 1):
+            day = today - timedelta(days=back)
+            for hour in range(7, 22):
+                start = datetime.combine(day, time(hour))
+                if back == 0 and start > until:
+                    break
+                s.add(PhoneSample(platform="health_connect", external_id=f"st{next(_ids)}", type="steps",
+                                  start_ts=start, end_ts=start + timedelta(hours=1), day=day,
+                                  value=today_per_hour if back == 0 else per_hour, unit="count",
+                                  source_app="app1", device="d1"))
+
+
+def seed_garmin_steps(days: int, steps: int):
+    today = NOW.date()
+    rows = [{"source": "garmin", "kind": "steps_daily", "record_id": f"g{b}", "day": today - timedelta(days=b),
+             "payload": {"totalSteps": steps}} for b in range(days)]
+    with session_scope() as s:
+        upsert_raw(s, rows)
+
+
+def seed_phone_workout(start: datetime, minutes: int, activity: str):
+    with session_scope() as s:
+        s.add(PhoneSample(platform="health_connect", external_id=f"wo{next(_ids)}", type="workout", start_ts=start,
+                          end_ts=start + timedelta(minutes=minutes), day=start.date(), value=None,
+                          detail={"activity": activity, "duration_min": minutes}))
+
+
+def seed_meals(days: int, per_day: list[tuple[int, int]], today: list[tuple[int, int]],
+               last_week_per_day: list[tuple[int, int]] | None = None, descriptions: dict | None = None):
+    """Meals as (hour, kcal) on each of `days` earlier days, and `today`. last_week_per_day replaces
+    per_day on the 7 days before today."""
+    base = NOW.date()
+    with session_scope() as s:
+        for back in range(1, days + 1):
+            meals = last_week_per_day if last_week_per_day and back <= 7 else per_day
+            for hour, kcal in meals:
+                s.add(HealthEvent(ts=datetime.combine(base - timedelta(days=back), time(hour)), kind="meal",
+                                  source="app", est_kcal=kcal, detail="food"))
+        for hour, kcal in today:
+            s.add(HealthEvent(ts=datetime.combine(base, time(hour)), kind="meal", source="app", est_kcal=kcal,
+                              detail=(descriptions or {}).get(hour, "food")))
+
+
+def test_steps_compared_by_this_time(db):
+    seed_phone_steps(days=30, per_hour=300, today_per_hour=400, until=NOW)
+    with session_scope() as s:
+        c = recent.activity_card(s, "today", NOW)
+    assert c["cells"][0]["display"] == "2,800" and c["cells"][0]["note"] == "usual 2,100 by 1:40 pm"
+    assert c["verdict"] == "better"
+    assert c["cells"][1]["note"] == "a day"
+    assert c["cells"][3]["note"] == "usual"
+    assert [x["label"] for x in c["cells"]] == ["Today", "3 days", "7 days", "30 days"]
+
+
+def test_steps_without_phone_samples_has_no_verdict(db):
+    seed_garmin_steps(days=31, steps=9000)
+    with session_scope() as s:
+        c = recent.activity_card(s, "today", NOW)
+    assert c["cells"][0]["display"] == "9,000" and c["cells"][0]["note"] == "steps" and c["verdict"] is None
+
+
+def test_steps_by_time_needs_seven_days(db):
+    seed_phone_steps(days=5, per_hour=300, today_per_hour=400, until=NOW)
+    with session_scope() as s:
+        c = recent.activity_card(s, "today", NOW)
+    assert c["verdict"] is None and c["cells"][0]["note"] == "steps"
+
+
+def test_usual_by_time_is_mean_running_total():
+    d1, d2 = datetime(2026, 12, 19), datetime(2026, 12, 20)
+    totals = {d1.date(): [(d1.replace(hour=8), 100.0), (d1.replace(hour=14), 500.0)],
+              d2.date(): [(d2.replace(hour=9), 300.0)]}
+    assert recent._usual_by_time(totals, time(12, 0)) == 200.0
+    assert recent._usual_by_time({}, time(12, 0)) is None
+
+
+def test_activity_footnote_lists_todays_workouts(db):
+    seed_phone_workout(start=datetime(2026, 12, 21, 10, 30), minutes=52, activity="running")
+    with session_scope() as s:
+        assert "1 workout today, Running 52 min" in recent.activity_card(s, "today", NOW)["footnote"]
+
+
+def test_meals_today_against_usual_by_time(db):
+    seed_meals(days=10, per_day=[(8, 500), (13, 700), (19, 900)], today=[(8, 500), (12, 600)])
+    with session_scope() as s:
+        c = recent.meals_card(s, "today", NOW)
+    assert c["cells"][0]["display"] == "1,100 kcal" and c["cells"][0]["note"] == "2 meals"
+    assert c["verdict"] == "usual"
+    assert c["cells"][3]["note"] == "usual"
+
+
+def test_no_meals_yet(db):
+    seed_meals(days=10, per_day=[(8, 500)], today=[])
+    with session_scope() as s:
+        c = recent.meals_card(s, "today", datetime(2026, 12, 21, 7, 0))
+    assert c["cells"][0]["display"] == "No meals yet" and c["verdict"] is None
+
+
+def test_meals_week_is_neutral(db):
+    seed_meals(days=40, per_day=[(8, 1000), (13, 1000)], today=[], last_week_per_day=[(8, 1500), (13, 1500)])
+    with session_scope() as s:
+        c = recent.meals_card(s, "7d", NOW)
+    assert c["verdict"] == "more" and c["verdict_text"] == "more than usual"
+
+
+def test_meals_footnote_names_the_biggest_rise(db):
+    seed_meals(days=10, per_day=[(8, 500)], today=[(8, 500)], descriptions={8: "Bagel"})
+    with session_scope() as s:
+        day = datetime.combine(NOW.date(), time())
+        for i in range(0, 40):
+            s.add(GlucoseReading(ts=day + timedelta(hours=7, minutes=5 * i), mg_dl=100 if i < 13 else 158,
+                                 device="d1", source="clarity_csv"))
+    with session_scope() as s:
+        assert "Biggest rise today, Bagel, +58 mg/dL" in recent.meals_card(s, "today", NOW)["footnote"]
