@@ -869,6 +869,7 @@ def labs(session: Session, analyte: str | None = None) -> list[dict]:
 SOURCES = {
     "oura": ("Oura ring", "Sleep, readiness, HRV, overnight heart rate, blood oxygen, workouts"),
     "garmin": ("Garmin", "Steps, intensity minutes, VO2 max, weight and body composition, sleep, workouts"),
+    "strava": ("Strava", "Runs, rides and other workouts recorded on Strava"),
     "garmin_bp": ("Garmin blood pressure", "Index BPM cuff readings, through Garmin Connect"),
     "apple_health": ("Apple Health", "Glucose, steps, heart rate, HRV, sleep, workouts, weight, blood pressure and more, sent by the healthsync app on iPhone"),
     "health_connect": ("Health Connect", "Glucose, steps, heart rate, HRV, sleep, workouts, weight, blood pressure and more, sent by the healthsync app on Android"),
@@ -877,6 +878,7 @@ PHONE_HINT = "Open the healthsync app on your phone and check that it may still 
 FIX_HINTS = {
     "oura": "Reconnect Oura on the Connections page.",
     "garmin": "Check the Garmin key on the Connections page; keys expire after at most a year.",
+    "strava": "Reconnect Strava on the Connections page.",
     "garmin_bp": "Garmin's sign-in may have expired or changed. Sign in again on the Connections page.",
     "apple_health": PHONE_HINT,
     "health_connect": PHONE_HINT,
@@ -929,6 +931,8 @@ def connection_health(status: dict | None, connected: bool, now: datetime | None
     if not connected:
         return {"level": "off", "label": "Not connected"}
     status = status or {}
+    if (status.get("last_error") or "").startswith("busy: "):
+        return {"level": "stale", "label": "Busy, the next sync continues"}
     if status.get("last_error"):
         return {"level": "error", "label": "Needs fixing"}
     last = status.get("last_success")

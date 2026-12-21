@@ -49,12 +49,24 @@ def sync_source(source: str, days: int = 3) -> dict:
                 from healthsync.collectors import garmin_bp
 
                 result = garmin_bp.sync(s, store, start, end)
+            elif source == "strava":
+                from healthsync.collectors import strava
+
+                result = strava.sync(s, store)  # picks its own window, so `days` does not apply
             else:
                 raise ValueError(f"Unknown source {source}")
         errors = {k: v for k, v in result.items() if isinstance(v, str)}
         _record(source, f"partial: {errors}" if errors else None)
         return result
     except Exception as exc:  # recorded, then the next source still runs
+        from healthsync.collectors.strava import StravaBusy, StravaRevoked
+
+        if isinstance(exc, StravaBusy):
+            _record(source, f"busy: {exc}")
+            return {"error": str(exc)}
+        if isinstance(exc, StravaRevoked):
+            _record(source, str(exc))
+            return {"error": str(exc)}
         log.exception("sync %s failed", source)
         _record(source, f"{type(exc).__name__}: {exc}")
         return {"error": str(exc)}
@@ -68,6 +80,8 @@ def sync_user(days: int = 3) -> dict:
         results["oura"] = sync_source("oura", days)
     if store.load("garmin_api_key"):
         results["garmin"] = sync_source("garmin", days)
+    if store.load("strava"):
+        results["strava"] = sync_source("strava", days)
     if (store.load("garmin_connect") or {}).get("tokens"):
         results["garmin_bp"] = sync_source("garmin_bp", days)
     return results
