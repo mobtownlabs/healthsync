@@ -543,3 +543,37 @@ class Readout(BaseModel):
     labs: ReadoutLabs
     data_gaps: list[ReadoutGap]
     notes: list[str]
+
+
+# ---------------------------------------------------------------- recent view
+
+
+class RecentCell(BaseModel):
+    label: str = Field(description="Today, 3 days, 7 days and 30 days (Last night and nights for sleep)")
+    value: float | None = Field(description="The measure, or null without enough data")
+    display: str = Field(description="The value ready to show, an en dash when there is none")
+    note: str
+
+
+class RecentCard(BaseModel):
+    key: Literal["glucose", "sleep", "activity", "meals"]
+    title: str
+    cells: list[RecentCell] = Field(description="Four cells, from the shortest span to the usual (30 days)")
+    headline: int = Field(description="Index of the cell the window puts first")
+    verdict: Literal["better", "worse", "usual", "more", "less"] | None
+    verdict_text: str = Field(description="The verdict as words, empty when there is none")
+    footnote: str
+    series: list[list[Any]] = Field(description="Points of [time or day, value] for the sparkline")
+
+
+class RecentWarning(BaseModel):
+    source: str
+    text: str
+
+
+class RecentView(BaseModel):
+    window: Literal["today", "3d", "7d"]
+    as_of: str = Field(description="Local time the view was made for, YYYY-MM-DDTHH:MM")
+    summary: str
+    warning: RecentWarning | None = Field(description="Set when a source has failed or gone quiet")
+    cards: list[RecentCard] = Field(description="Glucose, sleep, activity and meals, in that order")

@@ -48,6 +48,7 @@ are keyed to their account. The data is personal health information, so treat it
 - `src/healthsync/mcp_server/`:
   - `app.py` holds the tools and the `/mcp-login` sign-in page, worded for Claude or for the app depending on the client.
   - `oauth.py` is the OAuth 2.1 server for Claude and the app. It allows dynamic registration only for allowlisted redirect URIs and stores hashed codes and tokens. The app is the built-in public client `healthsync-app` (PKCE, redirects from `APP_ALLOWED_REDIRECTS`). Tokens carry their resource. The app's are for `/api/v1` only, Claude's for `/mcp` only. Each sign-in is a session (`family`) kept across refreshes, so signing out ends just that one.
+- `src/healthsync/recent.py`: the recent view on Home (`GET /api/v1/recent`). `recent_view` builds the glucose, sleep, activity and meals cards, each a ladder of today, 3, 7 and 30 days (the usual) with a verdict, from `queries.py` helpers, plus a summary sentence and a sync warning. Now is the person's local time with the zone dropped.
 - `src/healthsync/web/app.py`: Flask UI for uploads, the dose log, connections and status. It uses the same passphrase, plus CSRF on every POST.
 - `src/healthsync/web/api.py`: the JSON API at `/api/v1` for the app (see API below).
 - `src/healthsync/web/api_models.py`: response models for the health data endpoints. They describe what `queries.py` returns and convert nothing. When a query's fields change, change its model too. `tests/test_api_models.py` fails when they differ.

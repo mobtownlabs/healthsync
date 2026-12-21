@@ -299,3 +299,72 @@ def _meals_footnote(session: Session, today: date) -> str:
     if len(name) > 40:
         name = name[:39].rstrip() + "…"
     return f"Biggest rise today, {name}, +{round(top['rise_mg_dl'])} mg/dL"
+
+
+# ---------------------------------------------------------------- the whole view
+
+CARDS = (glucose_card, sleep_card, activity_card, meals_card)
+COMPARED = {"better": "better than usual", "worse": "worse than usual", "usual": "about usual",
+            "more": "more than usual", "less": "less than usual"}
+LEAD = {"3d": "Over the last 3 days, ", "7d": "This week, "}
+SUBJECT = {"glucose": "glucose", "sleep": "sleep", "activity": "activity", "meals": "eating"}
+NO_DATA = "Not enough recent data yet. Connect your devices and check back tomorrow."
+
+
+def _summary(cards: list[dict], window: str) -> str:
+    by_key = {c["key"]: c for c in cards}
+    clauses = [f"{SUBJECT[c['key']]} is {COMPARED[c['verdict']]}" for c in cards if c["verdict"]]
+    if window == "today":
+        sleep = by_key["sleep"]
+        slept = sleep["cells"][0]["display"] if sleep["cells"][0]["value"] is not None else None
+        sentences = []
+        if slept:
+            said = f"Slept {slept}"
+            sentences.append(f"{said}, {COMPARED[sleep['verdict']]}." if sleep["verdict"] else f"{said}.")
+            clauses = [c for c in clauses if not c.startswith("sleep ")]
+        if clauses:
+            sentences.append(_sentence(clauses, " so far today"))
+        return " ".join(sentences) or NO_DATA
+    return _sentence(clauses, "", LEAD[window]) if clauses else NO_DATA
+
+
+def _join(parts: list[str]) -> str:
+    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
+def _sentence(clauses: list[str], tail: str, lead: str = "") -> str:
+    text = f"{lead}{_join(clauses)}{tail}."
+    return text[0].upper() + text[1:]
+
+
+def _warning(session: Session, now: datetime) -> dict | None:
+    """The first source that failed its last sync or has gone quiet, in sync_status order."""
+    from healthsync.timefmt import to_local
+
+    for s in queries.sync_status(session):
+        last = to_local(datetime.fromisoformat(s["last_success"])) if s["last_success"] else None
+        status = {**s, "last_success": last.replace(tzinfo=None).isoformat() if last else None}
+        level = queries.connection_health(status, True, now)["level"]
+        if level == "ok" or (level == "stale" and last is None):
+            continue
+        name = SOURCE_NAMES.get(s["source"], s["label"])
+        name = name[0].upper() + name[1:]
+        if level == "error":
+            return {"source": s["source"], "text": f"{name} needs fixing. Open Connections to check it."}
+        if level == "stale" and last is not None:
+            return {"source": s["source"],
+                    "text": f"{name} has not synced since {last:%b} {last.day}. Open Connections to check it."}
+    return None
+
+
+def recent_view(session: Session, window: str = "today", now: datetime | None = None) -> dict:
+    """What Home shows: a sentence, a sync warning if one is needed, and the four cards."""
+    if window not in WINDOWS:
+        raise ValueError(f"window must be one of {', '.join(WINDOWS)}")
+    if now is None:
+        from healthsync.timefmt import now_local
+
+        now = now_local().replace(tzinfo=None)
+    cards = [card(session, window, now) for card in CARDS]
+    return {"window": window, "as_of": now.strftime("%Y-%m-%dT%H:%M"), "summary": _summary(cards, window),
+            "warning": _warning(session, now), "cards": cards}

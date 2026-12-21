@@ -314,6 +314,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/recent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Today, 3 days or the week against the usual
+         * @description Glucose, sleep, activity and meals cards, each a ladder of today, 3, 7 and 30 days (the usual), with a one sentence summary and a warning when a source has failed or gone quiet.
+         */
+        get: operations["recent_cards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/readout": {
         parameters: {
             query?: never;
@@ -3321,6 +3341,89 @@ export interface components {
             /** Weekly */
             weekly: components["schemas"]["WeeklyWeight"][];
         };
+        /** RecentCard */
+        RecentCard: {
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "glucose" | "sleep" | "activity" | "meals";
+            /** Title */
+            title: string;
+            /**
+             * Cells
+             * @description Four cells, from the shortest span to the usual (30 days)
+             */
+            cells: components["schemas"]["RecentCell"][];
+            /**
+             * Headline
+             * @description Index of the cell the window puts first
+             */
+            headline: number;
+            /** Verdict */
+            verdict: ("better" | "worse" | "usual" | "more" | "less") | null;
+            /**
+             * Verdict Text
+             * @description The verdict as words, empty when there is none
+             */
+            verdict_text: string;
+            /** Footnote */
+            footnote: string;
+            /**
+             * Series
+             * @description Points of [time or day, value] for the sparkline
+             */
+            series: unknown[][];
+        };
+        /** RecentCell */
+        RecentCell: {
+            /**
+             * Label
+             * @description Today, 3 days, 7 days and 30 days (Last night and nights for sleep)
+             */
+            label: string;
+            /**
+             * Value
+             * @description The measure, or null without enough data
+             */
+            value: number | null;
+            /**
+             * Display
+             * @description The value ready to show, an en dash when there is none
+             */
+            display: string;
+            /** Note */
+            note: string;
+        };
+        /** RecentView */
+        RecentView: {
+            /**
+             * Window
+             * @enum {string}
+             */
+            window: "today" | "3d" | "7d";
+            /**
+             * As Of
+             * @description Local time the view was made for, YYYY-MM-DDTHH:MM
+             */
+            as_of: string;
+            /** Summary */
+            summary: string;
+            /** @description Set when a source has failed or gone quiet */
+            warning: components["schemas"]["RecentWarning"] | null;
+            /**
+             * Cards
+             * @description Glucose, sleep, activity and meals, in that order
+             */
+            cards: components["schemas"]["RecentCard"][];
+        };
+        /** RecentWarning */
+        RecentWarning: {
+            /** Source */
+            source: string;
+            /** Text */
+            text: string;
+        };
         /** Rejected */
         Rejected: {
             /** Row */
@@ -4978,6 +5081,47 @@ export interface operations {
             };
             /** @description Not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    recent_cards: {
+        parameters: {
+            query?: {
+                /** @description Which cell of each card leads */
+                window?: "today" | "3d" | "7d";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecentView"];
+                };
+            };
+            /** @description The request is not valid; message says why */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

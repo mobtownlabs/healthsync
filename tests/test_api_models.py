@@ -197,7 +197,8 @@ def test_every_declared_field_is_really_sent(web):
         fill(web)
         for path in ANSWERS:
             _seen(_read(path, web.get("/api/v1" + path, headers=headers).json)[0], seen)
-    declared = [m for m in vars(api_models).values() if isinstance(m, type) and issubclass(m, BaseModel) and m.__module__ == api_models.__name__]
+    declared = [m for m in vars(api_models).values() if isinstance(m, type) and issubclass(m, BaseModel) and m.__module__ == api_models.__name__
+                and not m.__name__.startswith("Recent")]  # time of day decides these, tests/test_recent.py and test_api.py cover them
     assert declared
     for model in declared:
         subclasses = [m for m in seen if issubclass(m, model)]  # a base class is seen through its subclasses

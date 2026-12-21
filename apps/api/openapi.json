@@ -882,6 +882,72 @@
         }
       }
     },
+    "/api/v1/recent": {
+      "get": {
+        "operationId": "recent_cards",
+        "summary": "Today, 3 days or the week against the usual",
+        "tags": [
+          "Home"
+        ],
+        "description": "Glucose, sleep, activity and meals cards, each a ladder of today, 3, 7 and 30 days (the usual), with a one sentence summary and a warning when a source has failed or gone quiet.",
+        "parameters": [
+          {
+            "name": "window",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "today",
+              "enum": [
+                "today",
+                "3d",
+                "7d"
+              ],
+              "type": "string"
+            },
+            "description": "Which cell of each card leads"
+          }
+        ],
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecentView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid; message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/readout": {
       "get": {
         "operationId": "readout",
@@ -10162,6 +10228,191 @@
           "weekly"
         ],
         "title": "ReadoutWeight",
+        "type": "object"
+      },
+      "RecentCard": {
+        "properties": {
+          "key": {
+            "enum": [
+              "glucose",
+              "sleep",
+              "activity",
+              "meals"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "cells": {
+            "description": "Four cells, from the shortest span to the usual (30 days)",
+            "items": {
+              "$ref": "#/components/schemas/RecentCell"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "headline": {
+            "description": "Index of the cell the window puts first",
+            "title": "Headline",
+            "type": "integer"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "better",
+                  "worse",
+                  "usual",
+                  "more",
+                  "less"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          },
+          "verdict_text": {
+            "description": "The verdict as words, empty when there is none",
+            "title": "Verdict Text",
+            "type": "string"
+          },
+          "footnote": {
+            "title": "Footnote",
+            "type": "string"
+          },
+          "series": {
+            "description": "Points of [time or day, value] for the sparkline",
+            "items": {
+              "items": {},
+              "type": "array"
+            },
+            "title": "Series",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "cells",
+          "headline",
+          "verdict",
+          "verdict_text",
+          "footnote",
+          "series"
+        ],
+        "title": "RecentCard",
+        "type": "object"
+      },
+      "RecentCell": {
+        "properties": {
+          "label": {
+            "description": "Today, 3 days, 7 days and 30 days (Last night and nights for sleep)",
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The measure, or null without enough data",
+            "title": "Value"
+          },
+          "display": {
+            "description": "The value ready to show, an en dash when there is none",
+            "title": "Display",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "display",
+          "note"
+        ],
+        "title": "RecentCell",
+        "type": "object"
+      },
+      "RecentView": {
+        "properties": {
+          "window": {
+            "enum": [
+              "today",
+              "3d",
+              "7d"
+            ],
+            "title": "Window",
+            "type": "string"
+          },
+          "as_of": {
+            "description": "Local time the view was made for, YYYY-MM-DDTHH:MM",
+            "title": "As Of",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecentWarning"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when a source has failed or gone quiet"
+          },
+          "cards": {
+            "description": "Glucose, sleep, activity and meals, in that order",
+            "items": {
+              "$ref": "#/components/schemas/RecentCard"
+            },
+            "title": "Cards",
+            "type": "array"
+          }
+        },
+        "required": [
+          "window",
+          "as_of",
+          "summary",
+          "warning",
+          "cards"
+        ],
+        "title": "RecentView",
+        "type": "object"
+      },
+      "RecentWarning": {
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "text"
+        ],
+        "title": "RecentWarning",
         "type": "object"
       },
       "Rejected": {

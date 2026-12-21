@@ -270,3 +270,76 @@ def test_unestimated_meals_do_not_lower_the_usual(db):
     with session_scope() as s:
         c = recent.meals_card(s, "today", NOW)
     assert c["verdict"] == "usual"
+
+
+# ---------------------------------------------------------------- recent_view
+
+
+def seed_sync_state(source: str, last_success: datetime):
+    with session_scope() as s:
+        row = s.query(SyncState).filter_by(source=source).one_or_none()
+        if row is None:
+            s.add(SyncState(source=source, last_success=last_success))
+        else:
+            row.last_success = last_success
+
+
+def test_summary_today_speaks_of_each_card(db):
+    seed_glucose(days=31, today_until=NOW)
+    seed_oura_nights(last_night=6.67, earlier=7.33, nights=31)
+    with session_scope() as s:
+        v = recent.recent_view(s, "today", NOW)
+    assert v["window"] == "today" and v["as_of"] == "2026-12-21T13:40"
+    assert [c["key"] for c in v["cards"]] == ["glucose", "sleep", "activity", "meals"]
+    assert v["summary"].startswith("Slept 6 h 40 m")
+    assert "glucose" in v["summary"].lower() and ":" not in v["summary"] and "--" not in v["summary"]
+
+
+def test_summary_week_speaks_of_the_week(db):
+    seed_glucose(days=31, today_until=NOW)
+    seed_oura_nights(last_night=6.67, earlier=7.33, nights=31)
+    with session_scope() as s:
+        v = recent.recent_view(s, "7d", NOW)
+    assert v["summary"].startswith("This week")
+    with session_scope() as s:
+        assert recent.recent_view(s, "3d", NOW)["summary"].startswith("Over the last 3 days")
+
+
+def test_summary_without_data(db):
+    with session_scope() as s:
+        v = recent.recent_view(s, "today", NOW)
+    assert v["summary"] == "Not enough recent data yet. Connect your devices and check back tomorrow."
+    assert v["warning"] is None
+
+
+def test_summary_while_sleep_is_waiting(db):
+    seed_glucose(days=31, today_until=datetime(2026, 12, 21, 7, 30))
+    seed_oura_nights(last_night=None, earlier=7.33, nights=31)
+    with session_scope() as s:
+        v = recent.recent_view(s, "today", datetime(2026, 12, 21, 7, 30))
+    assert not v["summary"].startswith("Slept") and "Glucose" in v["summary"]
+
+
+def test_warning_only_when_a_source_is_failing(db):
+    seed_sync_state("oura", NOW - timedelta(days=2))
+    with session_scope() as s:
+        w = recent.recent_view(s, "today", NOW)["warning"]
+    assert w == {"source": "oura", "text": "Oura has not synced since Dec 19. Open Connections to check it."}
+    seed_sync_state("oura", NOW - timedelta(hours=5))
+    with session_scope() as s:
+        assert recent.recent_view(s, "today", NOW)["warning"] is None
+
+
+def test_warning_when_the_last_sync_failed(db):
+    with session_scope() as s:
+        s.add(SyncState(source="garmin", last_success=NOW - timedelta(hours=1), last_error="token expired"))
+    with session_scope() as s:
+        w = recent.recent_view(s, "today", NOW)["warning"]
+    assert w == {"source": "garmin", "text": "Garmin needs fixing. Open Connections to check it."}
+
+
+def test_unknown_window(db):
+    import pytest
+
+    with session_scope() as s, pytest.raises(ValueError):
+        recent.recent_view(s, "month", NOW)

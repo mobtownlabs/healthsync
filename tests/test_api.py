@@ -21,6 +21,7 @@ from healthsync.db.models import (
     LabResult,
     MedicationDose,
     OAuthGrant,
+    SyncState,
     Upload,
     session_scope,
 )
@@ -212,6 +213,9 @@ def test_each_token_sees_only_its_own_data(web, two_users):
     assert web.get("/api/v1/uploads", headers=mine).json["uploads"] == []
     assert len(web.get("/api/v1/uploads", headers=theirs).json["uploads"]) == 1
     assert web.get("/api/v1/dashboard", headers=mine).json["recent_doses"][0]["drug"] == "examplemed"
+    mine_recent, theirs_recent = (web.get("/api/v1/recent", headers=x) for x in (mine, theirs))
+    assert mine_recent.status_code == theirs_recent.status_code == 200
+    assert mine_recent.json["cards"][0]["series"] != theirs_recent.json["cards"][0]["series"] or not mine_recent.json["cards"][0]["series"]
     readout = web.get("/api/v1/readout?days=30", headers=theirs).json
     assert readout["medications"] and "othermed" in json.dumps(readout["medications"]) and "examplemed" not in json.dumps(readout)
     # Writes land with the token's user.
@@ -306,6 +310,20 @@ def test_profile_password_api_key_and_delete(web, two_users, monkeypatch):
     assert web.post("/api/v1/me/delete", headers=h, json={"email": OTHER_EMAIL, "password": new}).status_code == 200
     assert accounts.find(OTHER_EMAIL) is None
     assert web.get("/api/v1/me", headers=h).status_code == 401
+
+
+def test_recent_endpoint(web, two_users):
+    h = _h(_token(1)["access"])
+    r = web.get("/api/v1/recent?window=3d", headers=h)
+    assert r.status_code == 200 and r.json["window"] == "3d"
+    assert [c["key"] for c in r.json["cards"]] == ["glucose", "sleep", "activity", "meals"]
+    assert {c["headline"] for c in r.json["cards"]} == {1}
+    assert web.get("/api/v1/recent", headers=h).json["window"] == "today"
+    assert web.get("/api/v1/recent?window=month", headers=h).status_code == 400
+    with session_scope() as s:
+        s.add(SyncState(source="oura", last_success=datetime(2020, 1, 1)))
+    warning = web.get("/api/v1/recent", headers=h).json["warning"]
+    assert warning["source"] == "oura" and warning["text"].startswith("Oura has not synced since Jan 1")
 
 
 def test_home_charts_and_health_data(web, two_users):
