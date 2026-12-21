@@ -51,7 +51,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'healthsync',
   slug: 'healthsync',
-  version: '0.6.0',
+  version: '0.6.1',
   orientation: 'default',
   icon: './assets/images/icon.png',
   // healthsync://auth/callback (sign-in) and healthsync://oura/callback (connecting Oura) depend on it.
