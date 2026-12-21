@@ -656,6 +656,9 @@ def test_disconnect_resets_sync_state_so_reconnect_is_a_first_sync(web, two_user
     assert web.delete("/api/v1/connections/strava", headers=_h(_token(1)["access"])).status_code == 200
     with tenancy.as_user(1), session_scope() as s:
         assert strava._is_first_sync(s) is True
+        assert s.query(SyncState).filter_by(source="strava").count() == 0
+        from healthsync import queries
+        assert not [r for r in queries.sync_status(s) if r["source"] == "strava"]
     with tenancy.as_user(two_users), session_scope() as s:
         assert strava._is_first_sync(s) is False
 

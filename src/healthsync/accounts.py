@@ -431,7 +431,7 @@ def redeem_reset(token: str, password: str) -> User:
 # ---------------------------------------------------------------- export and deletion
 
 
-TOKEN_NAMES = ("oura", "garmin_api_key", "garmin_token", "garmin_connect", "garmin_connect_pending", "anthropic_api_key")
+TOKEN_NAMES = ("oura", "garmin_api_key", "garmin_token", "garmin_connect", "garmin_connect_pending", "anthropic_api_key", "strava")
 
 
 def export_zip(user_id: int, path: str) -> None:
@@ -485,6 +485,13 @@ def delete_account(user_id: int) -> dict:
         s3_keys = [k for k in s.scalars(select(Upload.s3_key)) if k]
     _delete_s3(s3_keys)
     store = user_token_store(user_id)
+    try:  # tell Strava to drop its access; best effort, nothing here may stop the deletion
+        from healthsync.collectors import strava
+
+        if store.load(strava.TOKEN_NAME):
+            strava.deauthorize(store)
+    except Exception:  # noqa: BLE001
+        pass
     for name in TOKEN_NAMES:
         try:
             store.delete(name)

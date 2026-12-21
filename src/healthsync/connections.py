@@ -51,8 +51,9 @@ def overview(session) -> dict:
     # Apple Health and Health Connect appear once the app has sent something from them.
     connected.update({p: True for p in queries.PHONE if p in status})
     health = {src: queries.connection_health(status.get(src), connected[src]) for src in connected}
-    summary = "ok" if all(h["level"] == "ok" for h in health.values()) else (
-        "error" if any(h["level"] == "error" for h in health.values()) else "stale")
+    # A Strava that was never connected is an option, not a fault, so it stays out of the overall light.
+    lights = [h["level"] for src, h in health.items() if src != "strava" or connected["strava"]]
+    summary = "ok" if all(level == "ok" for level in lights) else ("error" if "error" in lights else "stale")
     return {
         "status": status,
         "connected": connected,

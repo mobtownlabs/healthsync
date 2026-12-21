@@ -28,7 +28,7 @@ FIRST_SYNC_DAYS = 90
 LATER_SYNC_DAYS = 14
 
 KEPT_FIELDS = (
-    "id", "name", "sport_type", "type", "start_date", "start_date_local", "timezone", "elapsed_time", "moving_time",
+    "id", "name", "sport_type", "type", "start_date", "start_date_local", "elapsed_time", "moving_time",
     "distance", "total_elevation_gain", "average_heartrate", "max_heartrate", "kilojoules", "external_id", "manual", "private",
 )
 
@@ -57,7 +57,7 @@ def authorize_url(state: str | None = None) -> tuple[str, str]:
     query = urllib.parse.urlencode(
         {
             "client_id": settings.strava_client_id,
-            "redirect_uri": settings.strava_redirect_uri,
+            "redirect_uri": settings.strava_redirect_uri or settings.public_url.rstrip("/") + "/oauth/strava/callback",
             "response_type": "code",
             "approval_prompt": "auto",
             "scope": SCOPE,
@@ -144,14 +144,12 @@ def _mine():
 
 
 def delete_all(session) -> int:
-    """Every Strava row of the current user, and nobody else's. Also forgets their last successful
-    sync, so connecting again counts as a first sync (90 days)."""
+    """Every Strava row of the current user, and nobody else's. Also forgets their sync state
+    (the row goes, so no light or readout claims Strava never synced), so connecting again counts as a first sync (90 days)."""
     from healthsync.db.models import RawRecord, SyncState
 
     count = session.execute(delete(RawRecord).where(*_mine())).rowcount or 0
-    state = session.scalar(select(SyncState).where(SyncState.source == "strava"))
-    if state is not None:
-        state.last_success = None
+    session.execute(delete(SyncState).where(SyncState.source == "strava"))
     return count
 
 

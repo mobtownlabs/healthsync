@@ -622,9 +622,15 @@ def workouts(session: Session, start: date, end: date) -> list[dict]:
     for w in _phone_workouts(session, start, end):
         by_source[w["sources"][0]].append(w)
 
+    def order(x):
+        # Strava's copies of Garmin uploads go first, so an unrelated Strava activity nearby cannot take
+        # the Garmin session's one Strava slot before its real copy is matched (only Strava rows have an id).
+        copy = str(x.get("_external_id") or "").lower().startswith("garmin")
+        return (not copy, x["_t"] is None, x["_t"] or datetime.min)
+
     sessions: list[dict] = []
     for source in SOURCE_PRIORITY["workouts"]:
-        for w in sorted(by_source.get(source, []), key=lambda x: (x["_t"] is None, x["_t"] or datetime.min)):
+        for w in sorted(by_source.get(source, []), key=order):
             # One session takes at most one Garmin, Strava or Oura workout. Phone copies all join (Garmin
             # Connect and Oura can each write the same session to one phone).
             near = [s for s in sessions if (source in PHONE or source not in s["sources"]) and _same_session(s, w)]

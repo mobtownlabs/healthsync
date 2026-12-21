@@ -42,7 +42,7 @@ class Settings(BaseSettings):
 
     strava_client_id: str = ""
     strava_client_secret: str = ""
-    strava_redirect_uri: str = "http://localhost:8080/oauth/strava/callback"
+    strava_redirect_uri: str = ""  # empty means public_url + /oauth/strava/callback
     # Until true, only owners and admins see the Strava card (Strava limits new apps to one athlete).
     strava_open: bool = False
 

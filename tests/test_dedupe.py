@@ -248,8 +248,18 @@ def test_garmin_upload_joins_across_a_pause(db):
 
 
 def test_separate_runs_stay_two(db):
-    w = _workouts(_garmin(1, "07:00", seconds=1800.0), _strava(11, "2026-11-27T07:50:00Z", moving=1800, external_id="phone-123.fit"))
+    # 20 minutes apart is inside the Garmin upload window and nothing overlaps, so only the
+    # "garmin" prefix of the external id could join them, and "phone-123.fit" has none.
+    w = _workouts(_garmin(1, "07:00", seconds=900.0), _strava(11, "2026-11-27T07:20:00Z", moving=1800, external_id="phone-123.fit"))
     assert [x["sources"] for x in w] == [["garmin"], ["strava"]]
+
+
+def test_warmup_does_not_take_the_garmin_copys_slot(db):
+    w = _workouts(_garmin(1, "07:30", seconds=1800.0),
+                  _strava(10, "2026-11-27T07:21:00Z", moving=480, external_id="phone-1.fit", name="Warm-up"),
+                  _strava(11, "2026-11-27T07:31:00Z", moving=1800, external_id="garmin_push_9", name="Morning run"))
+    assert [x["sources"] for x in w] == [["strava"], ["garmin", "strava"]]
+    assert (w[0]["name"], w[1]["name"]) == ("Warm-up", "Morning run")
 
 
 def test_overlap_merges_same_kind_only(db):

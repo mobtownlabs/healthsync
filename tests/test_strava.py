@@ -101,7 +101,7 @@ def test_only_listed_fields_are_kept(monkeypatch):
         strava.sync(s, store, today=TODAY)
     with session_scope() as s:
         payload = s.scalars(select(RawRecord).where(RawRecord.source == "strava")).one().payload
-    assert set(payload) == {"id", "name", "sport_type", "type", "start_date", "start_date_local", "timezone", "elapsed_time",
+    assert set(payload) == {"id", "name", "sport_type", "type", "start_date", "start_date_local", "elapsed_time",
                             "moving_time", "distance", "average_heartrate", "private"}
     assert strava.keep(extras) == {"average_heartrate": 140.5, "private": False}
 
@@ -238,6 +238,8 @@ def test_revoked_access_makes_the_next_connect_a_first_sync(monkeypatch):
     serve(monkeypatch, lambda r: httpx.Response(400, json=REFRESH_REFUSED))
     jobs.sync_source("strava")
     with session_scope() as s:
+        # the job then records the revoked error on a fresh row, which has no last_success
+        assert s.scalars(select(SyncState).where(SyncState.source == "strava")).one().last_success is None
         assert strava._is_first_sync(s) is True
 
 
@@ -254,3 +256,32 @@ def test_bad_client_secret_keeps_data(monkeypatch):
         error = s.scalars(select(SyncState).where(SyncState.source == "strava")).one().last_error
     assert error and "401" in error and "removed" not in error
     assert "error" in result
+
+
+def test_redirect_uri_defaults_to_the_public_url(monkeypatch):
+    from healthsync import config
+
+    monkeypatch.setenv("HEALTHSYNC_STRAVA_REDIRECT_URI", "")
+    monkeypatch.setenv("HEALTHSYNC_PUBLIC_URL", "https://example.test/")
+    config.get_settings.cache_clear()
+    q = urllib.parse.parse_qs(urllib.parse.urlparse(strava.authorize_url()[0]).query)
+    assert q["redirect_uri"] == ["https://example.test/oauth/strava/callback"]
+    monkeypatch.setenv("HEALTHSYNC_STRAVA_REDIRECT_URI", "https://other.test/cb")
+    config.get_settings.cache_clear()
+    q = urllib.parse.parse_qs(urllib.parse.urlparse(strava.authorize_url()[0]).query)
+    assert q["redirect_uri"] == ["https://other.test/cb"]
+
+
+def test_unconnected_strava_does_not_dim_the_summary(monkeypatch):
+    from healthsync import connections
+
+    store = tenancy.user_token_store()
+    store.save("oura", {"access_token": "a"})
+    store.save(connections.GARMIN_KEY_NAME, {"key": "k"})
+    store.save("garmin_connect", {"tokens": "t"})
+    monkeypatch.setattr(connections, "strava_available", lambda: True)
+    monkeypatch.setattr(queries, "connection_health", lambda status, connected, now=None: {"level": "ok" if connected else "off", "label": ""})
+    with session_scope() as s:
+        o = connections.overview(s)
+    assert o["connected"]["strava"] is False
+    assert o["summary"] == "ok"

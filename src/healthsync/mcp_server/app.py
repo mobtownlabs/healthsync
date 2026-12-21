@@ -210,7 +210,7 @@ input,button{{font:inherit;width:100%;padding:10px;margin-top:8px;box-sizing:bor
 
     @server.tool(annotations=READ)
     def workouts(start: str | None = None, end: str | None = None) -> list[dict]:
-        """Workouts from Oura and Garmin. Default last 30 days."""
+        """Workouts from Garmin, Strava, Oura and the phone, each session counted once. Default last 30 days."""
         a, b = _range(start, end, 30)
         with session_scope() as s:
             return queries.workouts(s, a, b)

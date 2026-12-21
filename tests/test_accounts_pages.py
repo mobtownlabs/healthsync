@@ -148,13 +148,19 @@ def test_export_contains_only_my_data(web, keys_ok):
     assert "sk-ant" not in "".join(zf.read(n).decode() for n in zf.namelist())  # no keys or tokens
 
 
-def test_delete_account(web, keys_ok):
+def test_delete_account(web, keys_ok, monkeypatch):
+    import httpx
+
+    from healthsync.collectors import strava
+
+    monkeypatch.setattr(strava, "_TRANSPORT", httpx.MockTransport(lambda r: httpx.Response(200, json={})))
     with models.session_scope() as s:
         s.add(GlucoseReading(ts=datetime(2026, 11, 1, 8), mg_dl=111, device="d", source="t"))
     _signup(web, accounts.create_invite(1))
     uid = accounts.find("pat@example.com").id
     with tenancy.as_user(uid), models.session_scope() as s:
         s.add(GlucoseReading(ts=datetime(2026, 11, 1, 8), mg_dl=222, device="d", source="t"))
+    tenancy.user_token_store(uid).save("strava", {"access_token": "a", "refresh_token": "r", "expires_at": 9e9})
     _, csrf = _form(web, "/profile")
     web.post("/profile", data={"csrf": csrf, "action": "delete", "confirm_email": "wrong@example.com", "current": NEW_PASSWORD})
     assert accounts.find("pat@example.com") is not None
@@ -162,6 +168,7 @@ def test_delete_account(web, keys_ok):
     assert r.status_code == 302
     assert accounts.find("pat@example.com") is None
     assert tenancy.user_token_store(uid).load(meal_tags.API_KEY_NAME) is None
+    assert tenancy.user_token_store(uid).load("strava") is None
     with tenancy.unscoped(), models.session_scope() as s:
         assert [g.mg_dl for g in s.query(GlucoseReading)] == [111]  # the other account's data is untouched
     with pytest.raises(accounts.AccountError, match="only owner"):
