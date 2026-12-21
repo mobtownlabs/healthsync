@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from healthsync import queries
 from healthsync.collectors import clarity_csv, clarity_pdf, garmin
 from healthsync.db import dedupe
-from healthsync.db.models import GlucoseReading, HealthEvent, MedicationDose, RawRecord, session_scope
+from healthsync.db.models import GlucoseReading, HealthEvent, MedicationDose, PhoneSample, RawRecord, session_scope
 from healthsync.db.upsert import upsert_raw
 
 HEADER = ["Index", "Timestamp (YYYY-MM-DDThh:mm:ss)", "Event Type", "Event Subtype", "Source Device ID",
@@ -203,3 +203,110 @@ def test_planners():
 def test_raw_records_untouched_by_weight_split_helper():
     assert dedupe.split_weight_summary({"summaryDate": "2026-01-01"}) == []
     assert RawRecord.__tablename__ == "raw_records"
+
+
+DAY = date(2026, 11, 27)
+
+
+def _strava(i, start, sport="Run", moving=1860, **extra):
+    p = {"id": i, "name": None, "sport_type": sport, "type": sport, "start_date_local": start, "moving_time": moving,
+         "elapsed_time": moving, "distance": 5000.0, "total_elevation_gain": None, "average_heartrate": 140.0,
+         "kilojoules": None, "external_id": None, "manual": False, "private": False, **extra}
+    return {"source": "strava", "kind": "activity", "record_id": str(i), "day": DAY, "payload": p}
+
+
+def _garmin(i, start, kind="running", seconds=1860.0):
+    return garmin._record("activities", {"activityId": i, "startTimeLocal": f"2026-11-27 {start}:00", "activityType": {"typeKey": kind},
+                                         "duration": seconds, "distance": 5120.0, "averageHR": 150.0, "calories": 320}, DAY)
+
+
+def _oura(i, start, end, kind):
+    return {"source": "oura", "kind": "workout", "record_id": i, "day": DAY, "payload": {
+        "id": i, "activity": kind, "start_datetime": f"2026-11-27T{start}:00-05:00", "end_datetime": f"2026-11-27T{end}:00-05:00"}}
+
+
+def _workouts(*rows, phone=()):
+    with session_scope() as s:
+        upsert_raw(s, list(rows))
+        s.add_all(phone)
+    with session_scope() as s:
+        return queries.workouts(s, DAY, DAY)
+
+
+def test_strava_copy_of_garmin_is_one_session(db):
+    w = _workouts(_garmin(1, "07:25"), _strava(11, "2026-11-27T07:26:00Z", external_id="garmin_ping_123",
+                                               name="Morning run", total_elevation_gain=42.0))
+    assert len(w) == 1
+    assert w[0]["sources"] == ["garmin", "strava"]
+    assert (w[0]["distance_m"], w[0]["avg_hr_bpm"]) == (5120.0, 150.0)
+    assert (w[0]["name"], w[0]["elevation_gain_m"]) == ("Morning run", 42.0)
+
+
+def test_garmin_upload_joins_across_a_pause(db):
+    w = _workouts(_garmin(1, "07:25"), _strava(11, "2026-11-27T07:45:00Z", external_id="garmin_ping_123"))
+    assert len(w) == 1 and w[0]["sources"] == ["garmin", "strava"]
+
+
+def test_separate_runs_stay_two(db):
+    # 20 minutes apart is inside the Garmin upload window and nothing overlaps, so only the
+    # "garmin" prefix of the external id could join them, and "phone-123.fit" has none.
+    w = _workouts(_garmin(1, "07:00", seconds=900.0), _strava(11, "2026-11-27T07:20:00Z", moving=1800, external_id="phone-123.fit"))
+    assert [x["sources"] for x in w] == [["garmin"], ["strava"]]
+
+
+def test_warmup_does_not_take_the_garmin_copys_slot(db):
+    w = _workouts(_garmin(1, "07:30", seconds=1800.0),
+                  _strava(10, "2026-11-27T07:21:00Z", moving=480, external_id="phone-1.fit", name="Warm-up"),
+                  _strava(11, "2026-11-27T07:31:00Z", moving=1800, external_id="garmin_push_9", name="Morning run"))
+    assert [x["sources"] for x in w] == [["strava"], ["garmin", "strava"]]
+    assert (w[0]["name"], w[1]["name"]) == ("Warm-up", "Morning run")
+
+
+def test_overlap_merges_same_kind_only(db):
+    w = _workouts(
+        _strava(11, "2026-11-27T08:00:00Z", sport="Ride", moving=5400), _oura("o1", "08:20", "09:20", "cycling"),
+        _garmin(1, "18:00", kind="strength_training", seconds=2700.0), _oura("o2", "18:15", "18:40", "walking"),
+    )
+    assert [x["sources"] for x in w] == [["strava", "oura"], ["garmin"], ["oura"]]
+
+
+def test_strava_alone_counts(db):
+    w = _workouts(_strava(11, "2026-11-27T08:00:00Z", sport="Ride", moving=3600, kilojoules=600),
+                  _strava(12, "2026-11-27T17:00:00Z", sport="Run", kilojoules=400))
+    ride, run = w
+    assert (ride["activity"], ride["duration_min"], ride["kcal"], ride["sources"]) == ("cycling", 60.0, 600, ["strava"])
+    assert run["activity"] == "running" and run["kcal"] is None
+
+
+def test_phone_copy_of_strava_adds_its_platform(db):
+    at = datetime(2026, 11, 27, 7, 28)
+    phone = PhoneSample(platform="health_connect", external_id="wo-1", type="workout", start_ts=at, end_ts=datetime(2026, 11, 27, 7, 58),
+                        day=DAY, value=None, detail={"activity": "running", "duration_min": 30.0}, source_app="com.example.app")
+    w = _workouts(_strava(11, "2026-11-27T07:26:00Z"), phone=[phone])
+    assert len(w) == 1 and w[0]["sources"] == ["strava", "health_connect"]
+
+
+def test_strava_activity_missing_times(db):
+    w = _workouts(_strava(11, "2026-11-27T07:26:00Z", moving=None), _strava(12, None))
+    assert len(w) == 2
+    timed = next(x for x in w if x["start"])
+    assert timed["duration_min"] is None
+
+
+def _hc(n, at):
+    return PhoneSample(platform="health_connect", external_id=f"wo-{n}", type="workout", start_ts=at,
+                       end_ts=at + (datetime(2026, 1, 1, 0, 30) - datetime(2026, 1, 1)), day=DAY, value=None,
+                       detail={"activity": "running", "duration_min": 30.0}, source_app="com.example.app")
+
+
+def test_two_phone_copies_of_one_session(db):
+    w = _workouts(_garmin(1, "07:25"), phone=[_hc(1, datetime(2026, 11, 27, 7, 26)), _hc(2, datetime(2026, 11, 27, 7, 28))])
+    assert len(w) == 1 and w[0]["sources"] == ["garmin", "health_connect"]
+
+
+def test_kind_groups_from_real_names(db):
+    w = _workouts(
+        _garmin(1, "09:00", kind="resort_skiing", seconds=10800.0), _oura("o1", "09:30", "10:30", "other"),
+        _garmin(2, "18:00", kind="strength_training", seconds=2700.0), _oura("o2", "18:15", "18:40", "houseWork"),
+    )
+    assert [x["sources"] for x in w] == [["garmin", "oura"], ["garmin"], ["oura"]]

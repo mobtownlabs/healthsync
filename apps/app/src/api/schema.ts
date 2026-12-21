@@ -911,6 +911,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/connections/strava/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start connecting Strava
+         * @description Like /connections/oura/start, returning to healthsync://strava/callback. Refused with 403 when Strava is not available to this account (`strava_available` in /connections).
+         */
+        post: operations["strava_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/strava/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish connecting Strava
+         * @description With the code and state from healthsync://strava/callback. The state must be unexpired, unused and started by this same signed-in session. If Strava refuses the code the answer is 400 `invalid_state` with a plain message.
+         */
+        post: operations["strava_finish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/strava": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect Strava and remove its workouts
+         * @description Deletes the token and every Strava workout of this account, even if Strava cannot be told.
+         */
+        delete: operations["strava_disconnect"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/connections/garmin/key": {
         parameters: {
             query?: never;
@@ -1567,6 +1627,11 @@ export interface components {
             next_sync: string;
             /** Mcp Url */
             mcp_url: string;
+            /**
+             * Strava Available
+             * @description Show the Strava card; false until Strava is configured and open to this account
+             */
+            strava_available: boolean;
         };
         /** DailySummary */
         DailySummary: {
@@ -4286,10 +4351,20 @@ export interface components {
             /** Intensity */
             intensity: string | null;
             /**
+             * Name
+             * @description The activity's title on Strava
+             */
+            name: string | null;
+            /**
+             * Elevation Gain M
+             * @description Elevation gain from Strava
+             */
+            elevation_gain_m: number | null;
+            /**
              * Sources
              * @description Every source that recorded this session
              */
-            sources: ("oura" | "garmin" | "apple_health" | "health_connect")[];
+            sources: ("garmin" | "strava" | "oura" | "apple_health" | "health_connect")[];
         };
         /** WorkoutCount */
         WorkoutCount: {
@@ -6526,6 +6601,106 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    strava_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UrlOut"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    strava_finish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OuraFinish"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            /** @description The request is not valid; message says why */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    strava_disconnect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
                 };
             };
             /** @description Missing, expired or wrong access token */

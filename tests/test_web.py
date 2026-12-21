@@ -1,5 +1,7 @@
 import io
 
+import pytest
+
 from healthsync import config
 from tests.conftest import TEST_EMAIL, TEST_PASSWORD
 
@@ -179,3 +181,82 @@ def test_copyright_on_every_page(web):
     missing = web.get("/no-such-page")
     assert missing.status_code == 404 and "Green Mountain Systems AI Inc." in missing.text
     assert web.post("/dose", data={}).status_code == 400  # expired form, still the site's page
+
+
+def _strava_state(web):
+    from urllib.parse import parse_qs, urlparse
+
+    r = web.get("/oauth/strava/start")
+    assert r.status_code == 302
+    return parse_qs(urlparse(r.headers["Location"]).query)["state"][0]
+
+
+def test_strava_web_flow_stores_tokens(web, monkeypatch):
+    from healthsync.collectors import strava
+
+    monkeypatch.setenv("HEALTHSYNC_STRAVA_CLIENT_ID", "12345")
+    config.get_settings.cache_clear()
+    try:
+        login(web)
+        got = []
+        monkeypatch.setattr(strava, "exchange_code", lambda code, store: got.append(code) or store.save(strava.TOKEN_NAME, {"access_token": "a"}))
+        r = web.get("/oauth/strava/start")
+        assert r.headers["Location"].startswith("https://www.strava.com/oauth/authorize?")
+        state = _strava_state(web)
+        r = web.get(f"/oauth/strava/callback?state={state}&code=abc")
+        assert r.status_code == 302 and "/connections" in r.headers["Location"]
+        assert got == ["abc"]
+        page = web.get("/connections").text
+        assert "Strava connected. The first sync pulls your last 90 days." in page
+        assert "Powered by Strava" in page
+        web.post("/connections/strava/disconnect", data={"csrf": _csrf(web)})
+        assert "Strava disconnected." in web.get("/connections").text
+    finally:
+        config.get_settings.cache_clear()
+
+
+def test_strava_callback_refused(web, monkeypatch):
+    from healthsync import tenancy
+    from healthsync.collectors import strava
+
+    monkeypatch.setenv("HEALTHSYNC_STRAVA_CLIENT_ID", "12345")
+    config.get_settings.cache_clear()
+    try:
+        login(web)
+        monkeypatch.setattr(strava, "exchange_code", lambda *a: pytest.fail("must not exchange"))
+        state = _strava_state(web)
+        r = web.get(f"/oauth/strava/callback?state={state}&error=access_denied")
+        assert r.status_code == 302 and "/connections" in r.headers["Location"]
+        page = web.get("/connections").text
+        assert ("Strava did not connect. Try again, or check that this Strava app may connect more athletes." in page)
+        assert not tenancy.user_token_store(1).load("strava")
+    finally:
+        config.get_settings.cache_clear()
+
+
+def test_strava_card_only_when_available(web, monkeypatch):
+    login(web)
+    assert "Connect with Strava" not in web.get("/connections").text
+    monkeypatch.setenv("HEALTHSYNC_STRAVA_CLIENT_ID", "12345")
+    config.get_settings.cache_clear()
+    try:
+        assert "Connect with Strava" in web.get("/connections").text
+    finally:
+        config.get_settings.cache_clear()
+
+
+def test_strava_card_for_a_connected_member_offers_only_disconnect(web, monkeypatch):
+    from healthsync import accounts, tenancy
+    from tests.conftest import TEST_PASSWORD
+
+    member = accounts.create("sam@example.com", TEST_PASSWORD + " x", name="Sam")
+    monkeypatch.setenv("HEALTHSYNC_STRAVA_CLIENT_ID", "12345")
+    config.get_settings.cache_clear()
+    try:
+        tenancy.user_token_store(member.id).save("strava", {"access_token": "t", "refresh_token": "r", "expires_at": 9e9})
+        login(web, password=TEST_PASSWORD + " x", email="sam@example.com")
+        page = web.get("/connections").text
+        assert "Disconnect Strava" in page and "Powered by Strava" in page
+        assert "Connect with Strava" not in page and "Reconnect Strava" not in page
+    finally:
+        config.get_settings.cache_clear()

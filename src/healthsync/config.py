@@ -40,6 +40,12 @@ class Settings(BaseSettings):
     oura_client_secret: str = ""
     oura_redirect_uri: str = "http://localhost:8080/oauth/oura/callback"
 
+    strava_client_id: str = ""
+    strava_client_secret: str = ""
+    strava_redirect_uri: str = ""  # empty means public_url + /oauth/strava/callback
+    # Until true, only owners and admins see the Strava card (Strava limits new apps to one athlete).
+    strava_open: bool = False
+
     # Public base URL of the service, e.g. https://health.example.com
     public_url: str = "http://localhost:8080"
     # Flask session signing key. Generate with `python -c "import secrets; print(secrets.token_hex(32))"`.

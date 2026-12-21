@@ -1,7 +1,7 @@
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Image, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { unwrap } from '@/api/client';
 import type { Connections, Light } from '@/api/types';
@@ -19,7 +19,8 @@ import {
   type Feedback,
 } from '@/components/ui';
 import { syncHealthConnect } from '@/health/service';
-import { apiBaseUrl, OURA_RETURN_URL } from '@/config';
+import { apiBaseUrl, OURA_RETURN_URL, STRAVA_RETURN_URL } from '@/config';
+import { confirmAction } from '@/lib/confirm';
 import { HealthConnectCard } from '@/screens/HealthConnectCard';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { space } from '@/theme';
@@ -53,6 +54,11 @@ export function ouraParams(url: string): { code: string; state: string } | null 
   return null;
 }
 
+/** Pull code and state out of healthsync://strava/callback?code=...&state=... . */
+export function stravaParams(url: string): { code: string; state: string } | null {
+  return ouraParams(url);
+}
+
 export default function ConnectionsScreen() {
   const { api } = useAuth();
   const { data, error, loading, refreshing, reload } = useApi((a) =>
@@ -75,6 +81,7 @@ export default function ConnectionsScreen() {
       {data ? (
         <>
           <OuraCard data={data} api={api} onChange={reload} />
+          <StravaCard data={data} api={api} onChange={reload} />
           <GarminCard data={data} api={api} onChange={reload} />
           <GarminBpCard data={data} api={api} onChange={reload} />
           <HealthConnectCard data={data} onChange={reload} />
@@ -171,6 +178,108 @@ function OuraCard({ data, api, onChange }: CardProps) {
           loading={busy}
         />
       )}
+    </Card>
+  );
+}
+
+// Strava's own marks, unmodified apart from the PNG conversion. Sizes keep their proportions.
+const STRAVA_CONNECT = require('../../assets/strava/connect.png');
+const STRAVA_POWERED_BY = require('../../assets/strava/powered-by.png');
+
+function StravaCard({ data, api, onChange }: CardProps) {
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const connected = data.connected.strava;
+  // Strava is invite-limited at first. Someone already connected keeps the card to disconnect.
+  if (!data.strava_available && !connected) return null;
+
+  async function connect() {
+    setFeedback(null);
+    setBusy(true);
+    try {
+      const { url } = await unwrap(api.POST('/api/v1/connections/strava/start'));
+      const result = await WebBrowser.openAuthSessionAsync(url, STRAVA_RETURN_URL);
+      if (result.type !== 'success') {
+        setFeedback({ ok: false, message: 'Connecting Strava was cancelled.' });
+        return;
+      }
+      const params = stravaParams(result.url);
+      if (!params) {
+        setFeedback({ ok: false, message: 'Strava did not approve the connection. Try again.' });
+        return;
+      }
+      const res = await unwrap(api.POST('/api/v1/connections/strava/finish', { body: params }));
+      setFeedback({ ok: true, message: res.message });
+      await onChange();
+    } catch (err) {
+      setFeedback({ ok: false, message: errorMessage(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function disconnect() {
+    const sure = await confirmAction(
+      'Disconnect Strava?',
+      'Its workouts are removed from healthsync.',
+      'Disconnect',
+    );
+    if (!sure) return;
+    setFeedback(null);
+    setBusy(true);
+    try {
+      const res = await unwrap(api.DELETE('/api/v1/connections/strava'));
+      setFeedback({ ok: true, message: res.message });
+      await onChange();
+    } catch (err) {
+      setFeedback({ ok: false, message: errorMessage(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <View style={styles.head}>
+        <AppText variant="subheading">Strava</AppText>
+        <StatusLight {...lightFor(data, 'strava')} prefix="Strava" />
+      </View>
+      <AppText variant="small" tone="secondary">
+        Workouts, joined with the ones from your other sources so each counts once.{' '}
+        {lastSync(data, 'strava')}
+      </AppText>
+      {fixHint(data, 'strava') ? (
+        <AppText variant="small" tone="danger">
+          {fixHint(data, 'strava')}
+        </AppText>
+      ) : null}
+      <FeedbackBanner value={feedback} />
+      {connected ? (
+        <Button title="Disconnect" variant="secondary" onPress={disconnect} loading={busy} />
+      ) : Platform.OS === 'web' ? (
+        // Like Oura, the sign-in returns to healthsync://strava/callback, which a browser cannot open.
+        <Button
+          title="Connect Strava on the website"
+          variant="secondary"
+          onPress={() => void Linking.openURL(`${apiBaseUrl()}/connections`)}
+        />
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Connect with Strava"
+          disabled={busy}
+          onPress={connect}
+          style={{ opacity: busy ? 0.5 : 1, alignSelf: 'flex-start' }}
+        >
+          <Image source={STRAVA_CONNECT} style={styles.stravaConnect} resizeMode="contain" />
+        </Pressable>
+      )}
+      <Image
+        source={STRAVA_POWERED_BY}
+        accessibilityLabel="Powered by Strava"
+        style={styles.stravaPowered}
+        resizeMode="contain"
+      />
     </Card>
   );
 }
@@ -347,5 +456,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: space.sm,
   },
+  stravaConnect: { width: 237, height: 48 },
+  stravaPowered: { width: 178, height: 18 },
   row: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
 });

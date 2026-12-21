@@ -3602,6 +3602,143 @@
         }
       }
     },
+    "/api/v1/connections/strava/start": {
+      "post": {
+        "operationId": "strava_start",
+        "summary": "Start connecting Strava",
+        "tags": [
+          "Connections"
+        ],
+        "description": "Like /connections/oura/start, returning to healthsync://strava/callback. Refused with 403 when Strava is not available to this account (`strava_available` in /connections).",
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UrlOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connections/strava/finish": {
+      "post": {
+        "operationId": "strava_finish",
+        "summary": "Finish connecting Strava",
+        "tags": [
+          "Connections"
+        ],
+        "description": "With the code and state from healthsync://strava/callback. The state must be unexpired, unused and started by this same signed-in session. If Strava refuses the code the answer is 400 `invalid_state` with a plain message.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OuraFinish"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid; message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connections/strava": {
+      "delete": {
+        "operationId": "strava_disconnect",
+        "summary": "Disconnect Strava and remove its workouts",
+        "tags": [
+          "Connections"
+        ],
+        "description": "Deletes the token and every Strava workout of this account, even if Strava cannot be told.",
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/connections/garmin/key": {
       "put": {
         "operationId": "garmin_key",
@@ -5647,6 +5784,11 @@
           "mcp_url": {
             "title": "Mcp Url",
             "type": "string"
+          },
+          "strava_available": {
+            "description": "Show the Strava card; false until Strava is configured and open to this account",
+            "title": "Strava Available",
+            "type": "boolean"
           }
         },
         "required": [
@@ -5658,7 +5800,8 @@
           "garmin_bp_code_pending",
           "claude",
           "next_sync",
-          "mcp_url"
+          "mcp_url",
+          "strava_available"
         ],
         "title": "Connections",
         "type": "object"
@@ -12540,12 +12683,37 @@
             ],
             "title": "Intensity"
           },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The activity's title on Strava",
+            "title": "Name"
+          },
+          "elevation_gain_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Elevation gain from Strava",
+            "title": "Elevation Gain M"
+          },
           "sources": {
             "description": "Every source that recorded this session",
             "items": {
               "enum": [
-                "oura",
                 "garmin",
+                "strava",
+                "oura",
                 "apple_health",
                 "health_connect"
               ],
@@ -12564,6 +12732,8 @@
           "avg_hr_bpm",
           "kcal",
           "intensity",
+          "name",
+          "elevation_gain_m",
           "sources"
         ],
         "title": "Workout",

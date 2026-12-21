@@ -14,6 +14,7 @@ are keyed to their account. The data is personal health information, so treat it
 - `src/healthsync/collectors/`: one module per source.
   - `oura.py`: OAuth2. Refresh tokens rotate, so save before use.
   - `garmin.py`: Personal API key, exchanged for a 24 h bearer token.
+  - `strava.py`: OAuth2 for people without Garmin (or as an extra). Refresh tokens rotate, so save before use. Activities only, with a field whitelist; disconnect deletes the rows. Brand assets in `web/static/strava/` are Strava's own.
   - `garmin_bp.py`: blood pressure (Index BPM) through the unofficial `garminconnect` library, the only Garmin source not on the official API. Tokens from `healthsync garmin-login` live in the token store as `garmin_connect` and are saved back after each refresh. Never store the Garmin password.
   - `clarity_csv.py`: CGM readings and events.
   - `clarity_pdf.py`: meal descriptions, which the CSV lacks.

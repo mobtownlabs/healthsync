@@ -114,7 +114,15 @@ CONNECTIONS = """{% macro head(title, h, anchor) %}<div class=card-head id="{{ a
 {% if connected.oura and health.oura.level == 'ok' %}<p class=muted>No action needed. Reconnect only if Oura asks you to or a sync fails.</p>{% endif %}
 </section>
 
-<section class=card>{{ head('Garmin', health.garmin, 'garmin') }}
+{% if strava_available or connected.strava %}<section class=card>{{ head('Strava', health.strava, 'strava') }}
+<p>Workouts you log in Strava, for when your watch or phone does not send them. Sessions the other sources already have are counted once.</p>{{ synced('strava') }}
+{% if strava_available %}<form method=get action="{{ url_for('strava_start') }}"><button class=plain aria-label="{{ 'Reconnect Strava' if connected.strava else 'Connect with Strava' }}" style="background:none;border:none;padding:0"><img src="{{ url_for('static', filename='strava/connect.svg') }}" alt="{{ 'Reconnect Strava' if connected.strava else 'Connect with Strava' }}" width=190 height=38></button></form>{% endif %}
+{% if connected.strava %}<form method=post action="{{ url_for('strava_disconnect') }}"><input type=hidden name=csrf value="{{ csrf }}">
+<button class=link>Disconnect Strava and remove its workouts</button></form>{% endif %}
+<p><img src="{{ url_for('static', filename='strava/powered-by.svg') }}" alt="Powered by Strava" width=150 height=15></p>
+</section>
+
+{% endif %}<section class=card>{{ head('Garmin', health.garmin, 'garmin') }}
 <p>Steps, intensity minutes, VO2 max, the Index scale, sleep and workouts.</p>{{ synced('garmin') }}
 {% if key_saved %}<p class=muted>Key saved {{ key_saved|day }}. Garmin keys last up to a year.</p>{% endif %}
 <form method=post action="{{ url_for('garmin_key') }}"><input type=hidden name=csrf value="{{ csrf }}">
@@ -788,6 +796,7 @@ def create_app() -> Flask:
             health=c["health"],
             summary=c["summary"],
             connected=c["connected"],
+            strava_available=c["strava_available"],
             key_saved=c["garmin_key_saved"] or "",
             needs_code=session.get("garmin_code_until", 0) > datetime.now().timestamp() and c["garmin_bp_code_pending"],
             claude=c["claude"],
@@ -875,6 +884,67 @@ def create_app() -> Flask:
             abort(400, request.args.get("error", "No code returned."))
         flash(conn.oura_finish(request.args["code"]))
         return redirect(url_for("connections"))
+
+    @app.get("/oauth/strava/start")
+    @login_required
+    def strava_start():
+        from healthsync.collectors import strava
+
+        if not conn.strava_available():
+            flash(conn.STRAVA_NOT_AVAILABLE, "err")
+            return redirect(url_for("connections"))
+        url, state = strava.authorize_url()
+        session["strava_state"] = state
+        return redirect(url)
+
+    @app.get("/oauth/strava/callback")
+    def strava_callback():
+        state = request.args.get("state", "")
+        if session.get("strava_state") and state == session.get("strava_state"):
+            session.pop("strava_state", None)
+            return _finish_strava_on_web()
+        if not conn.is_app_strava_state(state):
+            abort(400, "State mismatch. Start the Strava connection again.")
+        if "code" not in request.args:
+            return render_template_string(
+                """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+                <title>healthsync</title><body style="font:16px system-ui;max-width:420px;margin:15vh auto;padding:0 16px">
+                <h1>Strava did not connect</h1><p>{{ message }}</p>""",
+                message=conn.STRAVA_REFUSED), 200
+        target = conn.strava_app_return_url(request.args["code"], state)
+        resp = app.response_class(
+            render_template_string(
+                """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+                <title>healthsync</title><body style="font:16px system-ui;max-width:420px;margin:15vh auto;padding:0 16px">
+                <h1>Return to the app</h1><p>Strava is ready to connect. <a href="{{ target }}">Open the healthsync app</a> to finish.</p>""",
+                target=target),
+            status=302, mimetype="text/html")
+        resp.headers["Location"] = target
+        return resp
+
+    @login_required
+    def _finish_strava_on_web():
+        from healthsync.accounts import PermissionDenied
+
+        if "code" not in request.args:
+            flash(conn.STRAVA_REFUSED, "err")
+            return redirect(url_for("connections") + "#strava")
+        try:
+            flash(conn.strava_finish(request.args["code"]))
+        except (conn.StravaStateError, PermissionDenied) as exc:
+            flash(str(exc), "err")
+        return redirect(url_for("connections") + "#strava")
+
+    @app.post("/connections/strava/disconnect")
+    @login_required
+    def strava_disconnect():
+        from healthsync.accounts import PermissionDenied
+
+        try:
+            flash(conn.strava_disconnect())
+        except PermissionDenied as exc:
+            flash(str(exc), "err")
+        return redirect(url_for("connections") + "#strava")
 
     from healthsync.web import api
 

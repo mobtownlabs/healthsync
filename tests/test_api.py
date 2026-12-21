@@ -535,6 +535,154 @@ def test_oura_from_the_app_is_finished_by_the_starter(web, two_users, monkeypatc
     assert browser.get(f"/oauth/oura/callback?state={state}&code=c").status_code == 400  # used up
 
 
+@pytest.fixture
+def strava_on(monkeypatch):
+    """Strava configured for owners and admins (the default until strava_open is set)."""
+    from healthsync import config
+
+    monkeypatch.setenv("HEALTHSYNC_STRAVA_CLIENT_ID", "12345")
+    monkeypatch.setenv("HEALTHSYNC_STRAVA_CLIENT_SECRET", "made-up-secret")
+    config.get_settings.cache_clear()
+    yield
+    monkeypatch.undo()
+    config.get_settings.cache_clear()
+
+
+def test_strava_from_the_app_is_finished_by_the_starter(web, two_users, strava_on, monkeypatch):
+    from healthsync.collectors import strava
+
+    exchanged = []
+    monkeypatch.setattr(strava, "exchange_code", lambda code, store: exchanged.append(code) or store.save(strava.TOKEN_NAME, {"access_token": "a"}))
+    # b is a member, so open Strava to everyone for this test
+    monkeypatch.setenv("HEALTHSYNC_STRAVA_OPEN", "true")
+    from healthsync import config
+
+    config.get_settings.cache_clear()
+    a, b = _h(_token(1)["access"]), _h(_token(two_users)["access"])
+    url = web.post("/api/v1/connections/strava/start", headers=a).json["url"]
+    state = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["state"][0]
+
+    browser = web.application.test_client()
+    assert browser.get("/oauth/strava/callback?state=guess&code=c").status_code == 400
+    back = browser.get(f"/oauth/strava/callback?state={state}&code=the-code")
+    assert back.status_code == 302
+    assert back.headers["Location"] == f"healthsync://strava/callback?code=the-code&state={state}"
+    assert exchanged == []
+
+    r = web.post("/api/v1/connections/strava/finish", headers=b, json={"code": "the-code", "state": state})
+    assert r.status_code == 400 and r.json["error"]["code"] == "invalid_state"
+    r = web.post("/api/v1/connections/strava/finish", headers=_h(_token(1)["access"]), json={"code": "the-code", "state": state})
+    assert r.status_code == 400 and exchanged == []
+
+    r = web.post("/api/v1/connections/strava/finish", headers=a, json={"code": "the-code", "state": state})
+    assert r.status_code == 200 and exchanged == ["the-code"]
+    assert r.json["message"] == "Strava connected. The first sync pulls your last 90 days."
+    assert web.get("/api/v1/connections", headers=a).json["connected"]["strava"] is True
+    assert web.get("/api/v1/connections", headers=b).json["connected"]["strava"] is False
+    r = web.post("/api/v1/connections/strava/finish", headers=a, json={"code": "the-code", "state": state})
+    assert r.status_code == 400 and len(exchanged) == 1
+    assert browser.get(f"/oauth/strava/callback?state={state}&code=c").status_code == 400
+
+
+def test_strava_hidden_until_configured_and_open(web, two_users, monkeypatch):
+    from healthsync import config
+
+    a, b = _h(_token(1)["access"]), _h(_token(two_users)["access"])
+    c = web.get("/api/v1/connections", headers=a).json
+    assert c["strava_available"] is False and "strava" not in c["connected"]
+    assert web.post("/api/v1/connections/strava/start", headers=a).status_code == 403
+    assert web.delete("/api/v1/connections/strava", headers=a).status_code == 403
+
+    monkeypatch.setenv("HEALTHSYNC_STRAVA_CLIENT_ID", "12345")
+    config.get_settings.cache_clear()
+    ca, cb = (web.get("/api/v1/connections", headers=h).json for h in (a, b))
+    assert ca["strava_available"] is True and ca["connected"]["strava"] is False
+    assert cb["strava_available"] is False and "strava" not in cb["connected"]
+    assert web.post("/api/v1/connections/strava/start", headers=a).status_code == 200
+    r = web.post("/api/v1/connections/strava/start", headers=b)
+    assert r.status_code == 403 and r.json["error"]["code"] == "forbidden"
+    r = web.post("/api/v1/connections/strava/finish", headers=b, json={"code": "c", "state": "s"})
+    assert r.status_code == 403
+
+    monkeypatch.setenv("HEALTHSYNC_STRAVA_OPEN", "true")
+    config.get_settings.cache_clear()
+    assert web.get("/api/v1/connections", headers=b).json["strava_available"] is True
+    assert web.post("/api/v1/connections/strava/start", headers=b).status_code == 200
+    config.get_settings.cache_clear()
+
+
+def test_disconnect_deletes_only_mine(web, two_users, strava_on, monkeypatch):
+    import httpx
+
+    from healthsync.collectors import strava
+    from healthsync.db.models import RawRecord
+
+    calls = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(500)
+
+    monkeypatch.setattr(strava, "_TRANSPORT", httpx.MockTransport(handler))
+    for uid in (1, two_users):
+        tenancy.user_token_store(uid).save("strava", {"access_token": f"tok{uid}", "refresh_token": "r", "expires_at": 9e9})
+        with tenancy.as_user(uid), session_scope() as s:
+            s.add(RawRecord(source="strava", kind="activity", record_id=f"x{uid}", day=datetime.now().date(), payload={"id": uid}))
+    a = _h(_token(1)["access"])
+
+    r = web.delete("/api/v1/connections/strava", headers=a)
+    assert r.status_code == 200
+    assert r.json["message"] == "Strava disconnected. Its workouts were removed from healthsync."
+    assert calls == [strava.DEAUTHORIZE_URL]  # tried, and its failure changed nothing
+    assert not tenancy.user_token_store(1).load("strava")
+    assert tenancy.user_token_store(two_users).load("strava")
+    with tenancy.unscoped(), session_scope() as s:
+        left = [(r.user_id, r.record_id) for r in s.query(RawRecord).filter_by(source="strava")]
+    assert left == [(two_users, f"x{two_users}")]
+
+
+def test_disconnect_resets_sync_state_so_reconnect_is_a_first_sync(web, two_users, strava_on, monkeypatch):
+    import httpx
+
+    from healthsync.collectors import strava
+    from healthsync.db.models import SyncState
+
+    monkeypatch.setattr(strava, "_TRANSPORT", httpx.MockTransport(lambda r: httpx.Response(200, json={})))
+    when = datetime.now()
+    for uid in (1, two_users):
+        tenancy.user_token_store(uid).save("strava", {"access_token": "t", "refresh_token": "r", "expires_at": 9e9})
+        with tenancy.as_user(uid), session_scope() as s:
+            s.add(SyncState(source="strava", last_success=when))
+    assert web.delete("/api/v1/connections/strava", headers=_h(_token(1)["access"])).status_code == 200
+    with tenancy.as_user(1), session_scope() as s:
+        assert strava._is_first_sync(s) is True
+        assert s.query(SyncState).filter_by(source="strava").count() == 0
+        from healthsync import queries
+        assert not [r for r in queries.sync_status(s) if r["source"] == "strava"]
+    with tenancy.as_user(two_users), session_scope() as s:
+        assert strava._is_first_sync(s) is False
+
+
+def test_member_can_always_delete_their_strava_data(web, two_users, monkeypatch):
+    from healthsync import config
+    from healthsync.db.models import RawRecord
+
+    monkeypatch.setenv("HEALTHSYNC_STRAVA_CLIENT_ID", "12345")
+    config.get_settings.cache_clear()  # configured, not open: a member is not offered Strava
+    b = _h(_token(two_users)["access"])
+    assert web.post("/api/v1/connections/strava/start", headers=b).status_code == 403
+    tenancy.user_token_store(two_users).save("strava", {"access_token": "t", "refresh_token": "r", "expires_at": 9e9})
+    with tenancy.as_user(two_users), session_scope() as s:
+        s.add(RawRecord(source="strava", kind="activity", record_id="m1", day=datetime.now().date(), payload={"id": 1}))
+    assert web.delete("/api/v1/connections/strava", headers=b).status_code == 200
+    assert not tenancy.user_token_store(two_users).load("strava")
+    with tenancy.unscoped(), session_scope() as s:
+        assert s.query(RawRecord).filter_by(source="strava").count() == 0
+    # With no token and not available, there is nothing to delete and the answer stays 403.
+    assert web.delete("/api/v1/connections/strava", headers=b).status_code == 403
+    config.get_settings.cache_clear()
+
+
 def test_public_sign_up_reset_and_legal(web, monkeypatch):
     monkeypatch.setattr(meal_tags, "check_api_key", lambda k: None if k.startswith("sk-ant-") else "Not a key.")
     assert web.get("/api/v1/invites/nope").status_code == 410

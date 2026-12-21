@@ -7,6 +7,7 @@ export const PUBLISHER = 'Green Mountain Systems AI Inc.';
 /** Where native sign-in and the Oura connection return to. Both depend on the `healthsync` scheme. */
 export const NATIVE_AUTH_REDIRECT = 'healthsync://auth/callback';
 export const OURA_RETURN_URL = 'healthsync://oura/callback';
+export const STRAVA_RETURN_URL = 'healthsync://strava/callback';
 
 export const OFFLINE_LEGAL =
   'Could not load this page from the server. Check your connection, or read it on the healthsync website.';
