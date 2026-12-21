@@ -1,0 +1,1 @@
+Connect Strava on the Connections screen. Your Strava workouts join the others, and a workout recorded by both Garmin and Strava counts once.
