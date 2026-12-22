@@ -127,9 +127,10 @@ def _get(kind: str, secret: str) -> OAuthGrant | None:
         return g
 
 
-def _drop(secret: str) -> None:
+def _drop(secret: str) -> int:
+    """Remove a grant. Returns how many rows went, so a caller can tell it was the one to remove it."""
     with session_scope() as s:
-        s.execute(delete(OAuthGrant).where(OAuthGrant.token_hash == token_hash(secret)))
+        return s.execute(delete(OAuthGrant).where(OAuthGrant.token_hash == token_hash(secret))).rowcount or 0
 
 
 def purge_expired() -> int:
@@ -151,13 +152,13 @@ def peek(kind: str, secret: str) -> dict | None:
 
 
 def take(kind: str, secret: str) -> dict | None:
-    """Read and remove a stashed value. None when it is missing, expired or of another kind."""
+    """Read and remove a stashed value. None when it is missing, expired or of another kind, or when
+    another request removed it first (so a value is used once even when two requests race)."""
     if not secret:
         return None
     g = _get(kind, secret)
-    if g is None:
+    if g is None or not _drop(secret):
         return None
-    _drop(secret)
     return dict(g.data or {})
 
 

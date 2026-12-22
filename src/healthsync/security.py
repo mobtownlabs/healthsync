@@ -43,7 +43,8 @@ class LoginThrottle:
     """Failed sign-ins per key (an email or an IP address) within a window, per process.
 
     Keyed, so one person's wrong guesses never lock out other accounts: an email allows 5
-    failures in 15 minutes, an IP address 20 (several people can share one network)."""
+    failures in 15 minutes, an IP address 20 (several people can share one network), and a
+    passkey credential id 5, like an email."""
 
     def __init__(self, per_email: int = 5, per_ip: int = 20, window: float = 900):
         self.limits = {"email": per_email, "ip": per_ip}
@@ -57,12 +58,15 @@ class LoginThrottle:
             q.popleft()
         return len(q) if q else 0
 
-    def blocked(self, email: str = "", ip: str = "") -> bool:
+    def blocked(self, email: str = "", ip: str = "", credential: str = "") -> bool:
         return (bool(email) and self._count("email:" + email.strip().lower()) >= self.limits["email"]) or (
-            bool(ip) and self._count("ip:" + ip) >= self.limits["ip"])
+            bool(ip) and self._count("ip:" + ip) >= self.limits["ip"]) or (
+            bool(credential) and self._count("cred:" + credential) >= self.limits["email"])
 
-    def fail(self, email: str = "", ip: str = "") -> None:
-        for key in ("email:" + email.strip().lower() if email else "", "ip:" + ip if ip else ""):
+    def fail(self, email: str = "", ip: str = "", credential: str = "") -> None:
+        # Passkey credential ids are base64url, so case matters and they are not lowercased.
+        for key in ("email:" + email.strip().lower() if email else "", "ip:" + ip if ip else "",
+                    "cred:" + credential if credential else ""):
             if key:
                 self.failures.setdefault(key, deque()).append(time.time())
 

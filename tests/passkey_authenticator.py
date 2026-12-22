@@ -17,13 +17,16 @@ _AAGUID = bytes(16)
 
 
 class SoftAuthenticator:
-    def __init__(self, rp_id: str = "health.test", origin: str = "https://health.test"):
+    def __init__(self, rp_id: str = "health.test", origin: str = "https://health.test",
+                 user_handle: bytes | None = None):
         self.rp_id = rp_id
         self.origin = origin
         self.credential_id = os.urandom(16)
         self.sign_count = 0
         self._key = ec.generate_private_key(ec.SECP256R1())
-        self._user_handle: bytes | None = None
+        # The user handle get() returns, as a discoverable credential does. create() sets it from the
+        # options; tests may set it (or None, to send no handle) to act as another credential would.
+        self.user_handle: bytes | None = user_handle
 
     def _client_data(self, kind: str, options: dict, origin: str | None) -> bytes:
         return json.dumps({"type": kind, "challenge": options["challenge"],
@@ -38,7 +41,7 @@ class SoftAuthenticator:
 
     def create(self, options: dict, *, origin: str | None = None, rp_id: str | None = None, uv: bool = True) -> dict:
         rp_hash = hashlib.sha256((rp_id or self.rp_id).encode()).digest()
-        self._user_handle = base64url_to_bytes(options["user"]["id"]) if "user" in options else None
+        self.user_handle = base64url_to_bytes(options["user"]["id"]) if "user" in options else None
         cred_data = _AAGUID + struct.pack(">H", len(self.credential_id)) + self.credential_id + self._cose_key()
         auth_data = rp_hash + bytes([self._flags(uv, attested=True)]) + struct.pack(">I", 0) + cred_data
         attestation = cbor2.dumps({"fmt": "none", "attStmt": {}, "authData": auth_data})
@@ -68,7 +71,6 @@ class SoftAuthenticator:
                 "clientDataJSON": bytes_to_base64url(client_data),
                 "authenticatorData": bytes_to_base64url(auth_data),
                 "signature": bytes_to_base64url(signature),
-                "userHandle": bytes_to_base64url(self._user_handle) if self._user_handle else None,
+                "userHandle": bytes_to_base64url(self.user_handle) if self.user_handle else None,
             },
         }
-

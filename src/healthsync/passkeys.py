@@ -1,0 +1,250 @@
+"""Passkeys: WebAuthn registration and sign-in, around Duo Labs' `webauthn` library.
+
+Each ceremony starts with options and a `ticket`. The challenge is kept on the server under that
+ticket (an `oauth_grants` row of kind `pk_challenge`), lives `CHALLENGE_SECONDS`, is used once, and
+is bound to the caller's `bind` value (the website session's random `pk_bind`, or the `/mcp-login`
+request). Passkeys are discoverable and always need user verification, so no email is typed. The
+person's user handle (`users.passkey_handle`, 32 random bytes) is what the authenticator returns,
+and it must match the owner of the credential. Only public keys are stored. Nothing here logs keys,
+challenges or credential ids.
+
+Removing a passkey lives in `accounts.remove_passkey`, because it touches the password switch.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import secrets
+from datetime import UTC, datetime
+from urllib.parse import urlsplit
+
+from sqlalchemy import func, select
+from webauthn import (
+    generate_authentication_options,
+    generate_registration_options,
+    options_to_json,
+    verify_authentication_response,
+    verify_registration_response,
+)
+from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
+from webauthn.helpers.exceptions import WebAuthnException
+from webauthn.helpers.structs import (
+    AttestationConveyancePreference,
+    AuthenticatorSelectionCriteria,
+    AuthenticatorTransport,
+    PublicKeyCredentialDescriptor,
+    ResidentKeyRequirement,
+    UserVerificationRequirement,
+)
+
+from healthsync import tenancy
+
+# accounts imports this module only inside its functions, so importing it here makes no cycle.
+from healthsync.accounts import AccountError
+from healthsync.config import get_settings
+from healthsync.db.models import Passkey, User, session_scope
+
+CHALLENGE_SECONDS = 300
+TIMEOUT_MS = 60000
+RP_NAME = "healthsync"
+NAME_MAX = 64
+_KIND = "pk_challenge"
+_TRANSPORTS = {t.value for t in AuthenticatorTransport}
+
+DID_NOT_WORK = "That passkey did not work. Try again, or sign in another way."
+EXPIRED = "This sign-in expired. Start again."
+NOT_ADDED = "That passkey could not be added. Try again."
+NOT_FOUND = "That passkey was not found."
+NO_NAME = "Enter a name for the passkey."
+
+
+class PasskeyError(AccountError):
+    """A passkey step was refused. The message is safe to show."""
+
+
+def rp() -> tuple[str, str]:
+    """The relying party ID (the host of PUBLIC_URL) and the expected origin (PUBLIC_URL)."""
+    origin = get_settings().public_url.rstrip("/")
+    return urlsplit(origin).hostname or "", origin
+
+
+def _new_ticket(data: dict, challenge: bytes) -> str:
+    from healthsync.mcp_server.oauth import stash
+
+    ticket = secrets.token_urlsafe(32)
+    stash(_KIND, ticket, {**data, "challenge": bytes_to_base64url(challenge)}, CHALLENGE_SECONDS)
+    return ticket
+
+
+def _take_ticket(ticket: str, purpose: str, bind: str, user_id: int | None = None) -> bytes:
+    """The challenge for a ticket, used up. Raises the expired message when it is missing, used,
+    out of date, for another purpose or user, or bound to another session."""
+    from healthsync.mcp_server.oauth import take
+
+    data = take(_KIND, ticket) if isinstance(ticket, str) else None
+    if (not data or data.get("purpose") != purpose or not bind or not isinstance(bind, str)
+            or not hmac.compare_digest(str(data.get("bind", "")).encode(), bind.encode())
+            or data.get("user_id") != user_id):
+        raise PasskeyError(EXPIRED)
+    return base64url_to_bytes(data["challenge"])
+
+
+def _need_bind(bind: str) -> None:
+    if not bind:
+        raise ValueError("A passkey challenge must be bound to a session or request.")
+
+
+def _clean_name(name: str) -> str:
+    return " ".join((name or "").split())[:NAME_MAX]
+
+
+# ---------------------------------------------------------------- registration
+
+
+def registration_options(user_id: int, bind: str) -> dict:
+    """Options for navigator.credentials.create(), plus the ticket to send back with the answer."""
+    _need_bind(bind)
+    rp_id, _ = rp()
+    with session_scope() as s:
+        user = s.get(User, user_id)
+        if user is None:
+            raise PasskeyError(NOT_ADDED)
+        if not user.passkey_handle:
+            user.passkey_handle = bytes_to_base64url(secrets.token_bytes(32))
+        handle, email, display = user.passkey_handle, user.email, user.name or user.email
+    with tenancy.as_user(user_id), session_scope() as s:
+        existing = list(s.scalars(select(Passkey).where(Passkey.user_id == user_id)))
+        exclude = [PublicKeyCredentialDescriptor(
+            id=base64url_to_bytes(p.credential_id),
+            transports=[AuthenticatorTransport(t) for t in (p.transports or []) if t in _TRANSPORTS])
+            for p in existing]
+    opts = generate_registration_options(
+        rp_id=rp_id, rp_name=RP_NAME, user_name=email, user_id=base64url_to_bytes(handle),
+        user_display_name=display, timeout=TIMEOUT_MS, attestation=AttestationConveyancePreference.NONE,
+        authenticator_selection=AuthenticatorSelectionCriteria(
+            resident_key=ResidentKeyRequirement.REQUIRED,
+            user_verification=UserVerificationRequirement.REQUIRED),
+        exclude_credentials=exclude,
+    )
+    ticket = _new_ticket({"purpose": "register", "user_id": user_id, "bind": bind}, opts.challenge)
+    return {**json.loads(options_to_json(opts)), "ticket": ticket}
+
+
+def register(user_id: int, bind: str, ticket: str, credential: dict, name: str = "", user_agent: str = "") -> Passkey:
+    """Check the answer to registration_options and store the passkey for user_id."""
+    challenge = _take_ticket(ticket, "register", bind, user_id)
+    rp_id, origin = rp()
+    try:
+        verified = verify_registration_response(
+            credential=credential, expected_challenge=challenge, expected_rp_id=rp_id, expected_origin=origin,
+            require_user_verification=True)
+    except (WebAuthnException, ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise PasskeyError(NOT_ADDED) from exc
+    cred_id = bytes_to_base64url(verified.credential_id)
+    sent = credential["response"].get("transports") if isinstance(credential, dict) else None
+    transports = [t for t in sent if isinstance(t, str) and t in _TRANSPORTS] if isinstance(sent, list) else []
+    with tenancy.unscoped(), session_scope() as s:
+        # One credential id can never resolve to two people.
+        if s.scalar(select(func.count()).select_from(Passkey).where(Passkey.credential_id == cred_id)):
+            raise PasskeyError(NOT_ADDED)
+        row = Passkey(user_id=user_id, credential_id=cred_id, public_key=verified.credential_public_key,
+                      sign_count=verified.sign_count, transports=transports,
+                      name=_clean_name(name) or default_name(user_agent))
+        s.add(row)
+        s.flush()
+        s.refresh(row)
+        s.expunge(row)
+    return row
+
+
+# ---------------------------------------------------------------- sign-in
+
+
+def authentication_options(bind: str) -> dict:
+    """Options for navigator.credentials.get(). No credentials are listed: the person picks a
+    discoverable passkey, so no email is typed."""
+    _need_bind(bind)
+    opts = generate_authentication_options(
+        rp_id=rp()[0], timeout=TIMEOUT_MS, user_verification=UserVerificationRequirement.REQUIRED)
+    ticket = _new_ticket({"purpose": "signin", "bind": bind}, opts.challenge)
+    return {**json.loads(options_to_json(opts)), "ticket": ticket}
+
+
+def _same_handle(sent, stored: str | None) -> bool:
+    if not isinstance(sent, str) or not sent or not stored:
+        return False
+    return hmac.compare_digest(base64url_to_bytes(sent), base64url_to_bytes(stored))
+
+
+def authenticate(bind: str, ticket: str, credential: dict) -> User:
+    """The account a passkey answer signs in. Every refusal gives the same message, so it does not
+    tell whether a credential is known. Callers throttle failures per IP and credential id."""
+    challenge = _take_ticket(ticket, "signin", bind)
+    rp_id, origin = rp()
+    try:
+        cred_id = credential["id"]
+        if not isinstance(cred_id, str) or not cred_id:
+            raise PasskeyError(DID_NOT_WORK)
+        with tenancy.unscoped(), session_scope() as s:
+            rows = list(s.scalars(select(Passkey).where(Passkey.credential_id == cred_id).limit(2)))
+            if len(rows) != 1:
+                raise PasskeyError(DID_NOT_WORK)
+            row = rows[0]
+            user = s.get(User, row.user_id)
+            if user is None or user.disabled_at is not None:
+                raise PasskeyError(DID_NOT_WORK)
+            if not _same_handle(credential["response"].get("userHandle"), user.passkey_handle):
+                raise PasskeyError(DID_NOT_WORK)
+            verified = verify_authentication_response(
+                credential=credential, expected_challenge=challenge, expected_rp_id=rp_id, expected_origin=origin,
+                credential_public_key=row.public_key, credential_current_sign_count=row.sign_count,
+                require_user_verification=True)
+            row.sign_count = verified.new_sign_count
+            row.last_used_at = datetime.now(UTC)
+            s.flush()
+            s.expunge(user)
+            return user
+    except PasskeyError:
+        raise
+    except (WebAuthnException, ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise PasskeyError(DID_NOT_WORK) from exc
+
+
+# ---------------------------------------------------------------- the person's passkeys
+
+
+def default_name(user_agent: str) -> str:
+    """A name from the browser's user agent, for a passkey the person did not name."""
+    ua = user_agent or ""
+    for marker, name in (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android phone"),
+                         ("Macintosh", "Mac"), ("Windows", "Windows computer")):
+        if marker in ua:
+            return name
+    return "Passkey"
+
+
+def list_for(user_id: int) -> list[dict]:
+    """The person's passkeys, oldest first. Scoped to the signed-in user as well as user_id."""
+    with session_scope() as s:
+        rows = s.scalars(select(Passkey).where(Passkey.user_id == user_id).order_by(Passkey.id))
+        return [{"id": r.id, "name": r.name, "created_at": r.created_at, "last_used_at": r.last_used_at}
+                for r in rows]
+
+
+def rename(user_id: int, passkey_id: int, name: str) -> None:
+    name = _clean_name(name)
+    if not name:
+        raise PasskeyError(NO_NAME)
+    with session_scope() as s:
+        row = s.scalar(select(Passkey).where(Passkey.id == passkey_id, Passkey.user_id == user_id))
+        if row is None:
+            raise PasskeyError(NOT_FOUND)
+        row.name = name
+
+
+def count(user_id: int) -> int:
+    """How many passkeys the person has. Scoped to the signed-in user, so code acting for another
+    account (an admin) wraps the call in tenancy.unscoped()."""
+    with session_scope() as s:
+        return s.scalar(select(func.count()).select_from(Passkey).where(Passkey.user_id == user_id)) or 0
