@@ -52,13 +52,15 @@ export default function HomeScreen() {
   const { me } = useAuth();
   const { width } = useWindowDimensions();
   const wide = width >= WIDE_BREAKPOINT;
-  const [window, setWindow] = useState<RecentWindow>('today');
+  const [windowKey, setWindowKey] = useState<RecentWindow>('today');
   const { data, error, loading, refreshing, reload } = useApi(loadDashboard);
-  const recent = useApi((api) => loadRecent(api, window), window);
+  const recent = useApi((api) => loadRecent(api, windowKey), windowKey);
   // Keep the last answer on screen while another window loads.
   const [lastRecent, setLastRecent] = useState<RecentView | undefined>(undefined);
   if (recent.data && recent.data !== lastRecent) setLastRecent(recent.data);
-  const view = recent.data ?? lastRecent;
+  // While another window loads, the last cards stay dimmed. If it fails, show the error instead.
+  const view = recent.data ?? (recent.error ? undefined : lastRecent);
+  const switching = !recent.data && !!view;
   const greeting = me?.name ? `Hello, ${me.name.split(' ')[0]}` : 'Home';
   const others = (data?.highlights?.metrics ?? []).filter((m) => !MOVED.includes(m.key));
 
@@ -69,22 +71,36 @@ export default function HomeScreen() {
       refreshing={refreshing || recent.refreshing}
       onRefresh={() => {
         void reload({ refreshing: true });
-        void recent.reload();
+        void recent.reload({ refreshing: true });
       }}
     >
-      {error ? <ErrorBanner message={error} onRetry={() => reload()} /> : null}
-      {recent.error ? <ErrorBanner message={recent.error} onRetry={() => recent.reload()} /> : null}
+      {error && recent.error ? (
+        <ErrorBanner
+          message={error}
+          onRetry={() => {
+            void reload();
+            void recent.reload();
+          }}
+        />
+      ) : (
+        <>
+          {error ? <ErrorBanner message={error} onRetry={() => reload()} /> : null}
+          {recent.error ? (
+            <ErrorBanner message={recent.error} onRetry={() => recent.reload()} />
+          ) : null}
+        </>
+      )}
 
-      <WindowSwitch value={window} onChange={setWindow} />
+      <WindowSwitch value={windowKey} onChange={setWindowKey} />
       {view ? (
-        <View style={styles.section} testID="recent">
+        <View style={[styles.section, switching && styles.dim]} testID="recent">
           <AppText>{view.summary}</AppText>
           <AppText variant="caption" tone="secondary">
             {captionFor(view)}
           </AppText>
           <View style={styles.cards}>
             {view.cards.map((c) => (
-              <RecentCard key={c.key} card={c} window={window} wide={wide} />
+              <RecentCard key={c.key} card={c} window={view.window} wide={wide} />
             ))}
           </View>
           {view.warning ? (
@@ -162,6 +178,7 @@ function NextDoseLine({ dose }: { dose: NextDose }) {
 }
 
 const styles = StyleSheet.create({
+  dim: { opacity: 0.5 },
   section: { gap: space.sm },
   cards: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },

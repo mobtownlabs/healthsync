@@ -42,7 +42,9 @@ export function RecentCard({
   const color = card.verdict ? COLORS[card.verdict] : null;
   const label = [
     card.title,
-    ...card.cells.map((c) => `${c.label} ${c.display}`),
+    ...card.cells.map(
+      (c, i) => `${c.label} ${c.display}${i === card.headline ? ', headline' : ''}`,
+    ),
     card.verdict ? card.verdict_text : null,
     'Opens the timeline',
   ]

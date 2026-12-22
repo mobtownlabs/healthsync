@@ -194,12 +194,27 @@ const RECENT: Record<string, RecentView> = {
 
 let requested: string[] = [];
 
-function renderHome(body: unknown, recent: Record<string, RecentView> = RECENT) {
+function renderHome(
+  body: unknown,
+  recent: Record<string, RecentView> = RECENT,
+  /** Windows whose /recent request fails or never answers. */
+  trouble: { fail?: string[]; hang?: string[] } = {},
+) {
   const store = new TokenStore(memoryBackend());
   const session = new Session(store, 'http://test.invalid');
   const fetchFn = jest.fn(async (req: Request) => {
     const url = req.url;
     requested.push(url);
+    const win = new URL(url).searchParams.get('window') ?? '';
+    if (url.includes('/api/v1/recent') && trouble.hang?.includes(win)) {
+      return new Promise<Response>(() => {});
+    }
+    if (url.includes('/api/v1/recent') && trouble.fail?.includes(win)) {
+      return new Response(
+        JSON.stringify({ error: { code: 'invalid', message: 'Week is unavailable.' } }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
     const payload = url.endsWith('/api/v1/dashboard')
       ? body
       : url.includes('/api/v1/recent')
@@ -360,6 +375,45 @@ describe('HomeScreen', () => {
     expect(screen.queryByTestId('next-dose')).toBeNull();
   });
 
+  it('names the headline cell in the card label', async () => {
+    await renderHome(DASHBOARD);
+    const card = await screen.findByTestId('recent-glucose');
+    expect(card.props.accessibilityLabel).toContain('Today 96%, headline');
+    expect(card.props.accessibilityLabel).not.toContain('3 days 3d value, headline');
+  });
+
+  it('shows the error, not stale cards, when the new window fails', async () => {
+    await renderHome(DASHBOARD, RECENT, { fail: ['7d'] });
+    await screen.findByText('A calm start to the day.');
+    await fireEvent.press(screen.getByRole('tab', { name: 'Week' }));
+    expect(await screen.findByText('Week is unavailable.')).toBeTruthy();
+    expect(screen.queryByTestId('recent-glucose')).toBeNull();
+    expect(screen.queryByText('A calm start to the day.')).toBeNull();
+  });
+
+  it('dims the cards while the new window loads and opens the data window', async () => {
+    await renderHome(DASHBOARD, RECENT, { hang: ['7d'] });
+    await screen.findByText('A calm start to the day.');
+    await fireEvent.press(screen.getByRole('tab', { name: 'Week' }));
+    const flat = (n: { props: { style?: unknown } }) =>
+      Object.assign({}, ...[n.props.style].flat(5).filter(Boolean));
+    expect(flat(screen.getByTestId('recent')).opacity).toBeLessThan(1);
+    await fireEvent.press(screen.getByTestId('recent-glucose'));
+    const { router } = jest.requireMock('expo-router');
+    expect(router.push).toHaveBeenCalledWith({
+      pathname: '/timeline/[card]',
+      params: { card: 'glucose', window: 'today' },
+    });
+  });
+
+  it('pull to refresh reloads the recent view', async () => {
+    await renderHome(DASHBOARD);
+    await screen.findByText('A calm start to the day.');
+    const before = requested.filter((u) => u.includes('/recent')).length;
+    await fireEvent(screen.getByText('Recent doses'), 'refresh');
+    expect(requested.filter((u) => u.includes('/recent')).length).toBe(before + 1);
+  });
+
   it('shows the server error when the dashboard fails', async () => {
     const store = new TokenStore(memoryBackend());
     const session = new Session(store, 'http://test.invalid');
@@ -384,6 +438,7 @@ describe('HomeScreen', () => {
         </AuthProvider>
       </SafeAreaProvider>,
     );
-    expect((await screen.findAllByText('Something is wrong.')).length).toBeGreaterThan(0);
+    expect(await screen.findByText('Something is wrong.')).toBeTruthy();
+    expect(screen.getAllByText('Try again')).toHaveLength(1);
   });
 });
