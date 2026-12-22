@@ -15,9 +15,20 @@ import SetupScreen from '@/screens/SetupScreen';
 const params: { step?: string } = {};
 
 jest.mock('expo-router', () => ({
-  router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() },
+  router: {
+    push: jest.fn(),
+    replace: jest.fn(),
+    back: jest.fn(),
+    canGoBack: jest.fn(() => false),
+    dismissTo: jest.fn(),
+  },
   useLocalSearchParams: () => params,
   Link: ({ children }: { children: unknown }) => children,
+}));
+const mockToTop = jest.fn();
+jest.mock('@/components/ui/Screen', () => ({
+  ...jest.requireActual('@/components/ui/Screen'),
+  useScrollToTop: () => mockToTop,
 }));
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));
 jest.mock('expo-web-browser', () => ({ openAuthSessionAsync: jest.fn() }));
@@ -75,6 +86,8 @@ async function renderSetup(
     step?: string;
     /** GET /api/v1/me fails once setup has been posted. */
     meFailsAfterPost?: boolean;
+    /** POST /api/v1/setup answers only once this settles. */
+    holdPost?: Promise<void>;
   } = {},
 ) {
   params.step = over.step;
@@ -105,6 +118,7 @@ async function renderSetup(
       return new Response('{}', { status: 502, headers: { 'Content-Type': 'application/json' } });
     if (path === '/api/v1/me') return reply(me);
     if (path === '/api/v1/setup' && req.method === 'POST') {
+      await over.holdPost;
       posted = true;
       me = { ...me, setup_done: true };
       return reply({ done: true, card_hidden: false, items: [] });
@@ -353,6 +367,43 @@ describe('SetupScreen', () => {
     await press('Finish');
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/'));
     expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
+  });
+
+  it('Finish returns to the Home below it when opened from More or the Home card', async () => {
+    jest.mocked(router.canGoBack).mockReturnValueOnce(true);
+    await renderSetup({ me: { setup_done: true }, step: 'claude' });
+    await screen.findByText('4 of 4');
+    await press('Finish');
+    await waitFor(() => expect(router.dismissTo).toHaveBeenCalledWith('/'));
+    // Replacing would put a second set of tabs on top of the first.
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('opens each step at the top of the page', async () => {
+    await renderSetup();
+    await screen.findByText('1 of 4');
+    expect(mockToTop).not.toHaveBeenCalled();
+    await press('Next');
+    await screen.findByText('2 of 4');
+    expect(mockToTop).toHaveBeenCalledTimes(1);
+    await press('Skip');
+    await screen.findByText('3 of 4');
+    // The cards push Skip below the fold, so the next step would otherwise open part way down.
+    expect(mockToTop).toHaveBeenCalledTimes(2);
+  });
+
+  it('Next on the welcome screen waits while Skip setup runs', async () => {
+    let release = () => undefined as void;
+    const holdPost = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await renderSetup({ holdPost });
+    await screen.findByText('Skip setup');
+    await press('Skip setup');
+    // The POST is still on its way.
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await act(async () => release());
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/'));
   });
 });
 

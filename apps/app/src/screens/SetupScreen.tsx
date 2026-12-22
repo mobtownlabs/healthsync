@@ -20,6 +20,7 @@ import {
   StatusLight,
   TextField,
   type Feedback,
+  useScrollToTop,
 } from '@/components/ui';
 import { useIncomingFile } from '@/lib/incomingFile';
 import { HealthConnectCard } from '@/screens/HealthConnectCard';
@@ -92,7 +93,9 @@ export default function SetupScreen() {
         await reloadMe();
         noteSetupDone();
       }
-      router.replace('/');
+      // From More or the Home card, Home is already below. Replacing would stack a second set of tabs.
+      if (router.canGoBack()) router.dismissTo('/');
+      else router.replace('/');
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -103,6 +106,7 @@ export default function SetupScreen() {
   const current = STEPS[index];
   return (
     <Screen>
+      <TopOnStepChange index={index} />
       <AppText variant="caption" tone="secondary">
         {index + 1} of {STEPS.length}
       </AppText>
@@ -115,7 +119,7 @@ export default function SetupScreen() {
             Claude about them. Setup takes about two minutes.
           </AppText>
           <View style={styles.row}>
-            <Button title="Next" onPress={next} />
+            <Button title="Next" onPress={next} disabled={finishing} />
             <Button
               title="Skip setup"
               variant="secondary"
@@ -138,6 +142,18 @@ export default function SetupScreen() {
       ) : null}
     </Screen>
   );
+}
+
+/** Each step opens at its top, wherever the last one was left. */
+function TopOnStepChange({ index }: { index: number }) {
+  const toTop = useScrollToTop();
+  const shown = useRef(index);
+  useEffect(() => {
+    if (shown.current === index) return;
+    shown.current = index;
+    toTop();
+  }, [index, toTop]);
+  return null;
 }
 
 function AboutYou({

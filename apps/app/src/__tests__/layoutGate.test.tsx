@@ -91,13 +91,15 @@ describe('the setup gate in the root layout', () => {
     expect(screen.getByText('Home')).toBeTruthy();
   });
 
-  it('setup from More runs it again without changing done', async () => {
+  it('setup stays open after it is done, so More can run it again', async () => {
     set({ me: { setup_done: true }, meLoaded: true });
     await act(async () => {
       renderRouter(routes(), { initialUrl: '/setup' });
     });
+    // The gate sends only unfinished accounts to setup and never sends finished ones away from it.
     expect(screen.getByText('Setup')).toBeTruthy();
-    expect(auth.me?.setup_done).toBe(true);
+    expect(screen).toHavePathname('/setup');
+    expect(screen.queryByText('Home')).toBeNull();
   });
 
   it('signed out people see the welcome page, not setup', async () => {

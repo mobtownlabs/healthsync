@@ -3,11 +3,11 @@ import { StyleSheet, View } from 'react-native';
 import { unwrap } from '@/api/client';
 import { useApi } from '@/api/useApi';
 import { useAuth } from '@/auth/AuthProvider';
+import { GarminBpCard, GarminCard, OuraCard, StravaCard } from '@/components/connections';
 import { AppText, Card, ErrorBanner, Screen, StatusLight } from '@/components/ui';
 import { syncHealthConnect } from '@/health/service';
-import { GarminBpCard, GarminCard, OuraCard, StravaCard } from '@/components/connections';
-import { HealthConnectCard } from '@/screens/HealthConnectCard';
 import { formatDateTime } from '@/lib/format';
+import { HealthConnectCard } from '@/screens/HealthConnectCard';
 import { space } from '@/theme';
 
 export default function ConnectionsScreen() {

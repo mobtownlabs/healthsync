@@ -138,26 +138,32 @@ def every_screen(p: Phone) -> None:
 
 
 def setup_walkthrough(p: Phone) -> None:
-    """Set up healthsync from More, walked with Skip and Next to the end, which returns Home."""
+    """Set up healthsync from More, walked with Skip and Next to the end, which returns Home with the
+    setup card. The cards push a step's buttons below the fold, so they are scrolled to, and each step
+    must open at its top."""
     p.go_to_tab("More")
     p.tap_on("Set up healthsync", "More")
     p.wait("the welcome screen", lambda ns: first(ns, "Welcome to healthsync", pkg=APP))
     p.save("setup-1-welcome")
-    p.tap(p.wait("Next", lambda ns: first(ns, "Next", pkg=APP)))
+    p.tap_on("Next", "Welcome to healthsync")
     p.wait("the About you screen", lambda ns: first(ns, "About you", pkg=APP))
     p.save("setup-2-about-you")
-    p.tap(p.wait("Skip", lambda ns: first(ns, "Skip", pkg=APP)))
+    p.tap_on("Skip", "About you")
     p.wait("the Connect your data screen", lambda ns: first(ns, "Connect your data", pkg=APP))
     p.no_error_banner("Connect your data")
     p.save("setup-3-connect-your-data")
-    p.tap(p.wait("Skip", lambda ns: first(ns, "Skip", pkg=APP)))
-    p.wait("the Use it in Claude screen", lambda ns: first(ns, "Use it in Claude", pkg=APP))
+    p.tap_on("Skip", "Connect your data")
+    p.wait("the Use it in Claude screen at its top", lambda ns: first(ns, "Use it in Claude", pkg=APP))
     p.no_error_banner("Use it in Claude")
     p.save("setup-4-use-it-in-claude")
-    p.tap(p.wait("Skip", lambda ns: first(ns, "Skip", pkg=APP)))
+    p.tap_on("Skip", "Use it in Claude")
     p.wait("Home after setup", lambda ns: first(ns, "Hello, Testy", pkg=APP))
     p.save("setup-5-home")
     p.no_error_banner("Home after setup")
+    # The seeded account has only its profile done: no source tokens or Clarity upload, no phone
+    # batch yet (Health Connect is a later step) and no Claude sign-in. Android shows all four items.
+    p.scroll_to("the setup card", lambda n: n.says("Finish setting up, 1 of 4 done"), "Home")
+    p.to_top("Hello, Testy")
 
 
 def glucose_timeline(p: Phone) -> None:

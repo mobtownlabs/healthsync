@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { createApiClient, unwrap, type ApiClient } from '@/api/client';
 import type { Me } from '@/api/types';
@@ -47,9 +55,12 @@ export function AuthProvider({
   const [state, setState] = useState<SessionState>(session.getState());
   const [me, setMe] = useState<Me | null>(null);
   const [meLoaded, setMeLoaded] = useState(false);
+  // Counts session changes, so an answer from GET /me for an earlier session is dropped.
+  const generation = useRef(0);
 
   useEffect(() => {
     const unsubscribe = session.subscribe((next) => {
+      generation.current += 1;
       setState(next);
       if (next !== 'signedIn') {
         // The next sign-in may be another account, so it starts over.
@@ -64,13 +75,20 @@ export function AuthProvider({
   }, [session]);
 
   // A 401 has already signed the person out. Other failures keep the last value.
-  const fetchMe = useCallback(
-    () =>
-      unwrap(api.GET('/api/v1/me'))
-        .then(setMe, () => undefined)
-        .finally(() => setMeLoaded(true)),
-    [api],
-  );
+  const fetchMe = useCallback(() => {
+    const asked = generation.current;
+    const current = () => generation.current === asked;
+    return unwrap(api.GET('/api/v1/me'))
+      .then(
+        (next) => {
+          if (current()) setMe(next);
+        },
+        () => undefined,
+      )
+      .finally(() => {
+        if (current()) setMeLoaded(true);
+      });
+  }, [api]);
   const reloadMe = useCallback(async () => {
     await fetchMe();
   }, [fetchMe]);
