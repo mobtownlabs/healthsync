@@ -67,8 +67,8 @@ function interval(s: HkSample): AnyRecord {
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
 
 /** A sample with a number and dates that can be read. One bad sample must not stop a batch. */
-const readable = (s: HkSample & { quantity: number }) =>
-  finite(s.quantity) && !Number.isNaN(startOf(s)) && !Number.isNaN(endOf(s));
+const datesReadable = (s: HkSample) => !Number.isNaN(startOf(s)) && !Number.isNaN(endOf(s));
+const readable = (s: HkSample & { quantity: number }) => finite(s.quantity) && datesReadable(s);
 
 type Build = (s: HkQuantity) => AnyRecord;
 const QUANTITY: Partial<Record<HcRecordType, Build>> = {
@@ -198,7 +198,7 @@ export function bloodPressureRecords(correlations: readonly HkCorrelation[]): An
     const factor = MMHG_PER[found.unit.toLowerCase()];
     return factor === undefined ? undefined : found.quantity * factor;
   };
-  return correlations.flatMap((c) => {
+  return correlations.filter(datesReadable).flatMap((c) => {
     const systolic = part(c, 'BloodPressureSystolic');
     const diastolic = part(c, 'BloodPressureDiastolic');
     if (systolic === undefined || diastolic === undefined) return [];
@@ -273,7 +273,7 @@ export function workoutActivity(type: number): string {
 
 /** Workouts with their own energy and distance, so no other query is needed to fill them in. */
 export function workoutRecords(workouts: readonly HkWorkout[]): AnyRecord[] {
-  return workouts.map((w) => ({
+  return workouts.filter(datesReadable).map((w) => ({
     ...interval(w),
     // Unused, because activity names the workout.
     exerciseType: 0,
@@ -313,7 +313,9 @@ export function nutritionRecords(samples: readonly HkQuantity[]): AnyRecord[] {
     const record: AnyRecord = {};
     let lead: HkQuantity | undefined;
     for (const n of NUTRIENTS) {
-      const same = group.filter((g) => g.quantityType.endsWith(n.id));
+      const same = [...group]
+        .sort((a, b) => a.uuid.localeCompare(b.uuid))
+        .filter((g) => g.quantityType.endsWith(n.id));
       const first = same[0];
       if (!first) continue;
       lead ??= first;

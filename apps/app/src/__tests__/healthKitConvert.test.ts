@@ -283,6 +283,11 @@ describe('blood pressure', () => {
     expect(out[0]?.values?.systolic).toBeCloseTo(120.0, 0);
   });
 
+  it('skips a correlation with an unreadable date', () => {
+    const bad = { ...correlation('mmHg'), startDate: 'not a date' };
+    expect(bloodPressureRecords([bad, correlation('mmHg')])).toHaveLength(1);
+  });
+
   it('skips a correlation missing one half', () => {
     const c = correlation('mmHg');
     expect(bloodPressureRecords([{ ...c, objects: c.objects.slice(0, 1) }])).toEqual([]);
@@ -338,6 +343,10 @@ describe('workouts', () => {
     expect(yd[0]?.values?.distance).toBeCloseTo(0.914, 3);
   });
 
+  it('skips a workout with an unreadable date', () => {
+    expect(workoutRecords([workout({ startDate: 'not a date' }), workout()])).toHaveLength(1);
+  });
+
   it('names activities and falls back to other_workout', () => {
     expect(run(workout({ workoutActivityType: 3000 }))[0]?.activity).toBe('other_workout');
     expect(workoutActivity(52)).toBe('walking');
@@ -384,6 +393,18 @@ describe('nutrition', () => {
     ]).flatMap((r) => mapRecord('Nutrition', r));
     expect(out).toHaveLength(1);
     expect(out[0]).toMatchObject({ external_id: uuid(1), values: { energy: 500, protein: 10 } });
+  });
+
+  it('gives the same id and totals whatever order the samples arrive in', () => {
+    const input = [
+      dietary(1, 'DietaryEnergyConsumed', 300, 'kcal'),
+      dietary(2, 'DietaryEnergyConsumed', 200, 'kcal'),
+      dietary(3, 'DietaryProtein', 10, 'g'),
+    ];
+    const a = nutritionRecords(input).flatMap((r) => mapRecord('Nutrition', r));
+    const b = nutritionRecords([...input].reverse()).flatMap((r) => mapRecord('Nutrition', r));
+    expect(b).toEqual(a);
+    expect(a[0]?.external_id).toBe(uuid(1));
   });
 
   it('does not join samples from different sources', () => {
