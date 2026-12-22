@@ -77,6 +77,15 @@ const WHOLE = 0;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** A changed sleep sample is re-read with this much either side, so its whole night comes back. */
 const NIGHT_MARGIN_MS = 12 * 60 * 60 * 1000;
+/**
+ * A changed meal is re-read with this much either side. HealthKit's end date leaves out a sample
+ * that starts on it, and food apps often save a meal at one instant, so [start, end] alone would
+ * find nothing.
+ */
+const MEAL_MARGIN_MS = 1000;
+/** What the library throws for an anchor it cannot decode (Anchors.swift). A locked store differs. */
+const BAD_ANCHOR = /Invalid base64 string|Error recreating HKQueryAnchor/;
+const expired = () => ({ upserted: [], deleted: 0, nextToken: '', expired: true, hasMore: false });
 
 export function encodeToken(t: HkToken): string {
   return JSON.stringify(t);
@@ -245,7 +254,7 @@ export function makeHealthKitReader(
     if (type !== 'SleepSession' && type !== 'Nutrition') return toRecords(type, changed);
     const around = span(changed);
     if (!around) return [];
-    const margin = type === 'SleepSession' ? NIGHT_MARGIN_MS : 0;
+    const margin = type === 'SleepSession' ? NIGHT_MARGIN_MS : MEAL_MARGIN_MS;
     const samples = await queryAll(t, {
       date: { startDate: new Date(around.start - margin), endDate: new Date(around.end + margin) },
     });
@@ -297,7 +306,7 @@ export function makeHealthKitReader(
       }
 
       const state = decodeToken(token);
-      if (!state) return { upserted: [], deleted: 0, nextToken: '', expired: true, hasMore: false };
+      if (!state) return expired();
       const filter = { date: { startDate: new Date(state.floor) } };
       const anchors = { ...state.anchors };
       const changed: HkSample[] = [];
@@ -305,7 +314,14 @@ export function makeHealthKitReader(
       let hasMore = false;
       for (const id of ids) {
         if (!t) break;
-        const res = await anchored(t, id, filter, PAGE_SIZE, state.anchors[id] ?? undefined);
+        let res: Found;
+        try {
+          res = await anchored(t, id, filter, PAGE_SIZE, state.anchors[id] ?? undefined);
+        } catch (err) {
+          // Retrying the same anchor would fail every run, so the engine reads a window again.
+          if (err instanceof Error && BAD_ANCHOR.test(err.message)) return expired();
+          throw err;
+        }
         changed.push(...res.samples);
         deleted += res.deleted;
         anchors[id] = res.newAnchor;

@@ -435,6 +435,61 @@ describe('getChanges', () => {
     ]);
   });
 
+  it('returns a meal whose nutrients have no duration', async () => {
+    // Food apps often save a meal at one instant, start equal to end.
+    const at = NOW - DAY;
+    const energy = quantity(ENERGY, at, 450, at);
+    const protein = quantity(PROTEIN, at, 20, at);
+    const hk = fakeHealthKit({ [ENERGY]: [energy], [PROTEIN]: [protein] });
+    const reader = makeHealthKitReader(hk.api, { now: () => NOW });
+    const token = encodeToken({
+      anchors: { [ENERGY]: 'a0', [CARBS]: 'a0', [PROTEIN]: 'a0', [FAT]: 'a0' },
+      floor: NOW - 90 * DAY,
+    });
+    const res = await reader.getChanges('Nutrition', token);
+    expect(res.upserted).toEqual([
+      expect.objectContaining({ energy: { inKilocalories: 450 }, protein: { inGrams: 20 } }),
+    ]);
+  });
+
+  it('returns a night when the changed sample has no duration', async () => {
+    const night = NOW - DAY;
+    const hk = fakeHealthKit({
+      [SLEEP]: [stage(3, night, night + HOUR), stage(4, night + HOUR, night + HOUR)],
+    });
+    const reader = makeHealthKitReader(hk.api, { now: () => NOW });
+    const token = encodeToken({ anchors: { [SLEEP]: 'a1' }, floor: NOW - 90 * DAY });
+    const res = await reader.getChanges('SleepSession', token);
+    expect(res.upserted).toHaveLength(1);
+    expect(res.upserted[0]?.stages).toHaveLength(2);
+  });
+
+  it('treats an anchor HealthKit cannot decode as expired', async () => {
+    for (const message of [
+      '[react-native-healthkit] Error recreating HKQueryAnchor object: archive held a different type',
+      '[react-native-healthkit] Invalid base64 string: %%%',
+    ]) {
+      const hk = fakeHealthKit({ [STEPS]: [] });
+      hk.api.queryQuantitySamplesWithAnchor.mockRejectedValueOnce(new Error(message));
+      const reader = makeHealthKitReader(hk.api, { now: () => NOW });
+      const token = encodeToken({ anchors: { [STEPS]: 'damaged' }, floor: NOW - 90 * DAY });
+      await expect(reader.getChanges('Steps', token)).resolves.toMatchObject({
+        expired: true,
+        upserted: [],
+      });
+    }
+  });
+
+  it('lets a locked store fail rather than call the token expired', async () => {
+    const hk = fakeHealthKit({ [STEPS]: [] });
+    hk.api.queryQuantitySamplesWithAnchor.mockRejectedValueOnce(
+      new Error('Protected health data is inaccessible'),
+    );
+    const reader = makeHealthKitReader(hk.api, { now: () => NOW });
+    const token = encodeToken({ anchors: { [STEPS]: 'a3' }, floor: NOW - 90 * DAY });
+    await expect(reader.getChanges('Steps', token)).rejects.toThrow('inaccessible');
+  });
+
   it('reads correlations and workouts from their own fields', async () => {
     const at = NOW - DAY;
     const hk = fakeHealthKit({
