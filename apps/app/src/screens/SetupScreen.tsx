@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 
 import { unwrap } from '@/api/client';
@@ -21,6 +21,7 @@ import {
   TextField,
   type Feedback,
 } from '@/components/ui';
+import { useIncomingFile } from '@/lib/incomingFile';
 import { HealthConnectCard } from '@/screens/HealthConnectCard';
 import { space } from '@/theme';
 
@@ -54,11 +55,28 @@ const SEXES: { value: '' | 'female' | 'male'; label: string }[] = [
  * step or Skip setup on the first records it as done (once), then goes Home.
  */
 export default function SetupScreen() {
-  const { api, me, reloadMe } = useAuth();
+  const { api, me, reloadMe, noteSetupDone } = useAuth();
   const { step } = useLocalSearchParams<{ step?: string }>();
   const [index, setIndex] = useState(() => stepIndex(step));
+  // A link to another step while this screen is open, such as from the Home card, moves to it.
+  const [linkedStep, setLinkedStep] = useState(step);
+  if (step !== linkedStep) {
+    setLinkedStep(step);
+    setIndex(stepIndex(step));
+  }
+  const incoming = useIncomingFile();
+  const shownFile = useRef<string | null>(null);
   const [finishing, setFinishing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Before setup is done the tabs, and their Upload screen, are closed. A file shared into the app
+  // waits on the Upload screen reached from here instead, still only sent once confirmed there.
+  useEffect(() => {
+    if (me?.setup_done === false && incoming && shownFile.current !== incoming.uri) {
+      shownFile.current = incoming.uri;
+      router.push('/setup-upload');
+    }
+  }, [incoming, me?.setup_done]);
 
   const next = () => setIndex((i) => Math.min(i + 1, STEPS.length - 1));
 
@@ -69,8 +87,10 @@ export default function SetupScreen() {
       // Running it again from More changes nothing on the server.
       if (me?.setup_done !== true) {
         await unwrap(api.POST('/api/v1/setup', { body: { done: true } as SetupUpdate }));
-        // The root layout opens Home only once the account says setup is done.
+        // The root layout opens Home only once the account says setup is done. The server has it
+        // now, so the app says so too, even when reading the account again failed.
         await reloadMe();
+        noteSetupDone();
       }
       router.replace('/');
     } catch (err) {

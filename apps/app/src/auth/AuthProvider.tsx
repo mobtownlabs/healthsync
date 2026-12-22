@@ -17,6 +17,8 @@ type AuthContextValue = {
   /** Whether GET /api/v1/me has answered, or failed, since this sign-in. */
   meLoaded: boolean;
   reloadMe: () => Promise<void>;
+  /** Records locally that setup is done, once the server has it, even if GET /me then fails. */
+  noteSetupDone: () => void;
   signIn: () => Promise<SignInResult>;
   signOut: () => Promise<void>;
 };
@@ -72,6 +74,9 @@ export function AuthProvider({
   const reloadMe = useCallback(async () => {
     await fetchMe();
   }, [fetchMe]);
+  const noteSetupDone = useCallback(() => {
+    setMe((m) => (m && !m.setup_done ? { ...m, setup_done: true } : m));
+  }, []);
 
   useEffect(() => {
     if (state === 'signedIn') void fetchMe();
@@ -89,10 +94,11 @@ export function AuthProvider({
       me: currentMe,
       meLoaded: currentMeLoaded,
       reloadMe,
+      noteSetupDone,
       signIn: () => runSignIn(session),
       signOut: () => session.signOut(),
     }),
-    [state, session, api, currentMe, currentMeLoaded, reloadMe],
+    [state, session, api, currentMe, currentMeLoaded, reloadMe, noteSetupDone],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -1,13 +1,14 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
-import { Platform } from 'react-native';
+import { Platform, Text } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createApiClient } from '@/api/client';
-import { AuthProvider } from '@/auth/AuthProvider';
+import { AuthProvider, useAuth } from '@/auth/AuthProvider';
 import { Session } from '@/auth/session';
 import { memoryBackend, TokenStore } from '@/auth/tokenStore';
+import { clearIncomingFile, setIncomingFile } from '@/lib/incomingFile';
 import { moreItems } from '@/screens/MoreScreen';
 import SetupScreen from '@/screens/SetupScreen';
 
@@ -61,12 +62,25 @@ function connections(claude: boolean) {
 
 const os = Platform.OS;
 
+/** What the root layout's gate reads. */
+function SetupDoneProbe() {
+  const { me } = useAuth();
+  return <Text>{`app setup_done ${String(me?.setup_done)}`}</Text>;
+}
+
 async function renderSetup(
-  over: { me?: Partial<typeof ME>; claude?: boolean; step?: string } = {},
+  over: {
+    me?: Partial<typeof ME>;
+    claude?: boolean;
+    step?: string;
+    /** GET /api/v1/me fails once setup has been posted. */
+    meFailsAfterPost?: boolean;
+  } = {},
 ) {
   params.step = over.step;
   const calls: Call[] = [];
   let me = { ...ME, ...over.me };
+  let posted = false;
   const session = new Session(new TokenStore(memoryBackend()), 'http://test.invalid');
   const fetchFn = jest.fn(async (req: Request) => {
     const path = new URL(req.url).pathname;
@@ -87,8 +101,11 @@ async function renderSetup(
       me = { ...me, ...(body as object) };
       return reply(me);
     }
+    if (path === '/api/v1/me' && posted && over.meFailsAfterPost)
+      return new Response('{}', { status: 502, headers: { 'Content-Type': 'application/json' } });
     if (path === '/api/v1/me') return reply(me);
     if (path === '/api/v1/setup' && req.method === 'POST') {
+      posted = true;
       me = { ...me, setup_done: true };
       return reply({ done: true, card_hidden: false, items: [] });
     }
@@ -100,7 +117,8 @@ async function renderSetup(
   const api = createApiClient('http://test.invalid', session, fetchFn);
   // The session starts signed in, so AuthProvider loads GET /api/v1/me.
   jest.spyOn(session, 'getState').mockReturnValue('signedIn');
-  await render(
+  // A new element each time, so a rerender reaches the screen.
+  const tree = () => (
     <SafeAreaProvider
       initialMetrics={{
         frame: { x: 0, y: 0, width: 390, height: 844 },
@@ -109,10 +127,12 @@ async function renderSetup(
     >
       <AuthProvider session={session} api={api}>
         <SetupScreen />
+        <SetupDoneProbe />
       </AuthProvider>
-    </SafeAreaProvider>,
+    </SafeAreaProvider>
   );
-  return { calls, current: () => me };
+  await render(tree());
+  return { calls, current: () => me, rerender: () => screen.rerender(tree()) };
 }
 
 async function press(text: string) {
@@ -285,6 +305,46 @@ describe('SetupScreen', () => {
   it('Use it in Claude turns green when Claude has signed in', async () => {
     await renderSetup({ step: 'claude', claude: true });
     expect(await screen.findByLabelText('Claude, Connected')).toBeTruthy();
+  });
+
+  it('Finish still goes Home when the account cannot be read again', async () => {
+    const { calls } = await renderSetup({ step: 'claude', meFailsAfterPost: true });
+    await screen.findByText('4 of 4');
+    expect(screen.getByText('app setup_done false')).toBeTruthy();
+    await press('Finish');
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/'));
+    expect(calls).toContainEqual({ method: 'POST', path: '/api/v1/setup', body: { done: true } });
+    // The server is marked done, so the app says so too and the gate does not send it back.
+    expect(screen.getByText('app setup_done true')).toBeTruthy();
+  });
+
+  it('follows a new step in the link while it is open', async () => {
+    const { rerender } = await renderSetup({ step: 'profile' });
+    await screen.findByText('2 of 4');
+    params.step = 'claude';
+    await rerender();
+    expect(await screen.findByText('4 of 4')).toBeTruthy();
+    params.step = 'phone';
+    await rerender();
+    expect(await screen.findByText('3 of 4')).toBeTruthy();
+  });
+
+  it('sends a file shared during first-run setup to the upload page', async () => {
+    setIncomingFile({ uri: 'file:///inbox/export.csv', name: 'export.csv' });
+    await renderSetup();
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith('/setup-upload'));
+    clearIncomingFile();
+  });
+
+  it('leaves a shared file to the tabs when setup is already done', async () => {
+    setIncomingFile({ uri: 'file:///inbox/export.csv', name: 'export.csv' });
+    await renderSetup({ me: { setup_done: true } });
+    await screen.findByText('1 of 4');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(router.push).not.toHaveBeenCalled();
+    clearIncomingFile();
   });
 
   it('setup from More runs it again without changing done', async () => {
