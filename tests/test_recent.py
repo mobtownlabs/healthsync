@@ -101,6 +101,41 @@ def test_sleep_waiting_before_sync(db):
     assert c["footnote"] == "Waiting for last night"
 
 
+def test_sleep_missing_after_noon(db):
+    seed_oura_nights(last_night=None, earlier=7.33, nights=31)
+    with session_scope() as s:
+        assert recent.sleep_card(s, "today", datetime(2026, 12, 21, 12, 0))["footnote"] == "No sleep recorded last night"
+
+
+def seed_garmin_nights(hours: float, nights: int):
+    today = NOW.date()
+    rows = [{"source": "garmin", "kind": "sleep_daily", "record_id": f"gs{b}", "day": today - timedelta(days=b),
+             "payload": {"sleepTimeSeconds": round(hours * 3600)}} for b in range(nights)]
+    with session_scope() as s:
+        upsert_raw(s, rows)
+
+
+def test_sleep_card_for_a_garmin_only_sleeper(db):
+    seed_garmin_nights(hours=6.5, nights=10)
+    with session_scope() as s:
+        c = recent.sleep_card(s, "today", NOW)
+        nights = recent.timeline(s, NOW - timedelta(days=7), NOW)["sleep"]
+    assert c["cells"][0]["display"] == "6 h 30 m" and c["footnote"].startswith("From Garmin")
+    assert c["cells"][0]["value"] == nights[-1]["hours"]  # card and chart agree
+
+
+def test_empty_garmin_night_does_not_hide_a_phone_night(db):
+    with session_scope() as s:
+        upsert_raw(s, [{"source": "garmin", "kind": "sleep_daily", "record_id": "empty", "day": NOW.date(), "payload": {}}])
+        s.add(PhoneSample(platform="health_connect", external_id="sl-e", type="sleep", start_ts=datetime(2026, 12, 21, 0, 10),
+                          end_ts=datetime(2026, 12, 21, 7, 10), day=NOW.date(), value=400, source_app="a", device="d"))
+    with session_scope() as s:
+        c = recent.sleep_card(s, "today", NOW)
+        n = recent.timeline(s, datetime(2026, 12, 20, 12), NOW)["sleep"]
+    assert c["cells"][0]["display"] == "6 h 40 m" and c["footnote"].startswith("From your phone")
+    assert [x["source"] for x in n] == ["health_connect"]
+
+
 def test_week_moves_the_headline(db):
     seed_glucose(days=31, today_until=NOW)
     with session_scope() as s:
@@ -196,6 +231,14 @@ def test_steps_by_time_needs_seven_days(db):
     assert c["verdict"] is None and c["cells"][0]["note"] == "steps"
 
 
+def test_garmin_steps_footnote_has_sync_time(db):
+    seed_garmin_steps(days=31, steps=9000)
+    with session_scope() as s:
+        s.add(SyncState(source="garmin", last_success=datetime(2026, 12, 21, 13, 5)))
+    with session_scope() as s:
+        assert recent.activity_card(s, "today", NOW)["footnote"] == "Steps from Garmin, synced 1:05 pm"
+
+
 def test_usual_by_time_is_mean_running_total():
     d1, d2 = datetime(2026, 12, 19), datetime(2026, 12, 20)
     totals = {d1.date(): [(d1.replace(hour=8), 100.0), (d1.replace(hour=14), 500.0)],
@@ -277,6 +320,18 @@ def test_unestimated_meals_do_not_lower_the_usual(db):
 # ---------------------------------------------------------------- recent_view
 
 
+def connect(*sources: str):
+    """Save made-up credentials, so the sources count as connected."""
+    from healthsync import tenancy
+
+    store = tenancy.user_token_store()
+    for source in sources:
+        if source == "oura":
+            store.save("oura", {"access_token": "made-up"})
+        elif source == "garmin":
+            store.save("garmin_api_key", {"key": "made-up"})
+
+
 def seed_sync_state(source: str, last_success: datetime):
     with session_scope() as s:
         row = s.query(SyncState).filter_by(source=source).one_or_none()
@@ -323,6 +378,7 @@ def test_summary_while_sleep_is_waiting(db):
 
 
 def test_warning_only_when_a_source_is_failing(db):
+    connect("oura")
     seed_sync_state("oura", datetime(2026, 12, 19, 12))  # midday, so no zone moves it to another day
     with session_scope() as s:
         w = recent.recent_view(s, "today", NOW)["warning"]
@@ -333,6 +389,7 @@ def test_warning_only_when_a_source_is_failing(db):
 
 
 def test_warning_when_the_last_sync_failed(db):
+    connect("garmin")
     with session_scope() as s:
         s.add(SyncState(source="garmin", last_success=NOW - timedelta(hours=1), last_error="token expired"))
     with session_scope() as s:
@@ -340,7 +397,16 @@ def test_warning_when_the_last_sync_failed(db):
     assert w == {"source": "garmin", "text": "Garmin needs fixing. Open Connections to check it."}
 
 
+def test_no_warning_for_a_disconnected_source(db):
+    seed_sync_state("oura", datetime(2026, 12, 1, 12))
+    with session_scope() as s:
+        s.add(SyncState(source="garmin_bp", last_success=NOW - timedelta(hours=1), last_error="signed out"))
+    with session_scope() as s:
+        assert recent.recent_view(s, "today", NOW)["warning"] is None
+
+
 def test_no_warning_while_a_sync_is_busy(db):
+    connect("oura")
     with session_scope() as s:
         s.add(SyncState(source="oura", last_success=NOW - timedelta(days=2), last_error="busy: another sync is running"))
     with session_scope() as s:

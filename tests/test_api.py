@@ -319,6 +319,8 @@ def test_recent_endpoint(web, two_users):
     assert web.get("/api/v1/recent?window=month", headers=h).status_code == 400
     with session_scope() as s:
         s.add(SyncState(source="oura", last_success=datetime(2020, 1, 1)))
+    assert web.get("/api/v1/recent", headers=h).json["warning"] is None  # Oura is not connected
+    tenancy.user_token_store(1).save("oura", {"access_token": "made-up"})
     warning = web.get("/api/v1/recent", headers=h).json["warning"]
     assert warning["source"] == "oura" and warning["text"].startswith("Oura has not synced since Jan 1")
 

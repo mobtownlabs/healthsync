@@ -121,16 +121,16 @@ def hours_text(hours: float) -> str:
 
 def sleep_card(session: Session, window: str, now: datetime) -> dict:
     today = now.date()
-    nights = {date.fromisoformat(r["day"]): r for r in queries.sleep_recovery(session, today - timedelta(days=31), today)
-              if r.get("sleep_hours")}
+    # The same nights the timeline draws, so the card and its chart always agree.
+    nights = {date.fromisoformat(n["day"]): n for n in _nights(session, today - timedelta(days=31), today)}
     waiting = today not in nights
     end = today - timedelta(days=1) if waiting else today
 
     def mean(count: int) -> tuple[float | None, int]:
-        got = [nights[d]["sleep_hours"] for d in (end - timedelta(days=i) for i in range(count)) if d in nights]
+        got = [nights[d]["hours"] for d in (end - timedelta(days=i) for i in range(count)) if d in nights]
         return (statistics.fmean(got) if got else None), len(got)
 
-    last = None if waiting else nights[today]["sleep_hours"]
+    last = None if waiting else nights[today]["hours"]
     three, seven, (usual, usual_n) = mean(3)[0], mean(7)[0], mean(30)
     values = [last, three, seven, usual]
     headline = values[HEADLINE[window]]
@@ -138,22 +138,30 @@ def sleep_card(session: Session, window: str, now: datetime) -> dict:
                if usual_n >= MIN_BASELINE else None)
     cells = [(None if v is None else round(v, 2), hours_text(v) if v is not None else DASH, n)
              for v, n in zip(values, ("", "average", "average", "usual"), strict=True)]
-    series = [[d.isoformat(), nights[d]["sleep_hours"]] for d in sorted(nights) if d > end - timedelta(days=7)]
+    series = [[d.isoformat(), nights[d]["hours"]] for d in sorted(nights) if d > end - timedelta(days=7)]
     return _card("sleep", "Sleep", ["Last night", "3 nights", "7 nights", "30 nights"], cells, window, verdict,
-                 _sleep_footnote(session, nights, waiting, today), series)
+                 _sleep_footnote(session, nights, waiting, now), series)
 
 
-def _sleep_footnote(session: Session, nights: dict, waiting: bool, today: date) -> str:
+NIGHT_LATE = time(12, 0)  # past noon a missing night is missing, not still on its way
+
+
+def _sleep_footnote(session: Session, nights: dict, waiting: bool, now: datetime) -> str:
     if waiting:
-        return "Waiting for last night" if nights else "No sleep data yet"
-    source = nights[today].get("source")
-    text = f"From {SOURCE_NAMES.get(source, source)}"
+        if not nights:
+            return "No sleep data yet"
+        return "No sleep recorded last night" if now.time() >= NIGHT_LATE else "Waiting for last night"
+    source = nights[now.date()]["source"]
+    return _with_sync_time(session, f"From {SOURCE_NAMES.get(source, source)}", source)
+
+
+def _with_sync_time(session: Session, text: str, source: str) -> str:
+    """text, then ", synced 8:01 am" when the source has a last successful sync."""
     from healthsync.timefmt import to_local
 
     for s in queries.sync_status(session):
         if s["source"] == source and s["last_success"]:
-            synced = to_local(datetime.fromisoformat(s["last_success"]))
-            return f"{text}, synced {clock(synced)}"
+            return f"{text}, synced {clock(to_local(datetime.fromisoformat(s['last_success'])))}"
     return text
 
 
@@ -201,6 +209,7 @@ def activity_card(session: Session, window: str, now: datetime) -> dict:
 
     rows = queries.steps(session, today - timedelta(days=30), today)
     daily = {date.fromisoformat(r["day"]): r["steps"] for r in rows}
+    today_source = next((r["source"] for r in rows if r["day"] == today.isoformat()), None)
 
     def mean(count: int) -> tuple[float | None, int]:
         got = [daily[d] for d in (yesterday - timedelta(days=i) for i in range(count)) if d in daily]
@@ -224,10 +233,11 @@ def activity_card(session: Session, window: str, now: datetime) -> dict:
                    if usual_n >= MIN_BASELINE else None)
     series = [[r["day"], r["steps"]] for r in rows if date.fromisoformat(r["day"]) > today - timedelta(days=7)]
     return _card("activity", "Activity", ["Today", "3 days", "7 days", "30 days"], cells, window, verdict,
-                 _activity_footnote(session, todays, now), series)
+                 _activity_footnote(session, todays, now, None if todays else today_source), series)
 
 
-def _activity_footnote(session: Session, todays: list, now: datetime) -> str:
+def _activity_footnote(session: Session, todays: list, now: datetime, daily_source: str | None = None) -> str:
+    """daily_source names where today's total came from when there are no phone samples to time it."""
     today = now.date()
     workouts = [w for w in queries.workouts(session, today, today) if w["day"] == today.isoformat()]
     parts = []
@@ -237,6 +247,8 @@ def _activity_footnote(session: Session, todays: list, now: datetime) -> str:
         parts.append(f"{len(workouts)} workout{'s' if len(workouts) != 1 else ''} today, {names}")
     if todays:
         parts.append(f"Steps as of {clock(max(ts for ts, _ in todays))}")
+    elif daily_source:
+        parts.append(_with_sync_time(session, f"Steps from {SOURCE_NAMES.get(daily_source, daily_source)}", daily_source))
     return ". ".join(parts)
 
 
@@ -338,24 +350,32 @@ def _sentence(clauses: list[str], tail: str, lead: str = "") -> str:
 
 
 def _warning(session: Session, now: datetime) -> dict | None:
-    """The first source that failed its last sync or has gone quiet, in sync_status order."""
+    """The first connected source that failed its last sync or has gone quiet, in sync_status order.
+    A disconnected source keeps its old sync row and says nothing. Credentials are read only when
+    some source looks wrong, since in production each one is a parameter store call."""
+    from healthsync import connections
     from healthsync.timefmt import to_local
 
-    for s in queries.sync_status(session):
+    rows = queries.sync_status(session)
+    connected: dict[str, bool] | None = None
+    for s in rows:
         if (s["last_error"] or "").startswith("busy: "):
             continue  # a sync is running, the next one continues
         last = to_local(datetime.fromisoformat(s["last_success"])) if s["last_success"] else None
-        status = {**s, "last_success": last.replace(tzinfo=None).isoformat() if last else None}
-        level = queries.connection_health(status, True, now)["level"]
+        local = {**s, "last_success": last.replace(tzinfo=None).isoformat() if last else None}
+        level = queries.connection_health(local, True, now)["level"]
         if level == "ok" or (level == "stale" and last is None):
+            continue
+        if connected is None:
+            connected = connections.connected_sources({r["source"]: r for r in rows})
+        if not connected.get(s["source"]):
             continue
         name = SOURCE_NAMES.get(s["source"], s["label"])
         name = name[0].upper() + name[1:]
         if level == "error":
             return {"source": s["source"], "text": f"{name} needs fixing. Open Connections to check it."}
-        if level == "stale" and last is not None:
-            return {"source": s["source"],
-                    "text": f"{name} has not synced since {last:%b} {last.day}. Open Connections to check it."}
+        return {"source": s["source"],
+                "text": f"{name} has not synced since {last:%b} {last.day}. Open Connections to check it."}
     return None
 
 
@@ -427,7 +447,9 @@ def _night(day: date, start: datetime | None, end: datetime | None, hours: float
 
 
 def _nights(session: Session, first: date, last: date) -> list[dict]:
-    """Each night from the best source that has it (SOURCE_PRIORITY["sleep"]), with its bed and wake times."""
+    """Each night from the best source that has it (SOURCE_PRIORITY["sleep"]), with its bed and wake times.
+    A source's night without hours is left out, so an empty row never wins over another source's night.
+    Oura's hours are worked out as queries.sleep_recovery does."""
     by_source: dict[str, dict[str, dict]] = {"oura": {}, "garmin": {}}
     for r in queries._raw(session, "oura", ["sleep"], first, last):
         p = r.payload
@@ -446,7 +468,8 @@ def _nights(session: Session, first: date, last: date) -> list[dict]:
             day: _night(date.fromisoformat(day), min(a for a, _ in n["sessions"]), max(b for _, b in n["sessions"]),
                         round(n["asleep_min"] / 60, 2))
             for day, n in nights.items() if n["sessions"]}
-    return queries._prefer("sleep", by_source)
+    return queries._prefer("sleep", {source: {day: n for day, n in nights.items() if n["hours"]}
+                                     for source, nights in by_source.items()})
 
 
 def timeline(session: Session, start: datetime, end: datetime) -> dict:

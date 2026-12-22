@@ -105,7 +105,8 @@ chart zoomed to 6 hours.
 - Glucose and Sleep also draw a small line on the card (today's readings since midnight, or the
   last 7 nights). Activity and Meals show the ladder only.
 - Each card has a footnote: Glucose "As of 1:35 pm, from your phone"; Sleep "From Oura, synced
-  8:01 am", or before the morning sync "Waiting for last night"; Activity the workouts today and
+  8:01 am", or before the morning sync "Waiting for last night" ("No sleep recorded last night"
+  after noon); Activity the workouts today and
   "Steps as of 1:35 pm"; Meals the biggest rise after a meal today.
 - A "steady" band reuses each measure's band from `HIGHLIGHTS` (2 points for time in range,
   15 minutes for sleep, 7% for steps). Meals use 10%.
@@ -215,8 +216,9 @@ decided.
   changed. The timeline query reads Oura `sleep` rows (`bedtime_start`, `bedtime_end`, the
   `long_sleep` one, with offsets converted to local wall time as `_local_dt` does), Garmin
   `sleep_daily` rows (`sleepStartTimestampLocal`, `sleepEndTimestampLocal`, epoch milliseconds in
-  local time) and phone sleep sessions (`start_ts`, `end_ts`). The night's source is the one
-  `sleep_recovery` chose for that day.
+  local time) and phone sleep sessions (`start_ts`, `end_ts`). The night comes from `_nights` in
+  `recent.py`, in the `SOURCE_PRIORITY["sleep"]` order (Oura, Garmin, the phone), skipping a
+  source's night that has no hours. The Sleep card reads the same nights, so card and chart agree.
 - **Steps, today against usual.** Both the Today cell and its by-this-time usual come from phone
   step samples (summed per app and device, largest kept, as `_phone_totals` does), so they never
   mix sources. The by-this-time usual needs at least 7 baseline days with phone steps; with fewer,
