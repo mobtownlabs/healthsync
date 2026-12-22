@@ -1454,22 +1454,22 @@ STALE_GLUCOSE_DAYS = 7
 # Each highlight: label, unit, how to show the value, the healthy-range metric for its zone,
 # which way is better ("up", "down" or "range": toward the good zone), what counts as no real
 # change (absolute, or relative when rel=True), the recent and baseline windows in days, and
-# where the tile links.
+# where the tile links (a tab and the id of its chart there, which the app and website scroll to).
 HIGHLIGHTS = [
     {"key": "tir", "label": "Glucose in range", "unit": "%", "fmt": "{:.0f}%", "zone": "tir_pct", "better": "up",
-     "steady": 2, "recent": 7, "baseline": 28, "link": "charts/glucose", "change_fmt": "{:.0f} points"},
+     "steady": 2, "recent": 7, "baseline": 28, "link": "charts/glucose#glucose-tir-daily", "change_fmt": "{:.0f} points"},
     {"key": "sleep", "label": "Sleep", "unit": "h", "fmt": "{:.1f} h", "zone": "sleep_hours", "better": "range",
-     "steady": 0.25, "recent": 7, "baseline": 28, "link": "charts/body"},
+     "steady": 0.25, "recent": 7, "baseline": 28, "link": "charts/body#sleep"},
     {"key": "hrv", "label": "HRV", "unit": "ms", "fmt": "{:.0f} ms", "zone": "hrv", "better": "up",
-     "steady": 0.05, "rel": True, "recent": 7, "baseline": 28, "link": "charts/body"},
+     "steady": 0.05, "rel": True, "recent": 7, "baseline": 28, "link": "charts/body#hrv"},
     {"key": "resting_hr", "label": "Resting heart rate", "unit": "bpm", "fmt": "{:.0f} bpm", "zone": "lowest_hr", "better": "down",
-     "steady": 1.5, "recent": 7, "baseline": 28, "link": "charts/body"},
+     "steady": 1.5, "recent": 7, "baseline": 28, "link": "charts/body#resting-hr"},
     {"key": "steps", "label": "Steps", "unit": "steps", "fmt": "{:,.0f}", "zone": "steps", "better": "up",
-     "steady": 0.07, "rel": True, "recent": 7, "baseline": 28, "link": "charts/body"},
+     "steady": 0.07, "rel": True, "recent": 7, "baseline": 28, "link": "charts/body#steps"},
     {"key": "weight", "label": "Weight", "unit": "lb", "fmt": "{:.1f} lb", "zone": "weight_lb", "better": "range",
-     "steady": 0.005, "rel": True, "recent": 7, "baseline": 28, "link": "charts/body", "min_baseline": 1, "stale": 21},
+     "steady": 0.005, "rel": True, "recent": 7, "baseline": 28, "link": "charts/body#weight", "min_baseline": 1, "stale": 21},
     {"key": "systolic", "label": "Blood pressure (systolic)", "unit": "mmHg", "fmt": "{:.0f} mmHg", "zone": "systolic", "better": "down",
-     "steady": 3, "recent": 30, "baseline": 90, "link": "charts/body", "min_baseline": 1, "stale": 45},
+     "steady": 3, "recent": 30, "baseline": 90, "link": "charts/body#bp-systolic", "min_baseline": 1, "stale": 45},
 ]
 HIGHLIGHT_STALE_DAYS = 10  # older than this, a metric shows as "no recent data" (unless it sets its own "stale")
 

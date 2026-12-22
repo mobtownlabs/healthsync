@@ -401,3 +401,16 @@ def test_weekly_charts_are_marked(db):
         specs = {c["id"]: c for c in charts.build(s, "glucose")}
     assert specs["glucose-weekly"]["x"]["period"] == "week"
     assert "period" not in specs["glucose-tir-daily"]["x"]
+
+
+def test_every_home_tile_links_to_a_chart_on_its_tab(db):
+    """A tile's link is tab#chart-id, and that chart is on that tab, so the app and website scroll to it."""
+    from healthsync import queries
+    from tests import app_chart_fixtures
+
+    app_chart_fixtures.seed()
+    tabs = app_chart_fixtures.build_all()
+    for h in queries.HIGHLIGHTS:
+        section, _, anchor = h["link"].partition("#")
+        tab = section.removeprefix("charts/")
+        assert anchor in {c.get("id") for c in tabs[tab]}, h["key"]

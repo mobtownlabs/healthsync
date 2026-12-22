@@ -487,7 +487,7 @@ class HighlightMetric(BaseModel):
     key: str = Field(description="tir, sleep, hrv, resting_hr, steps, weight or systolic")
     label: str
     unit: str
-    link: str = Field(description="Where the tile leads, for example charts/glucose or charts/body")
+    link: str = Field(description="Where the tile leads, a tab and the id of its chart there, for example charts/body#hrv")
     value: float | None = Field(description="Average over the recent window, or null with no recent data")
     baseline: float | None = Field(description="Average over the baseline window just before it")
     change: float | None

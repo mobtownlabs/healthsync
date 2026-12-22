@@ -620,7 +620,8 @@ def create_app() -> Flask:
     def home():
         with session_scope() as s:
             d = queries.dashboard(s)
-        links = {"charts/glucose": url_for("charts_page", tab="glucose"), "charts/body": url_for("charts_page", tab="body")}
+        links = {h["link"]: url_for("charts_page", tab=h["link"].split("/")[1].split("#")[0]) + "#" + h["link"].split("#")[1]
+                 for h in queries.HIGHLIGHTS}
         return render(
             HOME,
             h=d["highlights"],
