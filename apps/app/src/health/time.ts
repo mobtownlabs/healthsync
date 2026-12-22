@@ -31,3 +31,38 @@ export function withOffset(instant: string | number, offset?: ZoneOffset): strin
     `${sign}${pad(abs / 3600)}:${pad((abs % 3600) / 60)}`
   );
 }
+
+/**
+ * The zone's offset from UTC at that instant, for records that name an IANA zone instead of an
+ * offset (Apple Health). Undefined for a missing or unknown zone, so withOffset falls back to the
+ * device's own offset.
+ */
+export function zoneOffsetAt(timeZone: string | undefined, ms: number): ZoneOffset {
+  if (!timeZone) return undefined;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      second: 'numeric',
+    }).formatToParts(new Date(ms));
+    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+    const wall = Date.UTC(
+      get('year'),
+      get('month') - 1,
+      get('day'),
+      get('hour'),
+      get('minute'),
+      get('second'),
+    );
+    if (Number.isNaN(wall)) return undefined;
+    // Whole seconds only, so a record with milliseconds does not shift the offset.
+    return { totalSeconds: Math.round((wall - Math.floor(ms / 1000) * 1000) / 1000) };
+  } catch {
+    return undefined;
+  }
+}

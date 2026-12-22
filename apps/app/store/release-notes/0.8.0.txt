@@ -1,0 +1,1 @@
+Health Connect sync now belongs to the account signed in, and pauses quietly if the phone locks during a sync. The 7 to 9 hour band on the sleep chart is easier to see in dark mode. healthsync is also coming to iPhone, reading Apple Health.

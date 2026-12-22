@@ -1,6 +1,6 @@
 import { mapRecord, exerciseName, mapHeartRate } from '@/health/mapping';
 import type { HcRecordType } from '@/health/catalog';
-import { withOffset } from '@/health/time';
+import { withOffset, zoneOffsetAt } from '@/health/time';
 
 // Made-up records in the shapes react-native-health-connect returns.
 const EST = { id: '-05:00', totalSeconds: -5 * 3600 };
@@ -174,7 +174,52 @@ const cases: [HcRecordType, Record<string, unknown>, Record<string, unknown>][] 
   ],
 ];
 
+describe('zoneOffsetAt', () => {
+  it('gives the offset of a named zone, with summer time', () => {
+    expect(zoneOffsetAt('America/New_York', Date.UTC(2026, 11, 5, 12))).toEqual({
+      totalSeconds: -18000,
+    });
+    expect(zoneOffsetAt('America/New_York', Date.UTC(2026, 6, 5, 12))).toEqual({
+      totalSeconds: -14400,
+    });
+  });
+
+  it('is undefined for a missing or unknown zone', () => {
+    expect(zoneOffsetAt('Not/AZone', 0)).toBeUndefined();
+    expect(zoneOffsetAt(undefined, 0)).toBeUndefined();
+  });
+});
+
 describe('mapRecord', () => {
+  it('sends SDNN as hrv_sdnn and RMSSD as hrv_rmssd', () => {
+    const base = {
+      time: '2026-12-05T08:00:00Z',
+      zoneOffset: EST,
+      metadata: meta('x'),
+      heartRateVariabilityMillis: 48.2,
+    };
+    expect(mapRecord('HeartRateVariabilityRmssd', { ...base, measure: 'sdnn' })[0]).toMatchObject({
+      type: 'hrv_sdnn',
+      value: 48.2,
+      unit: 'ms',
+    });
+    expect(mapRecord('HeartRateVariabilityRmssd', base)[0]?.type).toBe('hrv_rmssd');
+  });
+
+  it("uses a workout's own totals and activity", () => {
+    const [s] = mapRecord('ExerciseSession', {
+      startTime: '2026-12-05T12:00:00Z',
+      endTime: '2026-12-05T13:00:00Z',
+      startZoneOffset: EST,
+      endZoneOffset: EST,
+      metadata: meta('w9'),
+      exerciseType: 0,
+      activity: 'running',
+      totals: { energyKcal: 410, distanceMeters: 6200 },
+    });
+    expect(s).toMatchObject({ activity: 'running', values: { energy: 410, distance: 6.2 } });
+  });
+
   it.each(cases)('maps %s', (type, record, expected) => {
     const [sample, ...rest] = mapRecord(type, record);
     expect(rest).toHaveLength(0);

@@ -117,6 +117,24 @@ scripts/android-e2e/health-writer/build.sh health-writer.apk
 python scripts/android-e2e/signed_in_test.py app-release.apk health-writer.apk
 ```
 
+### iPhone simulator test
+
+The iOS workflow (`.github/workflows/ios.yml`) builds a Release app for the iPhone simulator on a GitHub macOS runner, with no EAS build and no Apple account. It is signed ad hoc, which the simulator accepts. It runs on every pull request that changes the app, and by hand from the Actions tab.
+
+- `scripts/ios-e2e/entitlements.py` fails the run when the built app lacks the HealthKit entitlement, which HealthKit needs even on a simulator.
+- `scripts/ios-e2e/run.sh` boots the newest iPhone simulator, starts the same test server as the Android test (`scripts/android-e2e/server.py`, made-up data) and runs the Maestro flow `scripts/ios-e2e/signed-in.yaml`.
+- The flow signs in through the system's sign-in sheet, checks Connections shows Apple Health and not Health Connect, connects Apple Health through Apple's sheet and waits for the first sync.
+- `scripts/ios-e2e/check_server.py` then checks the server has the app's sign-in and a batch from Apple Health. The simulator's Health store is empty, so that first batch is empty, which still marks Apple Health synced.
+
+The run's `ios-test` artifact has the screenshots, Maestro's output, the server's log and the build log, plus the screen and the app's log when a step fails. It is public, so use made-up data only. The flow matches text, so changing a title or a button it uses needs a change in `signed-in.yaml`.
+
+On a Mac with Xcode, from this folder, build as the workflow does (`EXPO_PUBLIC_API_URL=http://localhost:8099` and `HEALTHSYNC_ALLOW_HTTP_FOR_TESTS=1`), then
+
+```bash
+pip install -e "../..[dev]"
+scripts/ios-e2e/run.sh ios/build/Build/Products/Release-iphonesimulator/healthsync.app
+```
+
 ## API types
 
 `src/api/schema.ts` is generated from `apps/api/openapi.json` with openapi-typescript. When the server's API changes, run `healthsync openapi` at the repository root, then:

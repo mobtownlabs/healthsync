@@ -206,7 +206,7 @@ export function SleepNights({
               width={plotW}
               height={sy(HEALTHY.lo) - sy(HEALTHY.hi)}
               fill={zone.color}
-              fillOpacity={zone.opacity}
+              fillOpacity={zone.opacity * 1.6}
             />
             {yticks.map((t) => (
               <G key={t}>
@@ -239,6 +239,20 @@ export function SleepNights({
                 bottom={bottom}
                 sy={sy}
                 colors={colors}
+              />
+            ))}
+            {/* The bars cover the band, so its edges are drawn over them. */}
+            {[HEALTHY.lo, HEALTHY.hi].map((h) => (
+              <Line
+                key={h}
+                testID={`sleep-band-edge-${h}`}
+                x1={left}
+                x2={left + plotW}
+                y1={sy(h)}
+                y2={sy(h)}
+                stroke={zone.color}
+                strokeWidth={1.5}
+                strokeDasharray="4 3"
               />
             ))}
             {xticks.map((t) => (

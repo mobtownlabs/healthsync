@@ -8,6 +8,7 @@ import { createApiClient } from '@/api/client';
 import { AuthProvider, useAuth } from '@/auth/AuthProvider';
 import { Session } from '@/auth/session';
 import { memoryBackend, TokenStore } from '@/auth/tokenStore';
+import { setHealthConnectDeps, type HealthConnectDeps } from '@/health/service';
 import { clearIncomingFile, setIncomingFile } from '@/lib/incomingFile';
 import { moreItems } from '@/screens/MoreScreen';
 import SetupScreen from '@/screens/SetupScreen';
@@ -72,6 +73,17 @@ function connections(claude: boolean) {
 }
 
 const os = Platform.OS;
+
+/** The phone health store this device has, as the service reports it. */
+function phoneStore(platform: 'apple_health' | 'health_connect', supported: boolean) {
+  setHealthConnectDeps({
+    native: {
+      supported,
+      platform,
+      name: platform === 'apple_health' ? 'Apple Health' : 'Health Connect',
+    },
+  } as unknown as HealthConnectDeps);
+}
 
 /** What the root layout's gate reads. */
 function SetupDoneProbe() {
@@ -159,6 +171,7 @@ describe('SetupScreen', () => {
   beforeEach(() => jest.clearAllMocks());
   afterEach(() => {
     Platform.OS = os;
+    setHealthConnectDeps(null);
   });
 
   it('walks the four screens with Next and shows 1 of 4 to 4 of 4', async () => {
@@ -276,6 +289,7 @@ describe('SetupScreen', () => {
 
   it('Connect your data puts Health Connect first on Android', async () => {
     Platform.OS = 'android';
+    phoneStore('health_connect', true);
     await renderSetup({ step: 'source' });
     await screen.findByText('Health Connect card');
     const order = ['Health Connect card', 'Oura', 'Garmin', 'Upload a Clarity file'];
@@ -286,15 +300,25 @@ describe('SetupScreen', () => {
     expect(screen.getByLabelText('Connect with Strava')).toBeTruthy();
   });
 
-  it('Connect your data hides Health Connect on web', async () => {
+  it('Connect your data hides the phone health card where there is no phone store', async () => {
     Platform.OS = 'web';
+    phoneStore('health_connect', false);
     await renderSetup({ step: 'source' });
     await screen.findByText('Oura');
     expect(screen.queryByText('Health Connect card')).toBeNull();
   });
 
+  it('offers Apple Health in the source step on iPhone', async () => {
+    Platform.OS = 'ios';
+    phoneStore('apple_health', true);
+    await renderSetup({ step: 'source' });
+    expect(await screen.findByText('Health Connect card')).toBeTruthy();
+    expect(screen.getByText('Oura')).toBeTruthy();
+  });
+
   it('opens the source step for the phone item', async () => {
     Platform.OS = 'android';
+    phoneStore('health_connect', true);
     await renderSetup({ step: 'phone' });
     await screen.findByText('3 of 4');
     expect(await screen.findByText('Health Connect card')).toBeTruthy();

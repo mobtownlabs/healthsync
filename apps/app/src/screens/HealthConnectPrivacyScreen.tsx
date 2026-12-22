@@ -1,21 +1,26 @@
 import { router } from 'expo-router';
-import { Platform, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { AppText, Button, Card, Screen } from '@/components/ui';
 import { HC_DATA_TYPES } from '@/health/catalog';
-import { openHealthConnectSettings } from '@/health/service';
+import { HK_READ_TYPES } from '@/health/hk/catalog';
+import { openHealthConnectSettings, phoneHealth } from '@/health/service';
 import { space } from '@/theme';
 
 /**
- * Why healthsync reads each Health Connect data type. Health Connect opens this screen from its
- * permission dialog ("privacy policy") and from Android's permission usage settings, through the
- * intents in plugins/with-incoming-intents.js. It opens signed in or out.
+ * Why healthsync reads each data type, for Apple Health on an iPhone and Health Connect on
+ * Android. Health Connect opens this screen from its permission dialog ("privacy policy") and from
+ * Android's permission usage settings, through the intents in plugins/with-incoming-intents.js.
+ * It opens signed in or out.
  */
 export default function HealthConnectPrivacyScreen() {
+  const iphone = phoneHealth().platform === 'apple_health';
+  const name = iphone ? 'Apple Health' : 'Health Connect';
+  const types = iphone ? HK_READ_TYPES : HC_DATA_TYPES;
   return (
     <Screen
-      title="Health Connect and your privacy"
-      subtitle="healthsync only reads from Health Connect. It never writes, changes or deletes anything there."
+      title={`${name} and your privacy`}
+      subtitle={`healthsync only reads from ${name}. It never writes, changes or deletes anything there.`}
     >
       <Card>
         <AppText variant="subheading">What healthsync does with it</AppText>
@@ -26,14 +31,14 @@ export default function HealthConnectPrivacyScreen() {
           from Profile at any time.
         </AppText>
         <AppText>
-          healthsync reads the last 30 days when you connect (90 if you allow past data), then only
-          what is new, when you open the app and about every 3 hours in the background if you allow
-          it.
+          {iphone
+            ? 'healthsync reads the last 90 days when you connect, then only what is new, when you open the app and in the background when Apple Health has new data.'
+            : 'healthsync reads the last 30 days when you connect (90 if you allow past data), then only what is new, when you open the app and about every 3 hours in the background if you allow it.'}
         </AppText>
       </Card>
       <Card>
         <AppText variant="subheading">What it reads and why</AppText>
-        {HC_DATA_TYPES.map((t) => (
+        {types.map((t) => (
           <View key={t.recordType} style={styles.item}>
             <AppText bold>{t.label}</AppText>
             <AppText variant="small" tone="secondary">
@@ -41,24 +46,29 @@ export default function HealthConnectPrivacyScreen() {
             </AppText>
           </View>
         ))}
-        <View style={styles.item}>
-          <AppText bold>Past data</AppText>
-          <AppText variant="small" tone="secondary">
-            Up to 90 days from before you connected, so your charts start full.
-          </AppText>
-        </View>
-        <View style={styles.item}>
-          <AppText bold>Background access</AppText>
-          <AppText variant="small" tone="secondary">
-            Lets healthsync sync about every 3 hours without being opened.
-          </AppText>
-        </View>
+        {iphone ? null : (
+          <>
+            <View style={styles.item}>
+              <AppText bold>Past data</AppText>
+              <AppText variant="small" tone="secondary">
+                Up to 90 days from before you connected, so your charts start full.
+              </AppText>
+            </View>
+            <View style={styles.item}>
+              <AppText bold>Background access</AppText>
+              <AppText variant="small" tone="secondary">
+                Lets healthsync sync about every 3 hours without being opened.
+              </AppText>
+            </View>
+          </>
+        )}
       </Card>
       <Card>
         <AppText variant="subheading">Your choice</AppText>
         <AppText>
-          Every type is optional. Allow only what you want, and change it any time in Health
-          Connect. To stop syncing, tap Disconnect on the Connections screen.
+          {iphone
+            ? 'Every type is optional. Allow only what you want, and change it any time in Settings, then Health, then Data Access and Devices, then healthsync. To stop syncing, tap Disconnect on the Connections screen.'
+            : 'Every type is optional. Allow only what you want, and change it any time in Health Connect. To stop syncing, tap Disconnect on the Connections screen.'}
         </AppText>
         <View style={styles.row}>
           <Button
@@ -66,7 +76,7 @@ export default function HealthConnectPrivacyScreen() {
             variant="secondary"
             onPress={() => router.push('/legal/privacy')}
           />
-          {Platform.OS === 'android' ? (
+          {phoneHealth().platform === 'health_connect' && phoneHealth().supported ? (
             <Button
               title="Health Connect settings"
               variant="secondary"

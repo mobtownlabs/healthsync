@@ -7,10 +7,12 @@ import { HC_MANIFEST_PERMISSIONS } from '@/health/catalog';
 import type { HealthConnectReader } from '@/health/engine';
 import type { HcGrants, HealthConnectNative } from '@/health/native.types';
 import {
+  accountFrom,
   BACKGROUND_RUN_MS,
   connectHealthConnect,
   disconnectHealthConnect,
   getLiveState,
+  phoneHealth,
   PROGRESS_EVERY_MS,
   REQUEST_LIMIT_MS,
   setHealthConnectDeps,
@@ -27,8 +29,16 @@ const { addIncomingIntents } = require('../../plugins/with-incoming-intents');
 const { addOptionalCamera } = require('../../plugins/with-optional-camera');
 
 const NOW = Date.UTC(2026, 11, 8, 12, 0);
+const DAY = 86_400_000;
 
-function setup(grants: HcGrants, opts: { signedIn?: boolean } = {}) {
+function setup(
+  grants: HcGrants,
+  opts: {
+    signedIn?: boolean;
+    platform?: 'apple_health' | 'health_connect';
+    name?: 'Apple Health' | 'Health Connect';
+  } = {},
+) {
   const reader: HealthConnectReader = {
     readRecords: jest.fn(async () => ({ records: [] })),
     getChanges: jest.fn(async () => ({
@@ -42,6 +52,8 @@ function setup(grants: HcGrants, opts: { signedIn?: boolean } = {}) {
   };
   const native: HealthConnectNative = {
     supported: true,
+    platform: opts.platform ?? 'health_connect',
+    name: opts.name ?? 'Health Connect',
     availability: jest.fn(async () => 'available' as const),
     initialize: jest.fn(async () => true),
     requestPermissions: jest.fn(async () => grants),
@@ -65,21 +77,25 @@ function setup(grants: HcGrants, opts: { signedIn?: boolean } = {}) {
   const storage = new HealthConnectStorage(memoryBackend());
   const clock = { now: NOW };
   const pace: { minutes: number | null } = { minutes: null };
+  /** Who is signed in: their account id, or null when no one is. */
+  const who: { account: string | null } = { account: opts.signedIn === false ? null : '1' };
   const deps: HealthConnectDeps = {
     native,
     storage,
     api: () => ({ POST }) as never,
-    signedIn: async () => opts.signedIn ?? true,
+    signedIn: async () => who.account !== null,
+    account: jest.fn(async () => who.account),
     appVersion: '0.2.0',
     registerBackground: jest.fn(async (minutes: number) => {
       pace.minutes = minutes;
     }),
     backgroundEvery: async () => pace.minutes,
     unregisterBackground: jest.fn(async () => undefined),
+    runsInBackground: (reason) => reason === 'background',
     now: () => clock.now,
   };
   setHealthConnectDeps(deps);
-  return { deps, native, storage, POST, clock, pace, reader };
+  return { deps, native, storage, POST, clock, pace, reader, who };
 }
 
 afterEach(() => setHealthConnectDeps(null));
@@ -104,6 +120,48 @@ describe('Health Connect service', () => {
       }),
     );
     expect((await storage.lastReport())?.finishedAt).toBe(NOW);
+  });
+
+  it('phoneHealth follows the native module', () => {
+    setup(ALL, { platform: 'apple_health', name: 'Apple Health' });
+    expect(phoneHealth()).toEqual({
+      supported: true,
+      platform: 'apple_health',
+      name: 'Apple Health',
+    });
+  });
+
+  it('an iPhone sync sends apple_health and reads 90 days back', async () => {
+    const { storage, POST, reader } = setup(
+      { types: ['Steps'], background: true, history: null },
+      { platform: 'apple_health', name: 'Apple Health' },
+    );
+    await storage.setEnabled(true);
+    await syncHealthConnect('manual');
+    expect(POST).toHaveBeenCalledWith(
+      '/api/v1/ingest',
+      expect.objectContaining({ body: expect.objectContaining({ platform: 'apple_health' }) }),
+    );
+    expect((reader.readRecords as jest.Mock).mock.calls[0][1]).toBe(NOW - 90 * DAY);
+  });
+
+  it('names the platform in the unreadable-data error', async () => {
+    const { storage, reader } = setup(
+      { types: ['Steps'], background: true, history: null },
+      { platform: 'apple_health', name: 'Apple Health' },
+    );
+    await storage.setEnabled(true);
+    (reader.readRecords as jest.Mock).mockRejectedValue(new Error('denied'));
+    const { report } = await syncHealthConnect('manual');
+    expect(report?.error).toContain('Apple Health');
+    expect(report?.error).not.toContain('Health Connect');
+  });
+
+  it("skips with the platform's name when it does not start", async () => {
+    const { native, storage } = setup(ALL, { platform: 'apple_health', name: 'Apple Health' });
+    await storage.setEnabled(true);
+    (native.initialize as jest.Mock).mockResolvedValue(false);
+    expect((await syncHealthConnect('manual')).skipped).toBe('Apple Health did not start.');
   });
 
   it('switches nothing on when nothing was allowed', async () => {
@@ -177,6 +235,111 @@ describe('Health Connect service', () => {
     expect(await storage.get('Steps')).toBeNull();
     expect(deps.unregisterBackground).toHaveBeenCalled();
     expect((await syncHealthConnect('manual')).skipped).toMatch(/not connected/);
+  });
+});
+
+describe("the phone's health data belongs to the account signed in", () => {
+  const read = (reader: HealthConnectReader) => (reader.readRecords as jest.Mock).mock.calls.length;
+
+  it('the same person keeps their place across signing out and in, with no second backfill', async () => {
+    const { storage, POST, reader, who } = setup(ALL);
+    await connectHealthConnect();
+    await syncHealthConnect('connect');
+    const backfill = read(reader);
+    expect(backfill).toBeGreaterThan(0);
+    const steps = await storage.get('Steps');
+
+    who.account = null; // signed out
+    expect((await syncHealthConnect('manual')).skipped).toBe('Sign in to sync.');
+    expect(POST).toHaveBeenCalledTimes(1);
+    expect(await storage.get('Steps')).toEqual(steps);
+
+    who.account = '1';
+    const { report } = await syncHealthConnect('manual');
+    expect(report?.byType.Steps?.mode).toBe('changes');
+    expect(read(reader)).toBe(backfill);
+    expect(await storage.isEnabled()).toBe(true);
+  });
+
+  it('someone else who signs in starts over, and connecting reads their 90 days', async () => {
+    const { storage, POST, reader, who } = setup(ALL);
+    await connectHealthConnect();
+    await syncHealthConnect('connect');
+    expect(POST).toHaveBeenCalledTimes(1);
+
+    who.account = '2';
+    expect((await syncHealthConnect('open')).skipped).toBe('Health Connect is not connected.');
+    expect(POST).toHaveBeenCalledTimes(1); // nothing of this phone went to the second account
+    expect(await storage.isEnabled()).toBe(false);
+    expect(await storage.get('Steps')).toBeNull();
+    expect(await storage.get('Weight')).toBeNull();
+    expect(await storage.lastReport()).toBeNull();
+
+    (reader.readRecords as jest.Mock).mockClear();
+    await connectHealthConnect();
+    const { report } = await syncHealthConnect('connect');
+    expect(report?.byType.Steps?.mode).toBe('backfill');
+    expect((reader.readRecords as jest.Mock).mock.calls[0][1]).toBe(NOW - 90 * DAY);
+
+    // And the first person, back on this phone, starts over too.
+    who.account = '1';
+    expect((await syncHealthConnect('manual')).skipped).toMatch(/not connected/);
+    expect(await storage.get('Steps')).toBeNull();
+  });
+
+  it("connecting as someone else forgets the last person's place, Change permissions keeps one's own", async () => {
+    const { storage, who } = setup(ALL);
+    await connectHealthConnect();
+    await syncHealthConnect('connect');
+    const steps = await storage.get('Steps');
+    await connectHealthConnect(); // Change permissions
+    expect(await storage.get('Steps')).toEqual(steps);
+
+    who.account = '2';
+    await connectHealthConnect();
+    expect(await storage.get('Steps')).toBeNull();
+    expect(await storage.isEnabled()).toBe(true);
+  });
+
+  it('sends nothing when it cannot tell who is signed in', async () => {
+    const { deps, storage, POST } = setup(ALL);
+    await connectHealthConnect();
+    (deps.account as jest.Mock).mockRejectedValueOnce(new ApiError('Offline', 0, 'offline'));
+    expect((await syncHealthConnect('manual')).skipped).toBe(
+      'Could not check which account is signed in. The next sync tries again.',
+    );
+    expect(POST).not.toHaveBeenCalled();
+    expect(await storage.isEnabled()).toBe(true);
+  });
+
+  it('a phone that synced before accounts were recorded keeps its place for the person signed in', async () => {
+    const { storage, reader, who } = setup(ALL);
+    await storage.setEnabled(true);
+    await storage.set('Steps', { token: 'tok', syncedAt: NOW - DAY });
+    await storage.set('Weight', { token: 'tok', syncedAt: NOW - DAY });
+    const { report } = await syncHealthConnect('manual');
+    expect(report?.byType.Steps?.mode).toBe('changes');
+    expect(read(reader)).toBe(0);
+
+    who.account = '2';
+    expect((await syncHealthConnect('manual')).skipped).toMatch(/not connected/);
+    expect(await storage.get('Steps')).toBeNull();
+  });
+
+  it('asks the server who is signed in once per access token', async () => {
+    let token: string | null = 'a1';
+    const me = jest.fn(async () => ({ id: 7 }));
+    const account = accountFrom(async () => token, me);
+    expect(await account()).toBe('7');
+    expect(await account()).toBe('7');
+    expect(me).toHaveBeenCalledTimes(1);
+    token = 'a2'; // refreshed, or someone else signed in
+    me.mockResolvedValueOnce({ id: 8 });
+    expect(await account()).toBe('8');
+    expect(me).toHaveBeenCalledTimes(2);
+    token = null;
+    expect(await account()).toBeNull();
+    expect(me).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -338,7 +501,7 @@ class MainActivity : ReactActivity() {
 describe('app.config.ts', () => {
   it('declares exactly the Health Connect read permissions in the catalog', () => {
     const config = appConfig({ config: {} } as never);
-    expect(config.version).toBe('0.7.1');
+    expect(config.version).toBe('0.8.0');
     // R8 strips a constructor WorkManager needs at startup (see app.config.ts).
     expect(config.plugins).toContainEqual([
       'expo-build-properties',
@@ -360,6 +523,36 @@ describe('app.config.ts', () => {
         microphonePermission: false,
       },
     ]);
+  });
+
+  it('reads Apple Health, never writes, with background delivery', () => {
+    const { plugins = [], ios } = appConfig({ config: {} } as never);
+    const hk = plugins.find(
+      (p) => Array.isArray(p) && p[0] === '@kingstinct/react-native-healthkit',
+    );
+    expect(hk).toBeDefined();
+    const opts = (hk as [string, Record<string, unknown>])[1];
+    expect(opts.NSHealthUpdateUsageDescription).toBe(false);
+    expect(opts.background).toBe(true);
+    expect(String(opts.NSHealthShareUsageDescription)).toMatch(/^healthsync reads/);
+    expect(String(opts.NSHealthShareUsageDescription)).not.toMatch(/:| -- /);
+    expect(JSON.stringify(ios?.infoPlist ?? {})).not.toContain('NSHealthUpdateUsageDescription');
+    expect(plugins).toContain('expo-background-task');
+  });
+
+  it('allows plain http to this machine on iPhone only for the test build', () => {
+    const plain = appConfig({ config: {} } as never);
+    expect(plain.ios?.infoPlist?.NSAppTransportSecurity).toBeUndefined();
+    process.env.HEALTHSYNC_ALLOW_HTTP_FOR_TESTS = '1';
+    try {
+      const test = appConfig({ config: {} } as never);
+      expect(test.ios?.infoPlist?.NSAppTransportSecurity).toEqual({
+        NSAllowsArbitraryLoads: false,
+        NSAllowsLocalNetworking: true,
+      });
+    } finally {
+      delete process.env.HEALTHSYNC_ALLOW_HTTP_FOR_TESTS;
+    }
   });
 
   it('does not require a camera', () => {

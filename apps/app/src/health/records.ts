@@ -34,11 +34,22 @@ export type HeartRateRecord = Interval & {
   samples: { time: string; beatsPerMinute: number }[];
 };
 export type RestingHeartRateRecord = Instant & { beatsPerMinute: number };
-export type HrvRecord = Instant & { heartRateVariabilityMillis: number };
+export type HrvRecord = Instant & {
+  heartRateVariabilityMillis: number;
+  /** rmssd (Health Connect, the default) or sdnn (Apple Health). */
+  measure?: 'rmssd' | 'sdnn';
+};
 export type SleepRecord = Interval & {
   stages?: { startTime: string; endTime: string; stage: number }[];
 };
-export type ExerciseRecord = Interval & { exerciseType: number; title?: string };
+export type ExerciseRecord = Interval & {
+  exerciseType: number;
+  title?: string;
+  /** The workout's name when the source has its own list, used instead of exerciseType's. */
+  activity?: string;
+  /** Distance and energy the record carries itself, so the reader need not add them up. */
+  totals?: WorkoutTotals;
+};
 export type WeightRecord = Instant & { weight: MassValue };
 export type BodyFatRecord = Instant & { percentage: number };
 export type LeanBodyMassRecord = Instant & { mass: MassValue };

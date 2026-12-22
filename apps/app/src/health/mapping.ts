@@ -263,9 +263,10 @@ export function mapRestingHeartRate(r: RestingHeartRateRecord): Sample[] {
   return one(instantSample('resting_heart_rate', r, r.beatsPerMinute, 'bpm'));
 }
 
-/** Health Connect's heart rate variability is RMSSD, kept apart from Apple's SDNN. */
+/** Health Connect's heart rate variability is RMSSD, Apple's is SDNN. They are kept apart. */
 export function mapHrv(r: HrvRecord): Sample[] {
-  return one(instantSample('hrv_rmssd', r, r.heartRateVariabilityMillis, 'ms'));
+  const type = r.measure === 'sdnn' ? 'hrv_sdnn' : 'hrv_rmssd';
+  return one(instantSample(type, r, r.heartRateVariabilityMillis, 'ms'));
 }
 
 export function mapSleep(r: SleepRecord): Sample[] {
@@ -297,7 +298,8 @@ export function exerciseName(exerciseType: number): string {
   return EXERCISE_TYPES[exerciseType] ?? 'other_workout';
 }
 
-export function mapExercise(r: ExerciseRecord, totals: WorkoutTotals = {}): Sample[] {
+export function mapExercise(r: ExerciseRecord, given: WorkoutTotals = {}): Sample[] {
+  const totals = r.totals ?? given;
   const id = recordId(r.metadata);
   if (!id) return [];
   const values: Record<string, number> = {};
@@ -316,7 +318,7 @@ export function mapExercise(r: ExerciseRecord, totals: WorkoutTotals = {}): Samp
       type: 'workout',
       external_id: id,
       ...intervalTimes(r),
-      activity: exerciseName(r.exerciseType),
+      activity: r.activity ?? exerciseName(r.exerciseType),
       values: hasValues ? values : null,
       units: hasValues ? units : null,
       ...origin(r.metadata),

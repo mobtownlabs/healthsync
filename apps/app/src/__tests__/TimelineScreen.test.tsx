@@ -297,6 +297,13 @@ describe('TimelineScreen', () => {
     }
   });
 
+  it('marks the 7 and 9 hour edges over the bars, so the band shows in dark mode', async () => {
+    await renderTimeline('sleep', 'today');
+    await screen.findByTestId('sleep-nights');
+    expect(screen.getByTestId('sleep-band-edge-7')).toBeTruthy();
+    expect(screen.getByTestId('sleep-band-edge-9')).toBeTruthy();
+  });
+
   it('a night with no light sleep is still rounded at its top', async () => {
     extraLayers = {
       sleep: [
