@@ -20,9 +20,11 @@ appId: ai.greenmountainsystems.healthsync
 - inputText: 'made up test passphrase'
 # Return submits the form, so the page's button need not be told apart from the app's own Sign in.
 - pressKey: Enter
+# While the sign-in sheet closes, one Maestro read of the screen can hang for about 90 s (its
+# query of the closing Safari view times out), so the wait outlasts one such read.
 - extendedWaitUntil:
     visible: 'Hello, Testy'
-    timeout: 60000
+    timeout: 180000
 - takeScreenshot: home
 
 # The Apple Health card, and no Health Connect on an iPhone. iOS reads a pressable row or tab as
