@@ -11,6 +11,7 @@ import {
   connectHealthConnect,
   disconnectHealthConnect,
   getLiveState,
+  phoneHealth,
   PROGRESS_EVERY_MS,
   REQUEST_LIMIT_MS,
   setHealthConnectDeps,
@@ -27,8 +28,16 @@ const { addIncomingIntents } = require('../../plugins/with-incoming-intents');
 const { addOptionalCamera } = require('../../plugins/with-optional-camera');
 
 const NOW = Date.UTC(2026, 11, 8, 12, 0);
+const DAY = 86_400_000;
 
-function setup(grants: HcGrants, opts: { signedIn?: boolean } = {}) {
+function setup(
+  grants: HcGrants,
+  opts: {
+    signedIn?: boolean;
+    platform?: 'apple_health' | 'health_connect';
+    name?: 'Apple Health' | 'Health Connect';
+  } = {},
+) {
   const reader: HealthConnectReader = {
     readRecords: jest.fn(async () => ({ records: [] })),
     getChanges: jest.fn(async () => ({
@@ -42,6 +51,8 @@ function setup(grants: HcGrants, opts: { signedIn?: boolean } = {}) {
   };
   const native: HealthConnectNative = {
     supported: true,
+    platform: opts.platform ?? 'health_connect',
+    name: opts.name ?? 'Health Connect',
     availability: jest.fn(async () => 'available' as const),
     initialize: jest.fn(async () => true),
     requestPermissions: jest.fn(async () => grants),
@@ -104,6 +115,36 @@ describe('Health Connect service', () => {
       }),
     );
     expect((await storage.lastReport())?.finishedAt).toBe(NOW);
+  });
+
+  it('phoneHealth follows the native module', () => {
+    setup(ALL, { platform: 'apple_health', name: 'Apple Health' });
+    expect(phoneHealth()).toEqual({
+      supported: true,
+      platform: 'apple_health',
+      name: 'Apple Health',
+    });
+  });
+
+  it('an iPhone sync sends apple_health and reads 90 days back', async () => {
+    const { storage, POST, reader } = setup(
+      { types: ['Steps'], background: true, history: null },
+      { platform: 'apple_health', name: 'Apple Health' },
+    );
+    await storage.setEnabled(true);
+    await syncHealthConnect('manual');
+    expect(POST).toHaveBeenCalledWith(
+      '/api/v1/ingest',
+      expect.objectContaining({ body: expect.objectContaining({ platform: 'apple_health' }) }),
+    );
+    expect((reader.readRecords as jest.Mock).mock.calls[0][1]).toBe(NOW - 90 * DAY);
+  });
+
+  it("skips with the platform's name when it does not start", async () => {
+    const { native, storage } = setup(ALL, { platform: 'apple_health', name: 'Apple Health' });
+    await storage.setEnabled(true);
+    (native.initialize as jest.Mock).mockResolvedValue(false);
+    expect((await syncHealthConnect('manual')).skipped).toBe('Apple Health did not start.');
   });
 
   it('switches nothing on when nothing was allowed', async () => {

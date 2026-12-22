@@ -16,7 +16,7 @@ import type { HcRecordType } from './catalog';
 import { BACKFILL_DAYS, BACKFILL_DAYS_WITH_HISTORY, runSync, type SyncReport } from './engine';
 import type { Sample } from './mapping';
 import { healthConnect } from './native';
-import type { HcAvailability, HcGrants, HealthConnectNative } from './native.types';
+import type { HcAvailability, HcGrants, HealthConnectNative, PhonePlatform } from './native.types';
 import { HealthConnectStorage } from './storage';
 
 /** Opening the app syncs at most this often; Sync now always runs. */
@@ -102,6 +102,12 @@ export function getLiveState(): Live {
   return live;
 }
 
+/** Which phone health store this device uses, from the current deps so tests and screens agree. */
+export function phoneHealth(): { supported: boolean; platform: PhonePlatform; name: string } {
+  const { supported, platform, name } = getDeps().native;
+  return { supported, platform, name };
+}
+
 export type HealthConnectState = {
   supported: boolean;
   availability: HcAvailability;
@@ -165,16 +171,16 @@ const skip = (why: string): SyncOutcome => ({ report: null, skipped: why });
 
 async function doSync(reason: SyncReason): Promise<SyncOutcome> {
   const d = getDeps();
-  if (!d.native.supported) return skip('Health Connect is only on Android.');
-  if (!(await d.storage.isEnabled())) return skip('Health Connect is not connected.');
+  if (!d.native.supported) return skip(`${d.native.name} is only on Android.`);
+  if (!(await d.storage.isEnabled())) return skip(`${d.native.name} is not connected.`);
   if (!(await d.signedIn())) return skip('Sign in to sync.');
   if ((await d.native.availability()) !== 'available') {
-    return skip('Health Connect is not available on this phone.');
+    return skip(`${d.native.name} is not available on this phone.`);
   }
-  if (!(await d.native.initialize())) return skip('Health Connect did not start.');
+  if (!(await d.native.initialize())) return skip(`${d.native.name} did not start.`);
   const grants = await d.native.grants();
   if (!grants.types.length) {
-    return skip('healthsync has no Health Connect permissions. Connect again to allow them.');
+    return skip(`healthsync has no ${d.native.name} permissions. Connect again to allow them.`);
   }
   if (reason === 'background' && !grants.background) {
     return skip('Background access is not allowed, so syncing waits until the app is open.');
@@ -209,6 +215,7 @@ async function doSync(reason: SyncReason): Promise<SyncOutcome> {
   let shownAt = 0;
   const report = await runSync({
     reader: d.native.reader,
+    sourceName: d.native.name,
     cursors: d.storage,
     granted: new Set(grants.types),
     // Health Connect itself keeps to 30 days unless the history permission was allowed.
@@ -232,7 +239,7 @@ async function doSync(reason: SyncReason): Promise<SyncOutcome> {
         return await unwrap(
           api.POST('/api/v1/ingest', {
             body: {
-              platform: 'health_connect',
+              platform: d.native.platform,
               app_version: d.appVersion,
               // Fields left out take the server's defaults.
               samples: samples as components['schemas']['IngestIn']['samples'],
@@ -258,7 +265,7 @@ async function doSync(reason: SyncReason): Promise<SyncOutcome> {
  */
 export async function connectHealthConnect(): Promise<HcGrants> {
   const d = getDeps();
-  if (!(await d.native.initialize())) throw new Error('Health Connect did not start.');
+  if (!(await d.native.initialize())) throw new Error(`${d.native.name} did not start.`);
   const grants = await d.native.requestPermissions();
   if (!grants.types.length) return grants;
   await d.storage.setEnabled(true);

@@ -50,6 +50,8 @@ async function setUp() {
   setHealthConnectDeps({
     native: {
       supported: true,
+      platform: 'health_connect',
+      name: 'Health Connect',
       availability: async () => 'available',
       initialize: async () => true,
       requestPermissions: async () => grants,

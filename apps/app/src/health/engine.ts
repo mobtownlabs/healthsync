@@ -111,6 +111,8 @@ export type SyncOptions = {
   granted: ReadonlySet<HcRecordType>;
   /** How far back the first sync reads. */
   backfillDays?: number;
+  /** What the store is called in messages for the person. Default Health Connect. */
+  sourceName?: string;
   now?: () => number;
   maxSamples?: number;
   maxBytes?: number;
@@ -169,7 +171,13 @@ async function toSamples(
     granted.has('ActiveCaloriesBurned') ||
     granted.has('TotalCaloriesBurned');
   let totals: WorkoutTotals | undefined;
-  if (type === 'ExerciseSession' && canTotal && record.startTime && record.endTime) {
+  if (
+    type === 'ExerciseSession' &&
+    !record.totals &&
+    canTotal &&
+    record.startTime &&
+    record.endTime
+  ) {
     try {
       totals = await reader.workoutTotals(record.startTime, record.endTime);
     } catch {
@@ -402,7 +410,7 @@ export async function runSync(opts: SyncOptions): Promise<SyncReport> {
   const typeErrors = Object.values(report.byType).filter((t) => t?.error);
   if (report.ok && typeErrors.length) {
     report.ok = false;
-    report.error = `Some data could not be read from Health Connect (${typeErrors.length} ${
+    report.error = `Some data could not be read from ${opts.sourceName ?? 'Health Connect'} (${typeErrors.length} ${
       typeErrors.length === 1 ? 'type' : 'types'
     }). It will be tried again next time.`;
   }

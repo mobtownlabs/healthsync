@@ -20,11 +20,18 @@ export type HcGrants = {
   history: boolean | null;
 };
 
+/** Which phone health store a native module reads. The server knows these as the ingest platform. */
+export type PhonePlatform = 'apple_health' | 'health_connect';
+
 export const NO_GRANTS: HcGrants = { types: [], background: false, history: false };
 
 /** Health Connect on this device. native.android.ts is the real one; native.ts stands in elsewhere. */
 export interface HealthConnectNative {
   supported: boolean;
+  /** The ingest platform the samples are sent as. */
+  platform: PhonePlatform;
+  /** What to call the store in text for the person. */
+  name: 'Apple Health' | 'Health Connect';
   availability(): Promise<HcAvailability>;
   /** Must succeed before anything else is called. */
   initialize(): Promise<boolean>;
