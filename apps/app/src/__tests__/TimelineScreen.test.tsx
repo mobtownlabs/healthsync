@@ -93,9 +93,19 @@ function timeline(start: string, end: string, extra: Partial<Timeline> = {}): Ti
         start: '2026-12-20T23:10',
         end: '2026-12-21T06:40',
         hours: 7.2,
+        deep_hours: 1.4,
+        rem_hours: 1.6,
         source: 'oura',
       },
-      { day: '2026-12-20', start: null, end: null, hours: 6.5, source: 'garmin' },
+      {
+        day: '2026-12-20',
+        start: null,
+        end: null,
+        hours: 6.5,
+        deep_hours: null,
+        rem_hours: null,
+        source: 'garmin',
+      },
     ],
     ...extra,
   };
@@ -271,6 +281,62 @@ describe('TimelineScreen', () => {
     expect(screen.getByRole('tab', { name: '30 days' })).toBeTruthy();
     expect(await screen.findByTestId('sleep-nights')).toBeTruthy();
     expect(within(screen.getByTestId('timeline-legend')).getByText('7 to 9 h')).toBeTruthy();
+  });
+
+  it('sleep splits each night into deep, REM and light', async () => {
+    await renderTimeline('sleep', 'today');
+    await screen.findByTestId('sleep-nights');
+    for (const part of ['deep', 'rem', 'light']) {
+      expect(screen.getByTestId(`sleep-${part}-2026-12-21`)).toBeTruthy();
+      expect(screen.queryByTestId(`sleep-${part}-2026-12-20`)).toBeNull();
+    }
+    expect(screen.getByTestId('sleep-total-2026-12-20')).toBeTruthy();
+    const legend = within(screen.getByTestId('timeline-legend'));
+    for (const name of ['Deep', 'REM', 'Light', 'No stages recorded']) {
+      expect(legend.getByText(name)).toBeTruthy();
+    }
+  });
+
+  it('a night with no light sleep is still rounded at its top', async () => {
+    extraLayers = {
+      sleep: [
+        {
+          day: '2026-12-21',
+          start: null,
+          end: null,
+          hours: 7,
+          deep_hours: 3,
+          rem_hours: 4,
+          source: 'oura',
+        },
+      ],
+    };
+    await renderTimeline('sleep', 'today');
+    await screen.findByTestId('sleep-nights');
+    expect(screen.queryByTestId('sleep-light-2026-12-21')).toBeNull();
+    const rem = screen.getByTestId('sleep-rem-2026-12-21');
+    expect(rem.children.length).toBe(2); // the rounded top and the square base under it
+  });
+
+  it('holding a night shows its total, deep and REM sleep', async () => {
+    await renderTimeline('sleep', 'today');
+    await screen.findByTestId('sleep-nights');
+    const { left, plotW } = chartFrame(WIDTH, chartTextSize(Dimensions.get('window').fontScale));
+    await fireEvent(screen.getByTestId('timeline-sleep-hit'), 'responderGrant', {
+      nativeEvent: { locationX: left + plotW, locationY: 40 },
+    });
+    const tip = within(screen.getByTestId('timeline-sleep-tip'));
+    expect(tip.getByText('Asleep 7 h 12 m')).toBeTruthy();
+    expect(tip.getByText('Deep 1 h 24 m, REM 1 h 36 m')).toBeTruthy();
+  });
+
+  it('the sleep table lists deep and REM sleep', async () => {
+    await renderTimeline('sleep', 'today');
+    await screen.findByTestId('sleep-nights');
+    await fireEvent.press(screen.getByText('Show as a table'));
+    expect(screen.getAllByText('Deep')).toHaveLength(2); // the legend and the column
+    expect(screen.getByText('1 h 24 m')).toBeTruthy();
+    expect(screen.getByText('1 h 36 m')).toBeTruthy();
   });
 
   it('activity leaves out heart rate when there is none', async () => {

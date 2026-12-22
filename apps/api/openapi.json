@@ -7020,6 +7020,11 @@
             "title": "Link",
             "type": "string"
           },
+          "chart": {
+            "description": "The id of the tile's chart on that tab, to scroll to",
+            "title": "Chart",
+            "type": "string"
+          },
           "value": {
             "anyOf": [
               {
@@ -7128,6 +7133,7 @@
           "label",
           "unit",
           "link",
+          "chart",
           "value",
           "baseline",
           "change",
@@ -12578,6 +12584,30 @@
             ],
             "title": "Hours"
           },
+          "deep_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hours of deep sleep, null when the source recorded no stages",
+            "title": "Deep Hours"
+          },
+          "rem_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hours of REM sleep, null when the source recorded no stages",
+            "title": "Rem Hours"
+          },
           "source": {
             "title": "Source",
             "type": "string"
@@ -12588,6 +12618,8 @@
           "start",
           "end",
           "hours",
+          "deep_hours",
+          "rem_hours",
           "source"
         ],
         "title": "TimelineNight",

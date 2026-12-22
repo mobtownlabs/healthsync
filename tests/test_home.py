@@ -84,4 +84,4 @@ def test_home_page_shows_tiles_and_links(web, fake):
     login(web)
     page = web.get("/").text
     assert "Better on 1 of 1 measures" in page and "HRV" in page and "<svg class=spark" in page
-    assert 'href="/charts/body"' in page and 'href="/connections"' in page and 'href="/dose"' in page and 'href="/readout"' in page
+    assert 'href="/charts/body#hrv"' in page and 'href="/connections"' in page and 'href="/dose"' in page and 'href="/readout"' in page

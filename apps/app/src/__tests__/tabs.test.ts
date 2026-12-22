@@ -51,6 +51,11 @@ describe('hrefForLink', () => {
       pathname: '/charts',
       params: { tab: 'glucose' },
     });
+    expect(hrefForLink('charts/body', 'hrv')).toEqual({
+      pathname: '/charts',
+      params: { tab: 'body', chart: 'hrv' },
+    });
+    expect(hrefForLink('charts/meals', 'meal-slots')).toBe('/meals');
     expect(hrefForLink('charts')).toBe('/charts');
     expect(hrefForLink('charts/meals')).toBe('/meals');
     expect(hrefForLink('doses')).toBe('/doses');

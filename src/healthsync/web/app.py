@@ -195,7 +195,7 @@ HOME = """<h1>Home</h1>
 (blood pressure uses 30 days against the 90 before). Select a measure to see its chart.</p></section>
 
 <div class=tiles>{% for m in h.metrics %}
-<a class=tile href="{{ links.get(m.link, '#') }}">
+<a class=tile href="{{ links[m.link] ~ '#' ~ m.chart if m.link in links else '#' }}">
 <span class=tile-label>{{ m.label }}</span>
 <span class=tile-value>{{ m.display }}</span>
 {% if m.zone %}<span class="light {{ {'good': 'ok', 'warning': 'stale', 'serious': 'error', 'critical': 'error'}.get(m.zone.level, '') }}">{{ m.zone.label }}</span>{% endif %}

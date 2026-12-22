@@ -102,7 +102,8 @@ def seed() -> None:
             day = today - timedelta(days=d)
             rows += [
                 {"source": "oura", "kind": "sleep", "record_id": f"s{d}", "day": day,
-                 "payload": {"type": "long_sleep", "total_sleep_duration": 27000, "average_hrv": 40, "lowest_heart_rate": 52}},
+                 "payload": {"type": "long_sleep", "total_sleep_duration": 27000, "deep_sleep_duration": 5400,
+                             "rem_sleep_duration": 6300, "average_hrv": 40, "lowest_heart_rate": 52}},
                 {"source": "garmin", "kind": "daily_summary", "record_id": f"d{d}", "day": day,
                  "payload": {"totalSteps": 8000 + 10 * d, "restingHeartRate": 58, "intensityMinutes": {"moderate": 20, "vigorous": 5}}},
                 {"source": "garmin", "kind": "steps_daily", "record_id": f"t{d}", "day": day, "payload": {"totalSteps": 8000 + 10 * d}},

@@ -397,12 +397,14 @@ function VisibleTable({
   let columns: string[];
   let rows: Row[];
   if (card === 'sleep') {
-    columns = ['Night to', 'Asleep', 'Bedtime', 'Wake', 'Source'];
+    columns = ['Night to', 'Asleep', 'Deep', 'REM', 'Bedtime', 'Wake', 'Source'];
     rows = data.sleep
       .filter((n) => n.hours !== null && inView(parseLocal(n.day) + DAY_MS / 2))
       .map((n) => [
         n.day,
         hoursText(n.hours!),
+        n.deep_hours !== null ? hoursText(n.deep_hours) : '',
+        n.rem_hours !== null ? hoursText(n.rem_hours) : '',
         n.start ? when(parseLocal(n.start), now) : '',
         n.end ? when(parseLocal(n.end), now) : '',
         sourceName(n.source),

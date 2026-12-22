@@ -101,7 +101,7 @@ All paths start with `/api/v1`. The OpenAPI document has every field.
 | `GET /charts` | The chart tabs |
 | `GET /charts/{tab}` | One tab's chart specs (`glucose`, `meals`, `body`, `labs`), the same the website draws |
 | `GET /recent?window=today` | The recent view, `today`, `3d` or `7d`. Four cards (glucose, sleep, activity, meals), each with cells for today, 3, 7 and 30 days (the usual), a verdict against the usual, a footnote and a sparkline series, plus a one sentence summary and a warning when a source has failed or gone quiet |
-| `GET /timeline?start=&end=` | What the zoomable timeline draws between two local times (YYYY-MM-DDTHH:MM, at most 31 calendar days, 400 otherwise). Glucose, phone heart rate, steps, meals, workouts and sleep bands. Up to 3 days gives every reading (`raw`), longer spans hourly means with lowest and highest (`hour`), steps per day |
+| `GET /timeline?start=&end=` | What the zoomable timeline draws between two local times (YYYY-MM-DDTHH:MM, at most 31 calendar days, 400 otherwise). Glucose, phone heart rate, steps, meals, workouts and sleep nights (hours, with deep and REM hours when the source recorded stages). Up to 3 days gives every reading (`raw`), longer spans hourly means with lowest and highest (`hour`), steps per day |
 | `GET /readout?days=90` | The visit readout for a clinician (7 to 730 days) |
 | `GET /daily-summary?day=` | Everything for one day |
 

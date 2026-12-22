@@ -444,9 +444,13 @@ def _epoch_ms_wall(ms) -> datetime | None:
     return datetime.fromtimestamp(ms / 1000, timezone.utc).replace(tzinfo=None)
 
 
-def _night(day: date, start: datetime | None, end: datetime | None, hours: float | None) -> dict:
+def _night(day: date, start: datetime | None, end: datetime | None, hours: float | None,
+           deep_s: float | None = None, rem_s: float | None = None) -> dict:
+    """A night for the chart. Deep and REM hours are null when the source recorded no stages."""
+    staged = bool(deep_s or rem_s)
     return {"day": day.isoformat(), "start": _iso(start) if start else None, "end": _iso(end) if end else None,
-            "hours": hours}
+            "hours": hours, "deep_hours": round((deep_s or 0) / 3600, 2) if staged else None,
+            "rem_hours": round((rem_s or 0) / 3600, 2) if staged else None}
 
 
 def _nights(session: Session, first: date, last: date) -> list[dict]:
@@ -460,16 +464,18 @@ def _nights(session: Session, first: date, last: date) -> list[dict]:
             continue
         hours = round((p.get("total_sleep_duration") or 0) / 3600, 2) or None
         by_source["oura"][r.day.isoformat()] = _night(r.day, _local_wall(p.get("bedtime_start")),
-                                                      _local_wall(p.get("bedtime_end")), hours)
+                                                      _local_wall(p.get("bedtime_end")), hours,
+                                                      p.get("deep_sleep_duration"), p.get("rem_sleep_duration"))
     for r in queries._raw(session, "garmin", ["sleep_daily"], first, last):
         p = r.payload
         start, end = _epoch_ms_wall(p.get("sleepStartTimestampLocal")), _epoch_ms_wall(p.get("sleepEndTimestampLocal"))
         seconds = p.get("sleepTimeSeconds") or (((end - start).total_seconds()) if start and end else None)
-        by_source["garmin"][r.day.isoformat()] = _night(r.day, start, end, round(seconds / 3600, 2) if seconds else None)
+        by_source["garmin"][r.day.isoformat()] = _night(r.day, start, end, round(seconds / 3600, 2) if seconds else None,
+                                                        p.get("deepSleepSeconds"), p.get("remSleepSeconds"))
     for platform, nights in queries._phone_nights(session, first, last).items():
         by_source[platform] = {
             day: _night(date.fromisoformat(day), min(a for a, _ in n["sessions"]), max(b for _, b in n["sessions"]),
-                        round(n["asleep_min"] / 60, 2))
+                        round(n["asleep_min"] / 60, 2), n["deep_min"] * 60, n["rem_min"] * 60)
             for day, n in nights.items() if n["sessions"]}
     return queries._prefer("sleep", {source: {day: n for day, n in nights.items() if n["hours"]}
                                      for source, nights in by_source.items()})

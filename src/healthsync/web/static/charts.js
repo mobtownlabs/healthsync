@@ -458,5 +458,11 @@
       if (Math.abs(window.innerWidth - lastWidth) > 30) { lastWidth = window.innerWidth; renderAll(); }
     }, 150);
   });
-  document.addEventListener("DOMContentLoaded", () => { lastWidth = window.innerWidth; renderAll(); });
+  document.addEventListener("DOMContentLoaded", () => {
+    lastWidth = window.innerWidth;
+    renderAll();
+    // The cards are drawn after the page loads, so go to a linked chart (#hrv from a home tile) now.
+    const target = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    if (target) target.scrollIntoView();
+  });
 })();

@@ -488,6 +488,7 @@ class HighlightMetric(BaseModel):
     label: str
     unit: str
     link: str = Field(description="Where the tile leads, for example charts/glucose or charts/body")
+    chart: str = Field(description="The id of the tile's chart on that tab, to scroll to")
     value: float | None = Field(description="Average over the recent window, or null with no recent data")
     baseline: float | None = Field(description="Average over the baseline window just before it")
     change: float | None

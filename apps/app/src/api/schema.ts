@@ -2092,6 +2092,11 @@ export interface components {
              */
             link: string;
             /**
+             * Chart
+             * @description The id of the tile's chart on that tab, to scroll to
+             */
+            chart: string;
+            /**
              * Value
              * @description Average over the recent window, or null with no recent data
              */
@@ -4271,6 +4276,16 @@ export interface components {
             end: string | null;
             /** Hours */
             hours: number | null;
+            /**
+             * Deep Hours
+             * @description Hours of deep sleep, null when the source recorded no stages
+             */
+            deep_hours: number | null;
+            /**
+             * Rem Hours
+             * @description Hours of REM sleep, null when the source recorded no stages
+             */
+            rem_hours: number | null;
             /** Source */
             source: string;
         };
