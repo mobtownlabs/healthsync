@@ -1,7 +1,7 @@
 import * as BackgroundTask from 'expo-background-task';
 import * as TaskManager from 'expo-task-manager';
 
-import { backgroundSyncEvery, registerBackgroundSync } from '@/health/background.android';
+import { backgroundSyncEvery, registerBackgroundSync } from '@/health/backgroundTask';
 
 jest.mock('expo-background-task', () => ({
   BackgroundTaskStatus: { Restricted: 1, Available: 2 },

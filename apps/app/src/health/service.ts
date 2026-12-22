@@ -7,6 +7,7 @@ import { persistentBackend } from '@/auth/backend';
 
 import {
   BACKGROUND_INTERVAL_MINUTES,
+  BACKGROUND_RUN_MS,
   backgroundSyncEvery,
   CATCH_UP_INTERVAL_MINUTES,
   registerBackgroundSync,
@@ -28,8 +29,8 @@ export const OPEN_SYNC_EVERY_MS = 15 * 60 * 1000;
  */
 export const REQUEST_LIMIT_MS = 60_000;
 
-/** Android stops a background task after 10 minutes, so end a little before that. */
-export const BACKGROUND_RUN_MS = 8 * 60 * 1000;
+/** How long a background run may take, set by the platform (see background.android.ts and .ios.ts). */
+export { BACKGROUND_RUN_MS };
 
 /** The card's count moves at most this often while a sync sends. */
 export const PROGRESS_EVERY_MS = 1000;
