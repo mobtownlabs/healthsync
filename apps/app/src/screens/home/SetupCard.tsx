@@ -1,13 +1,12 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform } from 'react-native';
 
 import { unwrap } from '@/api/client';
 import type { SetupItem, SetupStatus, SetupUpdate } from '@/api/types';
 import { errorMessage } from '@/api/useApi';
 import { useAuth } from '@/auth/AuthProvider';
-import { AppText, Button, Card, ErrorBanner, StatusLight } from '@/components/ui';
-import { space } from '@/theme';
+import { AppText, Button, Card, ErrorBanner } from '@/components/ui';
 
 /** The items to show. The phone item needs Health Connect, which the app offers only on Android. */
 export function shownItems(status: SetupStatus): SetupItem[] {
@@ -26,6 +25,7 @@ export function SetupCard({ status, onHidden }: { status: SetupStatus; onHidden:
   const { api } = useAuth();
   const [error, setError] = useState<string | null>(null);
   const items = shownItems(status);
+  const next = items.find((i) => !i.done);
   const done = items.filter((i) => i.done).length;
 
   async function hide() {
@@ -40,38 +40,19 @@ export function SetupCard({ status, onHidden }: { status: SetupStatus; onHidden:
 
   return (
     <Card testID="setup-card">
-      <AppText variant="heading">Finish setting up</AppText>
-      <AppText variant="small" tone="secondary">
-        {done} of {items.length} done
+      <AppText bold>
+        Finish setting up, {done} of {items.length} done
       </AppText>
-      <View style={styles.items}>
-        {items
-          .filter((i) => !i.done)
-          .map((i) => (
-            <Button
-              key={i.key}
-              title={i.title}
-              variant="link"
-              onPress={() => router.push({ pathname: '/setup', params: { step: i.key } })}
-              testID={`setup-item-${i.key}`}
-            />
-          ))}
-      </View>
-      {items.some((i) => i.done) ? (
-        <View style={styles.items}>
-          {items
-            .filter((i) => i.done)
-            .map((i) => (
-              <StatusLight key={i.key} level="ok" label={`${i.title}, done`} />
-            ))}
-        </View>
+      {next ? (
+        <Button
+          title={done === 0 ? 'Continue' : `Next, ${next.title}`}
+          variant="link"
+          onPress={() => router.push({ pathname: '/setup', params: { step: next.key } })}
+          testID="setup-continue"
+        />
       ) : null}
       {error ? <ErrorBanner message={error} /> : null}
       <Button title="Hide" variant="secondary" onPress={hide} testID="setup-hide" />
     </Card>
   );
 }
-
-const styles = StyleSheet.create({
-  items: { gap: space.xs, alignItems: 'flex-start' },
-});

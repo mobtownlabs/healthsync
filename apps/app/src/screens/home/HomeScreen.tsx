@@ -142,6 +142,7 @@ export default function HomeScreen() {
       refreshing={refreshing || recent.refreshing}
       onRefresh={() => {
         void reload({ refreshing: true });
+        void setup.reload();
         void recent.reload({ refreshing: true });
       }}
     >
@@ -162,10 +163,6 @@ export default function HomeScreen() {
         </>
       )}
 
-      {!hidden && cardVisible(setup.data) ? (
-        <SetupCard status={setup.data} onHidden={() => setHidden(true)} />
-      ) : null}
-
       <WindowSwitch value={windowKey} onChange={setWindowKey} />
       {view ? (
         <View style={[styles.section, switching && styles.dim]} testID="recent">
@@ -173,6 +170,9 @@ export default function HomeScreen() {
           <AppText variant="caption" tone="secondary">
             {captionFor(view)}
           </AppText>
+          {!hidden && cardVisible(setup.data) ? (
+            <SetupCard status={setup.data} onHidden={() => setHidden(true)} />
+          ) : null}
           <View style={styles.cards}>
             {view.cards.map((c) => (
               <RecentCard
