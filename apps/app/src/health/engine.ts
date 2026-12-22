@@ -145,10 +145,24 @@ function worthRetrying(err: unknown): boolean {
 export const DROPPED_MESSAGE =
   'The connection dropped partway. What was sent is saved, and the next sync carries on.';
 
-/** A failure to send, or to save how far it came, stops the run. Reading failures only skip that type. */
+/**
+ * A failure to send, or to save how far it came, stops the run. Reading failures only skip that
+ * type, except a locked store (StoreLocked), which ends the run like running out of time.
+ */
 class RunFailed extends Error {}
 /** shouldStop said so. */
 class Stopped extends Error {}
+
+/**
+ * The reader cannot read the store right now: an iPhone that locks closes Apple Health to apps.
+ * The run stops where it is, as when its time is up, and the next run carries on.
+ */
+export class StoreLocked extends Error {
+  constructor() {
+    super('The health store cannot be read while the phone is locked.');
+    this.name = 'StoreLocked';
+  }
+}
 
 function message(err: unknown): string {
   return err instanceof Error && err.message ? err.message : 'Something went wrong.';
@@ -180,7 +194,8 @@ async function toSamples(
   ) {
     try {
       totals = await reader.workoutTotals(record.startTime, record.endTime);
-    } catch {
+    } catch (err) {
+      if (err instanceof StoreLocked) throw err;
       totals = undefined; // send the workout without them
     }
   }
@@ -395,6 +410,8 @@ export async function runSync(opts: SyncOptions): Promise<SyncReport> {
         );
       } catch (err) {
         if (err instanceof RunFailed || err instanceof Stopped) throw err;
+        // Locked: the other types cannot be read either, so the run stops and the next one carries on.
+        if (err instanceof StoreLocked) throw new Stopped();
         // Reading this type failed (often a permission taken back). Try again next run.
         typeReport.error = message(err);
       }

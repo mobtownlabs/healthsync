@@ -1,5 +1,11 @@
 import type { HcRecordType } from '@/health/catalog';
-import { runSync, type Cursor, type CursorStore, type IngestResult } from '@/health/engine';
+import {
+  runSync,
+  StoreLocked,
+  type Cursor,
+  type CursorStore,
+  type IngestResult,
+} from '@/health/engine';
 import type { HkCategory, HkCorrelation, HkQuantity, HkWorkout } from '@/health/hk/convert';
 import {
   decodeToken,
@@ -480,14 +486,33 @@ describe('getChanges', () => {
     }
   });
 
-  it('lets a locked store fail rather than call the token expired', async () => {
+  it('lets a locked store stop the run rather than call the token expired', async () => {
     const hk = fakeHealthKit({ [STEPS]: [] });
-    hk.api.queryQuantitySamplesWithAnchor.mockRejectedValueOnce(
-      new Error('Protected health data is inaccessible'),
-    );
+    hk.api.queryQuantitySamplesWithAnchor.mockRejectedValueOnce(new Error(LOCKED));
     const reader = makeHealthKitReader(hk.api, { now: () => NOW });
     const token = encodeToken({ anchors: { [STEPS]: 'a3' }, floor: NOW - 90 * DAY });
-    await expect(reader.getChanges('Steps', token)).rejects.toThrow('inaccessible');
+    await expect(reader.getChanges('Steps', token)).rejects.toBeInstanceOf(StoreLocked);
+  });
+
+  it('tells a locked store apart from other HealthKit errors', async () => {
+    const hk = fakeHealthKit({ [STEPS]: [quantity(STEPS, NOW - DAY, 5)] });
+    const reader = makeHealthKitReader(hk.api, { now: () => NOW });
+    // How the library passes HealthKit's errorDatabaseInaccessible (code 6) to JavaScript.
+    for (const message of [LOCKED, 'Protected health data is inaccessible']) {
+      hk.api.queryQuantitySamples.mockRejectedValueOnce(new Error(message));
+      await expect(reader.readRecords('Steps', NOW - 2 * DAY, NOW)).rejects.toBeInstanceOf(
+        StoreLocked,
+      );
+    }
+    hk.api.queryQuantitySamplesWithAnchor.mockRejectedValueOnce(new Error(LOCKED));
+    await expect(reader.getChanges('Steps')).rejects.toBeInstanceOf(StoreLocked);
+
+    const other =
+      'Error Domain=com.apple.healthkit Code=5 "Authorization not determined" UserInfo={NSLocalizedDescription=Authorization not determined}';
+    hk.api.queryQuantitySamples.mockRejectedValueOnce(new Error(other));
+    const err = await reader.readRecords('Steps', NOW - 2 * DAY, NOW).catch((e: unknown) => e);
+    expect(err).not.toBeInstanceOf(StoreLocked);
+    expect((err as Error).message).toBe(other);
   });
 
   it('reads correlations and workouts from their own fields', async () => {
@@ -594,7 +619,94 @@ function fakePost() {
   return { post, calls };
 }
 
+const LOCKED =
+  'Error Domain=com.apple.healthkit Code=6 "Protected health data is inaccessible" UserInfo={NSLocalizedDescription=Protected health data is inaccessible}';
+
 describe('through the engine', () => {
+  it('stops for the whole run when the phone locks, and the next run carries on', async () => {
+    // Two pages of steps: the phone locks after the first one is sent.
+    const history = Array.from({ length: PAGE_SIZE + 5 }, (_, i) =>
+      quantity(STEPS, NOW - DAY - i * 60_000, i),
+    );
+    const hk = fakeHealthKit({ [STEPS]: history, [SLEEP]: [] });
+    const reader = makeHealthKitReader(hk.api, { now: () => NOW });
+    const cursors = new MemoryCursors();
+    const granted = new Set<HcRecordType>(['Steps', 'SleepSession']);
+    let locked = false;
+    const query = hk.api.queryQuantitySamples.getMockImplementation()!;
+    hk.api.queryQuantitySamples.mockImplementation(async (id, o) => {
+      if (locked) throw new Error(LOCKED);
+      return query(id, o);
+    });
+    hk.api.queryCategorySamples.mockImplementation(async () => {
+      throw new Error(LOCKED);
+    });
+
+    const first = fakePost();
+    const send = first.post.getMockImplementation()!;
+    first.post.mockImplementation(async (samples: Sample[]) => {
+      locked = true;
+      return send(samples);
+    });
+    const r1 = await runSync({
+      reader,
+      post: first.post,
+      cursors,
+      granted,
+      backfillDays: 90,
+      now: () => NOW,
+    });
+    expect(r1).toMatchObject({ ok: true, more: true });
+    expect(r1.error).toBeUndefined();
+    expect(r1.byType.Steps?.error).toBeUndefined();
+    expect(r1.byType.SleepSession).toBeUndefined(); // never reached
+    expect(first.calls.flat()).toHaveLength(PAGE_SIZE);
+    // The place is the oldest sample sent, not past the page that could not be read.
+    const oldestSent = NOW - DAY - (PAGE_SIZE - 1) * 60_000;
+    expect(cursors.map.get('Steps')?.pending?.before).toBe(oldestSent + 1);
+
+    locked = false;
+    hk.api.queryCategorySamples.mockImplementation(async () => []);
+    const second = fakePost();
+    const r2 = await runSync({
+      reader,
+      post: second.post,
+      cursors,
+      granted,
+      backfillDays: 90,
+      now: () => NOW,
+    });
+    expect(r2.ok).toBe(true);
+    expect(r2.more).toBeFalsy();
+    // The rest, from the place on (the oldest sent comes again, a duplicate the server ignores).
+    const rest = new Set(second.calls.flat().map((s) => s.value));
+    expect([...rest].sort((a, b) => Number(a) - Number(b))).toEqual([
+      999, 1000, 1001, 1002, 1003, 1004,
+    ]);
+    const all = new Set([...first.calls.flat(), ...second.calls.flat()].map((s) => s.external_id));
+    expect(all.size).toBe(history.length);
+    expect(cursors.map.get('Steps')?.pending).toBeUndefined();
+  });
+
+  it('still reports any other reading error per type', async () => {
+    const hk = fakeHealthKit({ [STEPS]: [quantity(STEPS, NOW - DAY, 5)], [SLEEP]: [] });
+    hk.api.queryCategorySamples.mockRejectedValue(new Error('Authorization not determined'));
+    const reader = makeHealthKitReader(hk.api, { now: () => NOW });
+    const { post } = fakePost();
+    const report = await runSync({
+      reader,
+      post,
+      cursors: new MemoryCursors(),
+      granted: new Set<HcRecordType>(['Steps', 'SleepSession']),
+      sourceName: 'Apple Health',
+      now: () => NOW,
+    });
+    expect(report.ok).toBe(false);
+    expect(report.more).toBeFalsy();
+    expect(report.byType.SleepSession?.error).toBe('Authorization not determined');
+    expect(report.byType.Steps?.sent).toBe(1);
+    expect(report.error).toMatch(/^Some data could not be read from Apple Health \(1 type\)/);
+  });
   it('runs a first sync and then changes through the engine', async () => {
     const history = [1, 30, 89, 120].map((d) => quantity(STEPS, NOW - d * DAY, d));
     const hk = fakeHealthKit({ [STEPS]: history });

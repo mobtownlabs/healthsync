@@ -5,7 +5,7 @@
  * web build never bundles it: native.ios.ts passes the real query functions in.
  */
 import type { HcRecordType } from '../catalog';
-import { BACKFILL_DAYS_WITH_HISTORY, type HealthConnectReader } from '../engine';
+import { BACKFILL_DAYS_WITH_HISTORY, StoreLocked, type HealthConnectReader } from '../engine';
 import type { AnyRecord } from '../records';
 import { HK_READ_TYPES, type HkReadType } from './catalog';
 import {
@@ -85,6 +85,21 @@ const NIGHT_MARGIN_MS = 12 * 60 * 60 * 1000;
 const MEAL_MARGIN_MS = 1000;
 /** What the library throws for an anchor it cannot decode (Anchors.swift). A locked store differs. */
 const BAD_ANCHOR = /Invalid base64 string|Error recreating HKQueryAnchor/;
+/**
+ * HealthKit's errorDatabaseInaccessible (code 6): the iPhone locked and closed the store. The
+ * library passes the NSError as text, "Error Domain=com.apple.healthkit Code=6 ...".
+ */
+const LOCKED = /Domain=com\.apple\.healthkit Code=6\b|Protected health data is inaccessible/;
+
+/** A locked store stops the whole run (see StoreLocked). Any other error goes on as it was. */
+async function unlessLocked<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (err) {
+    if (err instanceof Error && LOCKED.test(err.message)) throw new StoreLocked();
+    throw err;
+  }
+}
 const expired = () => ({ upserted: [], deleted: 0, nextToken: '', expired: true, hasMore: false });
 
 export function encodeToken(t: HkToken): string {
@@ -261,7 +276,7 @@ export function makeHealthKitReader(
     return toRecords(type, samples).filter((r) => changed.some((s) => overlaps(r, s)));
   }
 
-  return {
+  const reader: HealthConnectReader = {
     async readRecords(type, startMs, endMs, pageToken) {
       const t = entry(type);
       if (!t || !t.query.length) return { records: [] };
@@ -340,5 +355,10 @@ export function makeHealthKitReader(
     async workoutTotals() {
       return {};
     },
+  };
+  return {
+    readRecords: (...args) => unlessLocked(() => reader.readRecords(...args)),
+    getChanges: (...args) => unlessLocked(() => reader.getChanges(...args)),
+    workoutTotals: reader.workoutTotals,
   };
 }
