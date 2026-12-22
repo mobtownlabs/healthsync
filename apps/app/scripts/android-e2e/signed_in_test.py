@@ -96,7 +96,9 @@ def sign_in(p: Phone) -> None:
 def every_screen(p: Phone) -> None:
     """Every tab and every item under More, read to the footer, with the made-up data on it."""
     p.go_to_tab("Home", "Hello, Testy")
-    p.read("Home", "Glucose in range", "Steps", "Recent doses", server.SCHEDULED_DRUG, "Open the readout")
+    p.read("Home", "Today", "3 days", "Week", "Glucose", "Sleep", "Activity", "Meals", "Recent doses", server.SCHEDULED_DRUG,
+           "Open the readout")
+    glucose_timeline(p)
 
     p.go_to_tab("Charts")
     p.read("Charts, Glucose", "Mean glucose", "Glucose by hour of day")
@@ -133,6 +135,18 @@ def every_screen(p: Phone) -> None:
     p.read("the disclaimer", "not a medical device")
     p.key("BACK")
     p.wait("More again", lambda ns: first(ns, "Read the disclaimer", pkg=APP))
+
+
+def glucose_timeline(p: Phone) -> None:
+    """The Glucose card opens its zoomable timeline, and its back link returns to Home."""
+    p.to_top("Hello, Testy")
+    p.tap(p.scroll_to("the Glucose card", lambda n: n.desc.startswith("Glucose, ") and n.desc.endswith("Opens the timeline"), "Home"))
+    p.wait("the timeline's 24 h button", lambda ns: first(ns, "24 h", pkg=APP))
+    p.save("timeline-glucose")
+    p.no_error_banner("the timeline")
+    p.tap(p.wait("the back link to Home", lambda ns: next(
+        (n for n in ns if n.pkg == APP and n.says("Home") and n.y < p.height * 0.5), None)))
+    p.wait("Home again", lambda ns: first(ns, "Hello, Testy", pkg=APP))
 
 
 def open_from_more(p: Phone, item: str) -> None:
