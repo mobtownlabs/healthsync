@@ -21,6 +21,9 @@ import {
 } from '@kingstinct/react-native-healthkit';
 import { Linking } from 'react-native';
 
+import { persistentBackend } from '@/auth/backend';
+import type { KeyValueBackend } from '@/auth/tokenStore';
+
 import { HK_PERMISSIONS, HK_READ_TYPES } from './hk/catalog';
 import { makeHealthKitReader, type HealthKitApi } from './hk/reader';
 import {
@@ -46,21 +49,18 @@ function initialize(): Promise<boolean> {
   return isProtectedDataAvailableAsync();
 }
 
-/**
- * Apple never tells an app what it may read, only whether its sheet still has to be shown. Once it
- * has been, every type counts as allowed (a refused one simply reads nothing). History is null,
- * never false, so the first sync reads the full 90 days.
- */
-async function grants(): Promise<HcGrants> {
-  const status = await getRequestStatusForAuthorization(READ);
-  if (status !== AuthorizationRequestStatus.unnecessary) return NO_GRANTS;
-  return { types: HK_READ_TYPES.map((t) => t.recordType), background: true, history: null };
-}
+/** Set once Apple's sheet has been answered. */
+const ASKED_KEY = 'healthsync.appleHealth.asked';
 
-async function requestPermissions(): Promise<HcGrants> {
-  await requestAuthorization(READ);
-  return grants();
-}
+/**
+ * Every type, once the sheet has been answered. Apple never tells an app what it may read, so a
+ * refused type simply reads nothing. History is null, never false, so the first sync reads 90 days.
+ */
+const ALL: HcGrants = {
+  types: HK_READ_TYPES.map((t) => t.recordType),
+  background: true,
+  history: null,
+};
 
 /** The Health app, where access is changed under the person's profile, or Settings. */
 function openSettings(): void {
@@ -79,14 +79,44 @@ const api = {
   queryWorkoutSamplesWithAnchor,
 } as unknown as HealthKitApi;
 
-export const healthConnect: HealthConnectNative = {
-  supported: true,
-  platform: 'apple_health',
-  name: 'Apple Health',
-  availability,
-  initialize,
-  requestPermissions,
-  grants,
-  openSettings,
-  reader: makeHealthKitReader(api),
-};
+/**
+ * Apple Health with `store` remembering that the sheet was answered. The request status alone is
+ * not enough: right after Allow it can still say the sheet should be shown (seen on the simulator),
+ * so a request that settles without an error is what counts.
+ */
+export function makeAppleHealth(store: KeyValueBackend): HealthConnectNative {
+  const asked = async () => {
+    try {
+      return (await store.getItem(ASKED_KEY)) === '1';
+    } catch {
+      return false;
+    }
+  };
+
+  async function grants(): Promise<HcGrants> {
+    if (await asked()) return ALL;
+    const status = await getRequestStatusForAuthorization(READ);
+    return status === AuthorizationRequestStatus.unnecessary ? ALL : NO_GRANTS;
+  }
+
+  async function requestPermissions(): Promise<HcGrants> {
+    // Resolves once the sheet is closed, true when HealthKit handled the request. An error throws.
+    if (!(await requestAuthorization(READ))) return grants();
+    await store.setItem(ASKED_KEY, '1').catch(() => undefined);
+    return ALL;
+  }
+
+  return {
+    supported: true,
+    platform: 'apple_health',
+    name: 'Apple Health',
+    availability,
+    initialize,
+    requestPermissions,
+    grants,
+    openSettings,
+    reader: makeHealthKitReader(api),
+  };
+}
+
+export const healthConnect: HealthConnectNative = makeAppleHealth(persistentBackend());

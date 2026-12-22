@@ -5,14 +5,20 @@ import { ApiError } from '@/api/client';
 import { memoryBackend } from '@/auth/tokenStore';
 import type { HealthConnectReader } from '@/health/engine';
 import { HK_BACKGROUND_TYPES, HK_PERMISSIONS, HK_READ_TYPES } from '@/health/hk/catalog';
-import { healthConnect } from '@/health/native.ios';
+import { makeAppleHealth } from '@/health/native.ios';
 import { NO_GRANTS } from '@/health/native.types';
 import { setHealthConnectDeps, syncHealthConnect } from '@/health/service';
 import { HealthConnectStorage } from '@/health/storage';
 
 const hk = jest.mocked(HealthKit);
 
-beforeEach(() => jest.clearAllMocks());
+/** A fresh module with its own store, so what one test's sheet answered stays in that test. */
+let healthConnect = makeAppleHealth(memoryBackend());
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  healthConnect = makeAppleHealth(memoryBackend());
+});
 afterEach(() => {
   setHealthConnectDeps(null);
   // Back to the global mock's defaults (jest.setup.ts), which clearAllMocks leaves as set.
@@ -44,11 +50,34 @@ describe('Apple Health on iPhone', () => {
   });
 
   it('reports what the sheet gave after asking', async () => {
-    hk.getRequestStatusForAuthorization.mockResolvedValueOnce(2);
     const grants = await healthConnect.requestPermissions();
     expect(grants.types).toHaveLength(HK_READ_TYPES.length);
     // Never false, so the service reads the 90 days back.
     expect(grants.history).toBeNull();
+  });
+
+  it('remembers that the sheet was answered, though the status still says to ask', async () => {
+    // The status right after Allow can still be shouldRequest (seen on the simulator in CI).
+    const store = memoryBackend();
+    const phone = makeAppleHealth(store);
+    hk.getRequestStatusForAuthorization.mockResolvedValue(1);
+    const all = { types: HK_READ_TYPES.map((t) => t.recordType), background: true, history: null };
+    expect(await phone.requestPermissions()).toEqual(all);
+    expect(await phone.grants()).toEqual(all);
+    // And at the next launch.
+    expect(await makeAppleHealth(store).grants()).toEqual(all);
+    // Another phone, or after the app's data is gone, has not been asked.
+    expect(await makeAppleHealth(memoryBackend()).grants()).toEqual(NO_GRANTS);
+  });
+
+  it('connects nothing when asking fails, or HealthKit says the request did not go through', async () => {
+    hk.requestAuthorization.mockRejectedValueOnce(new Error('Authorization session timed out'));
+    await expect(healthConnect.requestPermissions()).rejects.toThrow('timed out');
+    expect(await healthConnect.grants()).toEqual(NO_GRANTS);
+
+    hk.requestAuthorization.mockResolvedValueOnce(false);
+    expect(await healthConnect.requestPermissions()).toEqual(NO_GRANTS);
+    expect(await healthConnect.grants()).toEqual(NO_GRANTS);
   });
 
   it('initialize is false while protected data is unavailable', async () => {
@@ -105,16 +134,25 @@ describe('Apple Health on iPhone', () => {
 type BackgroundIos = typeof import('@/health/background.ios');
 
 /** A fresh copy of background.ios.ts and the library mock it sees, so module state starts over. */
-function loadBackground(): { bg: BackgroundIos; lib: jest.Mocked<typeof HealthKit> } {
+function loadBackground(): {
+  bg: BackgroundIos;
+  lib: jest.Mocked<typeof HealthKit>;
+  keychain: {
+    setItemAsync(k: string, v: string): Promise<void>;
+    deleteItemAsync(k: string): Promise<void>;
+  };
+} {
   let bg!: BackgroundIos;
   let lib!: jest.Mocked<typeof HealthKit>;
+  let keychain!: ReturnType<typeof loadBackground>['keychain'];
   jest.isolateModules(() => {
     /* eslint-disable @typescript-eslint/no-require-imports */
     lib = jest.mocked(require('@kingstinct/react-native-healthkit'));
     bg = require('@/health/background.ios');
+    keychain = require('expo-secure-store');
     /* eslint-enable @typescript-eslint/no-require-imports */
   });
-  return { bg, lib };
+  return { bg, lib, keychain };
 }
 
 const flush = () => new Promise<void>((r) => setImmediate(r));
@@ -169,6 +207,20 @@ describe('Apple Health in the background', () => {
       );
     }
     expect(lib.subscribeToChanges).toHaveBeenCalledTimes(2 * HK_BACKGROUND_TYPES.length);
+  });
+
+  it('listens at load once the sheet was answered, though the status still says to ask', async () => {
+    const { bg, lib, keychain } = loadBackground();
+    await keychain.setItemAsync('healthsync.appleHealth.asked', '1');
+    try {
+      lib.getRequestStatusForAuthorization.mockResolvedValue(1);
+      bg.defineBackgroundSync(jest.fn(async () => true));
+      await flush();
+      expect(lib.subscribeToChanges).toHaveBeenCalledTimes(HK_BACKGROUND_TYPES.length);
+    } finally {
+      // The keychain mock is shared by every copy of the modules.
+      await keychain.deleteItemAsync('healthsync.appleHealth.asked');
+    }
   });
 
   it('listens again even when configuring fails', async () => {

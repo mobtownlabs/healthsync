@@ -5,7 +5,11 @@ import { ApiError } from '@/api/client';
 import type { Connections } from '@/api/types';
 import { memoryBackend } from '@/auth/tokenStore';
 import type { SyncReport } from '@/health/engine';
+import * as HealthKit from '@kingstinct/react-native-healthkit';
+
 import { HC_DATA_TYPES } from '@/health/catalog';
+import { healthConnect as appleHealth } from '@/health/native.ios';
+import type { HealthConnectNative } from '@/health/native.types';
 import { setHealthConnectDeps, syncHealthConnect, type HealthConnectDeps } from '@/health/service';
 import { HealthConnectStorage } from '@/health/storage';
 import { confirmAction } from '@/lib/confirm';
@@ -31,9 +35,16 @@ const DATA = { health: {}, status: {} } as unknown as Connections;
 
 /** A phone with 3 step records to send, and a server that answers when the test says so. */
 async function setUp(
-  opts: { iphone?: boolean; enabled?: boolean; data?: Connections; askFails?: Error } = {},
+  opts: {
+    iphone?: boolean;
+    enabled?: boolean;
+    data?: Connections;
+    askFails?: Error;
+    /** Use the real iPhone module over the library mock, keeping only the fake reader. */
+    realIphone?: boolean;
+  } = {},
 ) {
-  const { iphone = false, enabled = true, data = DATA, askFails } = opts;
+  const { iphone = false, enabled = true, data = DATA, askFails, realIphone = false } = opts;
   const storage = new HealthConnectStorage(memoryBackend());
   if (enabled) {
     await storage.setEnabled(true);
@@ -65,36 +76,37 @@ async function setUp(
     if (askFails) throw askFails;
     return grants;
   });
-  setHealthConnectDeps({
-    native: {
-      supported: true,
-      platform: iphone ? 'apple_health' : 'health_connect',
-      name: iphone ? 'Apple Health' : 'Health Connect',
-      availability: async () => 'available',
-      initialize: async () => true,
-      requestPermissions,
-      grants: async () => grants,
-      openSettings: () => undefined,
-      reader: {
-        readRecords: async () => ({
-          records: [1, 2, 3].map((i) => ({
-            startTime: `2026-12-07T0${i}:00:00Z`,
-            endTime: `2026-12-07T0${i}:10:00Z`,
-            startZoneOffset: { totalSeconds: 0 },
-            count: 100,
-            metadata: { id: `s${i}`, dataOrigin: 'com.example.tracker' },
-          })),
-        }),
-        getChanges: async () => ({
-          upserted: [],
-          deleted: 0,
-          nextToken: 't',
-          expired: false,
-          hasMore: false,
-        }),
-        workoutTotals: async () => ({}),
-      },
+  const fake: HealthConnectNative = {
+    supported: true,
+    platform: iphone ? 'apple_health' : 'health_connect',
+    name: iphone ? 'Apple Health' : 'Health Connect',
+    availability: async () => 'available',
+    initialize: async () => true,
+    requestPermissions,
+    grants: async () => grants,
+    openSettings: () => undefined,
+    reader: {
+      readRecords: async () => ({
+        records: [1, 2, 3].map((i) => ({
+          startTime: `2026-12-07T0${i}:00:00Z`,
+          endTime: `2026-12-07T0${i}:10:00Z`,
+          startZoneOffset: { totalSeconds: 0 },
+          count: 100,
+          metadata: { id: `s${i}`, dataOrigin: 'com.example.tracker' },
+        })),
+      }),
+      getChanges: async () => ({
+        upserted: [],
+        deleted: 0,
+        nextToken: 't',
+        expired: false,
+        hasMore: false,
+      }),
+      workoutTotals: async () => ({}),
     },
+  };
+  setHealthConnectDeps({
+    native: realIphone ? { ...appleHealth, reader: fake.reader } : fake,
     storage,
     api: () => ({ POST: post }) as never,
     signedIn: async () => true,
@@ -215,6 +227,29 @@ describe('on an iPhone', () => {
     expect(requestPermissions).toHaveBeenCalled();
     await waitFor(() => expect(post).toHaveBeenCalled());
     expect(post.mock.calls[0]![1].body).toMatchObject({ platform: 'apple_health' });
+  });
+
+  it("connects and syncs once Apple's sheet closes, though its status still says to ask", async () => {
+    // As on the simulator in CI: Turn On All and Allow, the request resolves, and the status
+    // HealthKit reports right after is shouldRequest (1, the global mock's default).
+    const hk = jest.mocked(HealthKit);
+    hk.isHealthDataAvailableAsync.mockResolvedValue(true);
+    try {
+      const { post } = await setUp({ iphone: true, enabled: false, realIphone: true });
+      await fireEvent.press(await screen.findByText('Connect Apple Health'));
+      await fireEvent.press(screen.getByText('Continue'));
+      expect(
+        await screen.findByText(
+          'Connected. The first sync reads the last 90 days, which can take several minutes.',
+        ),
+      ).toBeTruthy();
+      expect(hk.requestAuthorization).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('Apple Health was not connected.')).toBeNull();
+      await waitFor(() => expect(post).toHaveBeenCalled());
+      expect(post.mock.calls[0]![1].body).toMatchObject({ platform: 'apple_health' });
+    } finally {
+      hk.isHealthDataAvailableAsync.mockResolvedValue(false);
+    }
   });
 
   it('when Apple Health does not finish asking, says so plainly and offers Continue again', async () => {

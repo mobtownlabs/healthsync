@@ -11,19 +11,17 @@
  * old ones are removed before it and new ones added after.
  */
 import {
-  AuthorizationRequestStatus,
   clearBackgroundTypes,
   configureBackgroundTypes,
-  getRequestStatusForAuthorization,
   subscribeToChanges,
   UpdateFrequency,
-  type ObjectTypeIdentifier,
   type SampleTypeIdentifier,
 } from '@kingstinct/react-native-healthkit';
 import { AppState } from 'react-native';
 
 import * as shared from './backgroundTask';
-import { HK_BACKGROUND_TYPES, HK_PERMISSIONS } from './hk/catalog';
+import { HK_BACKGROUND_TYPES } from './hk/catalog';
+import { healthConnect } from './native.ios';
 import type { SyncReason } from './service';
 
 export {
@@ -79,10 +77,11 @@ function listen() {
 export function defineBackgroundSync(next: () => Promise<boolean>) {
   shared.defineBackgroundSync(next);
   run = next;
-  // Only once the sheet has been shown, so the bundle loading never asks HealthKit for more.
-  getRequestStatusForAuthorization({ toRead: HK_PERMISSIONS as readonly ObjectTypeIdentifier[] })
-    .then((status) => {
-      if (status === AuthorizationRequestStatus.unnecessary && !listeners.length) listen();
+  // Only once the sheet has been answered, so the bundle loading never asks HealthKit for more.
+  healthConnect
+    .grants()
+    .then((grants) => {
+      if (grants.types.length && !listeners.length) listen();
     })
     .catch(() => undefined);
 }
