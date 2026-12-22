@@ -110,6 +110,7 @@ async function setUp(
     storage,
     api: () => ({ POST: post }) as never,
     signedIn: async () => true,
+    account: async () => '1',
     appVersion: 'test',
     registerBackground: async () => undefined,
     backgroundEvery: async () => 180,

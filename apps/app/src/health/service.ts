@@ -52,6 +52,11 @@ export type HealthConnectDeps = {
   storage: HealthConnectStorage;
   api: () => ApiClient;
   signedIn: () => Promise<boolean>;
+  /**
+   * The signed-in account's id, null when no one is signed in. Throws when it cannot be found
+   * out. What the phone keeps is tied to it (see HealthConnectStorage.claim).
+   */
+  account: () => Promise<string | null>;
   appVersion: string;
   /** Register the background task to run about every so many minutes, or change how often. */
   registerBackground: (minutes: number) => Promise<void>;
@@ -66,12 +71,33 @@ export type HealthConnectDeps = {
   now: () => number;
 };
 
+/**
+ * The signed-in account's id from GET /api/v1/me, asked once per access token: a new token may
+ * be someone else's, and one sync in the background has no time for a request each run.
+ */
+export function accountFrom(
+  accessToken: () => Promise<string | null>,
+  me: () => Promise<{ id: number }>,
+): () => Promise<string | null> {
+  let known: { token: string; id: string } | null = null;
+  return async () => {
+    const token = await accessToken();
+    if (!token) return null;
+    if (known?.token !== token) known = { token, id: String((await me()).id) };
+    return known.id;
+  };
+}
+
 function defaultDeps(): HealthConnectDeps {
   return {
     native: healthConnect,
     storage: new HealthConnectStorage(persistentBackend()),
     api: appApiClient,
     signedIn: async () => (await appSession().accessToken()) !== null,
+    account: accountFrom(
+      () => appSession().accessToken(),
+      () => unwrap(appApiClient().GET('/api/v1/me')),
+    ),
     appVersion: Constants.expoConfig?.version ?? '',
     registerBackground: registerBackgroundSync,
     backgroundEvery: backgroundSyncEvery,
@@ -190,6 +216,15 @@ async function doSync(reason: SyncReason): Promise<SyncOutcome> {
   await d.native.prepare?.();
   if (!(await d.storage.isEnabled())) return skip(`${d.native.name} is not connected.`);
   if (!(await d.signedIn())) return skip('Sign in to sync.');
+  let account: string | null;
+  try {
+    account = await d.account();
+  } catch {
+    return skip('Could not check which account is signed in. The next sync tries again.');
+  }
+  if (account === null) return skip('Sign in to sync.');
+  // Someone else's: forgotten, and this person connects for themselves.
+  if (!(await d.storage.claim(account))) return skip(`${d.native.name} is not connected.`);
   if ((await d.native.availability()) !== 'available') {
     return skip(`${d.native.name} is not available on this phone.`);
   }
@@ -295,6 +330,10 @@ export async function connectHealthConnect(): Promise<HcGrants> {
   if (!(await d.native.initialize())) throw new Error(`${d.native.name} did not start.`);
   const grants = await d.native.requestPermissions();
   if (!grants.types.length) return grants;
+  // Another account's place is forgotten, so this one starts with a backfill. Change permissions
+  // keeps one's own. When the account cannot be told, the next sync checks it before sending.
+  const account = await d.account().catch(() => null);
+  if (account !== null) await d.storage.claim(account);
   await d.storage.setEnabled(true);
   emit({});
   await d.registerBackground(BACKGROUND_INTERVAL_MINUTES).catch(() => undefined);

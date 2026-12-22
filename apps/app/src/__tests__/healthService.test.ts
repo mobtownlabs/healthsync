@@ -7,6 +7,7 @@ import { HC_MANIFEST_PERMISSIONS } from '@/health/catalog';
 import type { HealthConnectReader } from '@/health/engine';
 import type { HcGrants, HealthConnectNative } from '@/health/native.types';
 import {
+  accountFrom,
   BACKGROUND_RUN_MS,
   connectHealthConnect,
   disconnectHealthConnect,
@@ -76,11 +77,14 @@ function setup(
   const storage = new HealthConnectStorage(memoryBackend());
   const clock = { now: NOW };
   const pace: { minutes: number | null } = { minutes: null };
+  /** Who is signed in: their account id, or null when no one is. */
+  const who: { account: string | null } = { account: opts.signedIn === false ? null : '1' };
   const deps: HealthConnectDeps = {
     native,
     storage,
     api: () => ({ POST }) as never,
-    signedIn: async () => opts.signedIn ?? true,
+    signedIn: async () => who.account !== null,
+    account: jest.fn(async () => who.account),
     appVersion: '0.2.0',
     registerBackground: jest.fn(async (minutes: number) => {
       pace.minutes = minutes;
@@ -91,7 +95,7 @@ function setup(
     now: () => clock.now,
   };
   setHealthConnectDeps(deps);
-  return { deps, native, storage, POST, clock, pace, reader };
+  return { deps, native, storage, POST, clock, pace, reader, who };
 }
 
 afterEach(() => setHealthConnectDeps(null));
@@ -231,6 +235,111 @@ describe('Health Connect service', () => {
     expect(await storage.get('Steps')).toBeNull();
     expect(deps.unregisterBackground).toHaveBeenCalled();
     expect((await syncHealthConnect('manual')).skipped).toMatch(/not connected/);
+  });
+});
+
+describe("the phone's health data belongs to the account signed in", () => {
+  const read = (reader: HealthConnectReader) => (reader.readRecords as jest.Mock).mock.calls.length;
+
+  it('the same person keeps their place across signing out and in, with no second backfill', async () => {
+    const { storage, POST, reader, who } = setup(ALL);
+    await connectHealthConnect();
+    await syncHealthConnect('connect');
+    const backfill = read(reader);
+    expect(backfill).toBeGreaterThan(0);
+    const steps = await storage.get('Steps');
+
+    who.account = null; // signed out
+    expect((await syncHealthConnect('manual')).skipped).toBe('Sign in to sync.');
+    expect(POST).toHaveBeenCalledTimes(1);
+    expect(await storage.get('Steps')).toEqual(steps);
+
+    who.account = '1';
+    const { report } = await syncHealthConnect('manual');
+    expect(report?.byType.Steps?.mode).toBe('changes');
+    expect(read(reader)).toBe(backfill);
+    expect(await storage.isEnabled()).toBe(true);
+  });
+
+  it('someone else who signs in starts over, and connecting reads their 90 days', async () => {
+    const { storage, POST, reader, who } = setup(ALL);
+    await connectHealthConnect();
+    await syncHealthConnect('connect');
+    expect(POST).toHaveBeenCalledTimes(1);
+
+    who.account = '2';
+    expect((await syncHealthConnect('open')).skipped).toBe('Health Connect is not connected.');
+    expect(POST).toHaveBeenCalledTimes(1); // nothing of this phone went to the second account
+    expect(await storage.isEnabled()).toBe(false);
+    expect(await storage.get('Steps')).toBeNull();
+    expect(await storage.get('Weight')).toBeNull();
+    expect(await storage.lastReport()).toBeNull();
+
+    (reader.readRecords as jest.Mock).mockClear();
+    await connectHealthConnect();
+    const { report } = await syncHealthConnect('connect');
+    expect(report?.byType.Steps?.mode).toBe('backfill');
+    expect((reader.readRecords as jest.Mock).mock.calls[0][1]).toBe(NOW - 90 * DAY);
+
+    // And the first person, back on this phone, starts over too.
+    who.account = '1';
+    expect((await syncHealthConnect('manual')).skipped).toMatch(/not connected/);
+    expect(await storage.get('Steps')).toBeNull();
+  });
+
+  it("connecting as someone else forgets the last person's place, Change permissions keeps one's own", async () => {
+    const { storage, who } = setup(ALL);
+    await connectHealthConnect();
+    await syncHealthConnect('connect');
+    const steps = await storage.get('Steps');
+    await connectHealthConnect(); // Change permissions
+    expect(await storage.get('Steps')).toEqual(steps);
+
+    who.account = '2';
+    await connectHealthConnect();
+    expect(await storage.get('Steps')).toBeNull();
+    expect(await storage.isEnabled()).toBe(true);
+  });
+
+  it('sends nothing when it cannot tell who is signed in', async () => {
+    const { deps, storage, POST } = setup(ALL);
+    await connectHealthConnect();
+    (deps.account as jest.Mock).mockRejectedValueOnce(new ApiError('Offline', 0, 'offline'));
+    expect((await syncHealthConnect('manual')).skipped).toBe(
+      'Could not check which account is signed in. The next sync tries again.',
+    );
+    expect(POST).not.toHaveBeenCalled();
+    expect(await storage.isEnabled()).toBe(true);
+  });
+
+  it('a phone that synced before accounts were recorded keeps its place for the person signed in', async () => {
+    const { storage, reader, who } = setup(ALL);
+    await storage.setEnabled(true);
+    await storage.set('Steps', { token: 'tok', syncedAt: NOW - DAY });
+    await storage.set('Weight', { token: 'tok', syncedAt: NOW - DAY });
+    const { report } = await syncHealthConnect('manual');
+    expect(report?.byType.Steps?.mode).toBe('changes');
+    expect(read(reader)).toBe(0);
+
+    who.account = '2';
+    expect((await syncHealthConnect('manual')).skipped).toMatch(/not connected/);
+    expect(await storage.get('Steps')).toBeNull();
+  });
+
+  it('asks the server who is signed in once per access token', async () => {
+    let token: string | null = 'a1';
+    const me = jest.fn(async () => ({ id: 7 }));
+    const account = accountFrom(async () => token, me);
+    expect(await account()).toBe('7');
+    expect(await account()).toBe('7');
+    expect(me).toHaveBeenCalledTimes(1);
+    token = 'a2'; // refreshed, or someone else signed in
+    me.mockResolvedValueOnce({ id: 8 });
+    expect(await account()).toBe('8');
+    expect(me).toHaveBeenCalledTimes(2);
+    token = null;
+    expect(await account()).toBeNull();
+    expect(me).toHaveBeenCalledTimes(2);
   });
 });
 

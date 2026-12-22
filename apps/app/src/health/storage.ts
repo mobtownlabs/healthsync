@@ -12,6 +12,8 @@ import type { HcRecordType } from './catalog';
 const PREFIX = 'healthsync.hc';
 const ENABLED_KEY = `${PREFIX}.enabled`;
 const REPORT_KEY = `${PREFIX}.lastReport`;
+/** The account (its id) whose phone health data this is. */
+const OWNER_KEY = `${PREFIX}.owner`;
 const cursorKey = (type: HcRecordType) => `${PREFIX}.cursor.${type}`;
 
 const isTime = (value: unknown): value is number => Number.isFinite(value);
@@ -46,7 +48,7 @@ function parseCursor(raw: string | null): Cursor | null {
 /**
  * What the Health Connect sync keeps on the phone: whether it is switched on, a cursor per record
  * type (Health Connect's changes token, when that type last synced and how far an unfinished
- * read has come), and the last run's report.
+ * read has come), the last run's report, and the account all of it belongs to.
  * Each value is small and kept under its own key, in the keystore on Android.
  */
 export class HealthConnectStorage implements CursorStore {
@@ -109,8 +111,25 @@ export class HealthConnectStorage implements CursorStore {
     await this.backend.setItem(REPORT_KEY, JSON.stringify(compact));
   }
 
+  /**
+   * Tie what is kept to the account signed in. Another account's state is forgotten first, so
+   * that person's phone data never goes to this account and this one starts with a backfill.
+   * Returns whether the state kept is this account's (false when it started over).
+   */
+  async claim(account: string): Promise<boolean> {
+    const owner = await this.backend.getItem(OWNER_KEY).catch(() => null);
+    if (owner === account) return true;
+    // Kept before the account was recorded (up to 0.2.x on Android): taken as this account's
+    // while switched on, so an update does not read everything again.
+    const kept = owner === null && (await this.isEnabled());
+    if (!kept) await this.reset();
+    await this.backend.setItem(OWNER_KEY, account);
+    return kept;
+  }
+
   /** Forget everything, so connecting again starts with a fresh backfill. */
   async reset(): Promise<void> {
+    await this.backend.removeItem(OWNER_KEY);
     await this.backend.removeItem(ENABLED_KEY);
     await this.backend.removeItem(REPORT_KEY);
     for (const type of SYNCED_TYPES) await this.backend.removeItem(cursorKey(type));
