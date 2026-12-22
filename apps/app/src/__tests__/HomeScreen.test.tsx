@@ -340,6 +340,43 @@ describe('HomeScreen', () => {
     Dimensions.set({ window, screen: Dimensions.get('screen') });
   });
 
+  it('switches to two columns when a value wraps, and stays there', async () => {
+    const window = Dimensions.get('window');
+    Dimensions.set({ window: { ...window, fontScale: 1 }, screen: Dimensions.get('screen') });
+    await renderHome(DASHBOARD);
+    await screen.findByText('96%');
+    const layout = (width: number) => ({
+      nativeEvent: { layout: { width, height: 80, x: 0, y: 0 } },
+    });
+    const cellsWidth = () => {
+      const style = screen.getByTestId('recent-glucose-cell-0').props.style.flat(2) as {
+        width?: number;
+      }[];
+      return Math.round(style.find((x) => x && x.width !== undefined)!.width!);
+    };
+    const cells = screen.getByTestId('recent-glucose-cells');
+    await fireEvent(cells, 'layout', layout(600));
+    expect(cellsWidth()).toBe(144);
+    // One line each keeps four columns.
+    await fireEvent(screen.getByTestId('recent-glucose-value-1'), 'textLayout', {
+      nativeEvent: { lines: [{}] },
+    });
+    expect(cellsWidth()).toBe(144);
+    // A wrapped label switches the card to two columns.
+    await fireEvent(screen.getByTestId('recent-glucose-label-2'), 'textLayout', {
+      nativeEvent: { lines: [{}, {}] },
+    });
+    expect(cellsWidth()).toBe(296);
+    // Narrower or the same width does not flip back; much wider retries.
+    await fireEvent(cells, 'layout', layout(500));
+    expect(cellsWidth()).toBe(246);
+    await fireEvent(cells, 'layout', layout(600));
+    expect(cellsWidth()).toBe(296);
+    await fireEvent(cells, 'layout', layout(700));
+    expect(cellsWidth()).toBe(169);
+    Dimensions.set({ window, screen: Dimensions.get('screen') });
+  });
+
   it('stretches the sparkline to the card', async () => {
     await renderHome(DASHBOARD);
     await screen.findByText('96%');

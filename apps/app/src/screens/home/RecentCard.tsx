@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import type { RecentCard as Card, RecentWindow } from '@/api/types';
 import { AppText, Sparkline } from '@/components/ui';
@@ -22,8 +22,11 @@ const COLORS: Record<NonNullable<Card['verdict']>, string | null> = {
   less: null,
 };
 
-/** Average glyph width as a share of the font size, with room to spare (bold digits and letters). */
-const GLYPH = 0.62;
+/**
+ * Average glyph width as a share of the font size. On phones the real text layout corrects a wrong
+ * guess (see RecentCard), so the guess can be near. The web cannot measure, so it errs wide.
+ */
+const GLYPH = Platform.OS === 'web' ? 0.75 : 0.62;
 const CELL_PAD = (space.sm + 1) * 2;
 
 /**
@@ -34,13 +37,14 @@ export function cellColumns(
   width: number,
   cells: Pick<Card['cells'][number], 'label' | 'display'>[],
   fontScale: number,
+  glyph = GLYPH,
 ): number {
   const n = cells.length;
   if (n <= 2 || width <= 0) return Math.min(n, 2) || 1;
   const widest = Math.max(
     ...cells.map(
       (c) =>
-        Math.max(c.display.length * type.body, c.label.length * type.caption) * GLYPH * fontScale,
+        Math.max(c.display.length * type.body, c.label.length * type.caption) * glyph * fontScale,
     ),
   );
   const each = (width - space.sm * (n - 1)) / n - CELL_PAD;
@@ -70,7 +74,16 @@ export function RecentCard({
   const [sparkWidth, setSparkWidth] = useState(0);
   const [cellsWidth, setCellsWidth] = useState(0);
   const { fontScale } = useWindowDimensions();
-  const cols = cellColumns(cellsWidth, card.cells, fontScale);
+  // Where the real text layout found a line wrap at one row. Any width up to it stays in two columns.
+  const [wrapped, setWrapped] = useState<{ width: number; fontScale: number } | null>(null);
+  const estimate = cellColumns(cellsWidth, card.cells, fontScale);
+  const stuck = wrapped && wrapped.fontScale === fontScale && cellsWidth <= wrapped.width;
+  const cols = stuck ? 2 : estimate;
+  const checkLines = (e: { nativeEvent: { lines: unknown[] } }) => {
+    if (cols > 2 && cellsWidth > 0 && e.nativeEvent.lines.length > 1) {
+      setWrapped({ width: cellsWidth, fontScale });
+    }
+  };
   const cellWidth = cellsWidth > 0 ? (cellsWidth - space.sm * (cols - 1)) / cols : undefined;
   const badge = verdictLabel(card);
   const color = card.verdict ? COLORS[card.verdict] : null;
@@ -132,10 +145,21 @@ export function RecentCard({
               accessibilityState={{ selected: headline }}
               testID={`recent-${card.key}-cell-${i}`}
             >
-              <AppText variant="caption" tone="secondary">
+              <AppText
+                variant="caption"
+                tone="secondary"
+                testID={`recent-${card.key}-label-${i}`}
+                onTextLayout={checkLines}
+              >
                 {c.label}
               </AppText>
-              <AppText bold={headline}>{c.display}</AppText>
+              <AppText
+                bold={headline}
+                testID={`recent-${card.key}-value-${i}`}
+                onTextLayout={checkLines}
+              >
+                {c.display}
+              </AppText>
               {c.note ? (
                 <AppText variant="caption" tone="secondary">
                   {c.note}
@@ -154,10 +178,10 @@ export function RecentCard({
             <Sparkline
               points={card.series as [string, number | null][]}
               width={sparkWidth}
-              height={36}
+              height={24}
             />
           ) : (
-            <View style={{ height: 36 }} />
+            <View style={{ height: 24 }} />
           )}
         </View>
       ) : null}
