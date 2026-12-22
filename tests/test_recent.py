@@ -1,6 +1,8 @@
 """The Recent view on Home: glucose, sleep, activity and meals cards."""
 
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
+
+import pytest
 
 from healthsync import recent
 from healthsync.db.models import GlucoseReading, HealthEvent, PhoneSample, SyncState, session_scope
@@ -350,3 +352,126 @@ def test_unknown_window(db):
 
     with session_scope() as s, pytest.raises(ValueError):
         recent.recent_view(s, "month", NOW)
+
+
+# ---------------------------------------------------------------- timeline
+
+
+def seed_oura_night(day: date, start: str, end: str, hours: float):
+    with session_scope() as s:
+        upsert_raw(s, [{"source": "oura", "kind": "sleep", "record_id": f"n{day}", "day": day,
+                        "payload": {"type": "long_sleep", "bedtime_start": start, "bedtime_end": end,
+                                    "total_sleep_duration": round(hours * 3600)}}])
+
+
+def seed_garmin_sleep(day: date, start_local_ms: int, end_local_ms: int):
+    with session_scope() as s:
+        upsert_raw(s, [{"source": "garmin", "kind": "sleep_daily", "record_id": f"g{day}", "day": day,
+                        "payload": {"sleepStartTimestampLocal": start_local_ms, "sleepEndTimestampLocal": end_local_ms,
+                                    "sleepTimeSeconds": 6 * 3600}}])
+
+
+def _ms(t: datetime) -> int:
+    return int(t.replace(tzinfo=timezone.utc).timestamp() * 1000)
+
+
+def test_timeline_raw_up_to_three_days(db):
+    seed_glucose(days=4, today_until=NOW)
+    with session_scope() as s:
+        t = recent.timeline(s, NOW - timedelta(hours=6), NOW)
+    assert t["resolution"] == "raw" and len(t["glucose"]) == 72 and t["glucose"][0]["lo"] is None
+    assert t["start"] == "2026-12-21T07:40" and t["end"] == "2026-12-21T13:40"
+
+
+def test_timeline_hourly_beyond_three_days(db):
+    seed_glucose(days=8, today_until=NOW)
+    seed_garmin_steps(days=8, steps=5000)
+    with session_scope() as s:
+        t = recent.timeline(s, NOW - timedelta(days=7), NOW)
+    assert t["resolution"] == "hour" and all(p["lo"] <= p["v"] <= p["hi"] for p in t["glucose"])
+    assert {x["end"][11:] for x in t["steps"]} == {"00:00"}  # steps per day, Garmin days count
+    assert {x["steps"] for x in t["steps"]} == {5000}
+
+
+def test_timeline_exactly_three_days_is_raw(db):
+    with session_scope() as s:
+        assert recent.timeline(s, NOW - timedelta(days=3), NOW)["resolution"] == "raw"
+        assert recent.timeline(s, NOW - timedelta(days=3, minutes=1), NOW)["resolution"] == "hour"
+
+
+def test_timeline_rejects_long_and_backwards_spans(db):
+    for start, end in ((NOW, NOW), (NOW, NOW - timedelta(hours=1)), (NOW - timedelta(days=32), NOW)):
+        with session_scope() as s, pytest.raises(ValueError):
+            recent.timeline(s, start, end)
+    with session_scope() as s:
+        recent.timeline(s, datetime(2026, 11, 21, 8), NOW)  # 31 calendar days, allowed
+
+
+def test_timeline_sleep_bands_from_the_winning_source(db):
+    seed_oura_night(day=date(2026, 12, 21), start="2026-12-20T23:56:30.000-05:00", end="2026-12-21T06:40:00.000-05:00", hours=6.67)
+    set_profile(timezone="America/New_York")
+    with session_scope() as s:
+        n = recent.timeline(s, datetime(2026, 12, 20, 12), NOW)["sleep"]
+    assert n == [{"day": "2026-12-21", "start": "2026-12-20T23:56", "end": "2026-12-21T06:40", "hours": 6.67, "source": "oura"}]
+
+
+def test_timeline_sleep_offsets_become_the_users_zone(db):
+    seed_oura_night(day=date(2026, 12, 21), start="2026-12-21T04:56:00.000+00:00", end="2026-12-21T11:40:00.000+00:00", hours=6.5)
+    set_profile(timezone="America/New_York")
+    with session_scope() as s:
+        n = recent.timeline(s, datetime(2026, 12, 20, 12), NOW)["sleep"][0]
+    assert (n["start"], n["end"]) == ("2026-12-20T23:56", "2026-12-21T06:40")
+
+
+def test_timeline_garmin_sleep_times(db):
+    seed_garmin_sleep(date(2026, 12, 21), _ms(datetime(2026, 12, 20, 23, 30)), _ms(datetime(2026, 12, 21, 6, 30)))
+    with session_scope() as s:
+        n = recent.timeline(s, datetime(2026, 12, 20, 12), NOW)["sleep"]
+    assert n == [{"day": "2026-12-21", "start": "2026-12-20T23:30", "end": "2026-12-21T06:30", "hours": 6.0, "source": "garmin"}]
+
+
+def test_timeline_oura_beats_garmin(db):
+    seed_oura_night(day=date(2026, 12, 21), start="2026-12-20T23:56:30.000-05:00", end="2026-12-21T06:40:00.000-05:00", hours=6.67)
+    seed_garmin_sleep(date(2026, 12, 21), _ms(datetime(2026, 12, 20, 23, 30)), _ms(datetime(2026, 12, 21, 6, 30)))
+    set_profile(timezone="America/New_York")
+    with session_scope() as s:
+        assert [n["source"] for n in recent.timeline(s, datetime(2026, 12, 20, 12), NOW)["sleep"]] == ["oura"]
+
+
+def test_timeline_phone_sleep_session(db):
+    with session_scope() as s:
+        s.add(PhoneSample(platform="health_connect", external_id="sl1", type="sleep", start_ts=datetime(2026, 12, 21, 0, 10),
+                          end_ts=datetime(2026, 12, 21, 7, 10), day=date(2026, 12, 21), value=400, source_app="a", device="d"))
+    with session_scope() as s:
+        n = recent.timeline(s, datetime(2026, 12, 20, 12), NOW)["sleep"]
+    assert n == [{"day": "2026-12-21", "start": "2026-12-21T00:10", "end": "2026-12-21T07:10", "hours": 6.67, "source": "health_connect"}]
+
+
+def test_timeline_layers_clip_to_the_span(db):
+    seed_meals(days=2, per_day=[(8, 500)], today=[(12, 600)])
+    seed_phone_workout(datetime(2026, 12, 21, 9), 30, "running")
+    seed_phone_workout(datetime(2026, 12, 20, 9), 30, "walking")
+    with session_scope() as s:
+        t = recent.timeline(s, datetime(2026, 12, 21, 10), NOW)
+    assert [m["t"] for m in t["meals"]] == ["2026-12-21T12:00"]
+    assert t["meals"][0]["kcal"] == 600 and t["meals"][0]["pre_mg_dl"] is None
+    assert t["workouts"] == []  # the 9 am run ended at 9:30
+    with session_scope() as s:
+        t = recent.timeline(s, datetime(2026, 12, 21, 9, 10), NOW)
+    assert t["workouts"] == [{"start": "2026-12-21T09:00", "end": "2026-12-21T09:30", "activity": "running", "source": "health_connect"}]
+
+
+def test_timeline_steps_per_hour_and_heart_rate(db):
+    seed_phone_steps(days=1, per_hour=100, today_per_hour=300, until=NOW)
+    with session_scope() as s:
+        for i in range(3):
+            s.add(PhoneSample(platform="health_connect", external_id=f"hr{i}", type="heart_rate",
+                              start_ts=datetime(2026, 12, 21, 12, i), end_ts=datetime(2026, 12, 21, 12, i), day=NOW.date(),
+                              value=60 + i, source_app="a", device="d"))
+    with session_scope() as s:
+        t = recent.timeline(s, datetime(2026, 12, 21, 11), NOW)
+    assert t["steps"] == [{"start": f"2026-12-21T{h}:00", "end": f"2026-12-21T{h + 1}:00", "steps": 300} for h in (11, 12, 13)]
+    assert [p["v"] for p in t["heart_rate"]] == [60, 61, 62] and t["heart_rate"][0]["lo"] is None
+    with session_scope() as s:
+        t = recent.timeline(s, datetime(2026, 12, 16, 11), NOW)
+    assert t["heart_rate"] == [{"t": "2026-12-21T12:00", "v": 61.0, "lo": 60.0, "hi": 62.0}]

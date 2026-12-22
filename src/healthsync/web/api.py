@@ -71,6 +71,7 @@ from healthsync.web.api_models import (
     Readout,
     RecentView,
     SleepNight,
+    Timeline,
     Workout,
 )
 
@@ -529,6 +530,11 @@ class ReadoutQuery(Strict):
 
 class RecentQuery(Strict):
     window: Literal["today", "3d", "7d"] = Field("today", description="Which cell of each card leads")
+
+
+class TimelineQuery(Strict):
+    start: datetime = Field(description="First moment, local time, YYYY-MM-DDTHH:MM")
+    end: datetime = Field(description="Last moment, local time, after start and at most 31 calendar days later")
 
 
 class DayQuery(Strict):
@@ -1160,6 +1166,18 @@ def recent_cards(uid, session, q: RecentQuery):
     one sentence summary and a warning when a source has failed or gone quiet."""
     with session_scope() as s:
         return recent.recent_view(s, q.window, timefmt.now_local().replace(tzinfo=None))
+
+
+@endpoint("GET", "/timeline", summary="Readings and events between two times, for the zoomable chart", tag="Home",
+          query=TimelineQuery, response=Timeline)
+def timeline(uid, session, q: TimelineQuery):
+    """Glucose, heart rate, steps, meals, workouts and sleep between `start` and `end` (local time, at most 31
+    calendar days). Up to 3 days gives every reading, longer spans hourly figures."""
+    try:
+        with session_scope() as s:
+            return recent.timeline(s, q.start.replace(tzinfo=None), q.end.replace(tzinfo=None))
+    except ValueError as exc:
+        raise ApiError(400, "invalid_request", str(exc)) from None
 
 
 @endpoint("GET", "/readout", summary="Visit readout for a clinician", tag="Home", query=ReadoutQuery, response=Readout)

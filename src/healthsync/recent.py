@@ -3,7 +3,7 @@
 Now and today are the person's local time with the zone dropped, as readings are stored."""
 
 import statistics
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -370,3 +370,127 @@ def recent_view(session: Session, window: str = "today", now: datetime | None = 
     cards = [card(session, window, now) for card in CARDS]
     return {"window": window, "as_of": now.strftime("%Y-%m-%dT%H:%M"), "summary": _summary(cards, window),
             "warning": _warning(session, now), "cards": cards}
+
+
+# ---------------------------------------------------------------- timeline
+
+MAX_SPAN_DAYS = 31
+RAW_SPAN = timedelta(days=3)
+
+
+def _iso(t: datetime) -> str:
+    return t.isoformat(timespec="minutes")
+
+
+def _hour(t: datetime) -> datetime:
+    return t.replace(minute=0, second=0, microsecond=0)
+
+
+def _hourly(points: list[tuple[datetime, float]]) -> list[dict]:
+    """Mean, lowest and highest of each clock hour."""
+    buckets: dict[datetime, list[float]] = {}
+    for ts, v in points:
+        buckets.setdefault(_hour(ts), []).append(v)
+    return [{"t": _iso(h), "v": round(statistics.fmean(vs), 1), "lo": min(vs), "hi": max(vs)}
+            for h, vs in sorted(buckets.items())]
+
+
+def _series(points: list[tuple[datetime, float]], raw: bool) -> list[dict]:
+    if raw:
+        return [{"t": _iso(ts), "v": v, "lo": None, "hi": None} for ts, v in points]
+    return _hourly(points)
+
+
+def _local_wall(text: str | None) -> datetime | None:
+    """Local wall-clock time of an ISO string, an offset converted to the person's time zone."""
+    from healthsync import timefmt
+
+    if not text:
+        return None
+    try:
+        t = datetime.fromisoformat(str(text).replace(" ", "T").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t.astimezone(timefmt.tz()).replace(tzinfo=None) if t.tzinfo else t
+
+
+def _epoch_ms_wall(ms) -> datetime | None:
+    """Garmin writes local wall time as epoch milliseconds, as if it were UTC."""
+    if not isinstance(ms, (int, float)):
+        return None
+    return datetime.fromtimestamp(ms / 1000, timezone.utc).replace(tzinfo=None)
+
+
+def _night(day: date, start: datetime | None, end: datetime | None, hours: float | None) -> dict:
+    return {"day": day.isoformat(), "start": _iso(start) if start else None, "end": _iso(end) if end else None,
+            "hours": hours}
+
+
+def _nights(session: Session, first: date, last: date) -> list[dict]:
+    """Each night from the best source that has it (SOURCE_PRIORITY["sleep"]), with its bed and wake times."""
+    by_source: dict[str, dict[str, dict]] = {"oura": {}, "garmin": {}}
+    for r in queries._raw(session, "oura", ["sleep"], first, last):
+        p = r.payload
+        if p.get("type") not in (None, "long_sleep"):
+            continue
+        hours = round((p.get("total_sleep_duration") or 0) / 3600, 2) or None
+        by_source["oura"][r.day.isoformat()] = _night(r.day, _local_wall(p.get("bedtime_start")),
+                                                      _local_wall(p.get("bedtime_end")), hours)
+    for r in queries._raw(session, "garmin", ["sleep_daily"], first, last):
+        p = r.payload
+        start, end = _epoch_ms_wall(p.get("sleepStartTimestampLocal")), _epoch_ms_wall(p.get("sleepEndTimestampLocal"))
+        seconds = p.get("sleepTimeSeconds") or (((end - start).total_seconds()) if start and end else None)
+        by_source["garmin"][r.day.isoformat()] = _night(r.day, start, end, round(seconds / 3600, 2) if seconds else None)
+    for platform, nights in queries._phone_nights(session, first, last).items():
+        by_source[platform] = {
+            day: _night(date.fromisoformat(day), min(a for a, _ in n["sessions"]), max(b for _, b in n["sessions"]),
+                        round(n["asleep_min"] / 60, 2))
+            for day, n in nights.items() if n["sessions"]}
+    return queries._prefer("sleep", by_source)
+
+
+def timeline(session: Session, start: datetime, end: datetime) -> dict:
+    """Everything the zoomable chart draws between two local wall-clock times. Spans up to 3 days give
+    every reading, longer ones hourly figures. Raises ValueError for a span that is empty or over 31 days."""
+    if end <= start:
+        raise ValueError("end must be after start.")
+    if (end.date() - start.date()).days + 1 > MAX_SPAN_DAYS:
+        raise ValueError(f"The span can cover at most {MAX_SPAN_DAYS} days.")
+    raw = end - start <= RAW_SPAN
+    first, last = start.date(), end.date()
+
+    glucose = _series([(r.ts, r.mg_dl) for r in queries._readings(session, start, end)], raw)
+    heart = _series([(r.start_ts, r.value) for r in queries._phone(session, ["heart_rate"], first, last)
+                     if r.value is not None and start <= r.start_ts < end], raw)
+
+    if raw:
+        hours: dict[datetime, float] = {}
+        for samples in _phone_step_samples(session, first, last).values():
+            for ts, v in samples:
+                if start <= ts < end:
+                    hours[_hour(ts)] = hours.get(_hour(ts), 0.0) + v
+        steps = [{"start": _iso(h), "end": _iso(h + timedelta(hours=1)), "steps": round(v)} for h, v in sorted(hours.items())]
+    else:
+        steps = [{"start": f"{r['day']}T00:00", "end": _iso(datetime.combine(date.fromisoformat(r["day"]) + timedelta(days=1), time())),
+                  "steps": r["steps"]} for r in queries.steps(session, first, last)]
+
+    meals = [{"id": m["id"], "t": m["ts"], "description": m["description"], "kcal": m["est_kcal"],
+              "pre_mg_dl": m["pre_mg_dl"], "peak_mg_dl": m["peak_mg_dl"], "rise_mg_dl": m["rise_mg_dl"]}
+             for m in queries.meal_responses(session, first, last, without_glucose=True)
+             if start <= datetime.fromisoformat(m["ts"]) <= end]
+
+    workouts = []
+    for w in queries.workouts(session, first, last):
+        if not w["start"]:
+            continue
+        began = datetime.fromisoformat(w["start"])
+        finished = began + timedelta(minutes=w["duration_min"]) if w["duration_min"] else None
+        if began <= end and (finished or began) >= start:
+            workouts.append({"start": w["start"], "end": _iso(finished) if finished else None, "activity": w["activity"],
+                             "source": w["sources"][0]})
+
+    sleep = [n for n in _nights(session, first, last + timedelta(days=1))
+             if first <= date.fromisoformat(n["day"]) <= last
+             or (n["start"] and n["end"] and datetime.fromisoformat(n["start"]) < end and datetime.fromisoformat(n["end"]) > start)]
+    return {"start": _iso(start), "end": _iso(end), "resolution": "raw" if raw else "hour", "glucose": glucose,
+            "heart_rate": heart, "steps": steps, "meals": meals, "workouts": workouts, "sleep": sleep}

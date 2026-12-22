@@ -948,6 +948,77 @@
         }
       }
     },
+    "/api/v1/timeline": {
+      "get": {
+        "operationId": "timeline",
+        "summary": "Readings and events between two times, for the zoomable chart",
+        "tags": [
+          "Home"
+        ],
+        "description": "Glucose, heart rate, steps, meals, workouts and sleep between `start` and `end` (local time, at most 31 calendar days). Up to 3 days gives every reading, longer spans hourly figures.",
+        "parameters": [
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "description": "First moment, local time, YYYY-MM-DDTHH:MM"
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "description": "Last moment, local time, after start and at most 31 calendar days later"
+          }
+        ],
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Timeline"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid; message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/readout": {
       "get": {
         "operationId": "readout",
@@ -12109,6 +12180,329 @@
           "all"
         ],
         "title": "TimeZones",
+        "type": "object"
+      },
+      "Timeline": {
+        "properties": {
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "resolution": {
+            "description": "raw for spans up to 3 days, hour beyond",
+            "enum": [
+              "raw",
+              "hour"
+            ],
+            "title": "Resolution",
+            "type": "string"
+          },
+          "glucose": {
+            "items": {
+              "$ref": "#/components/schemas/TimelinePoint"
+            },
+            "title": "Glucose",
+            "type": "array"
+          },
+          "heart_rate": {
+            "description": "From the phone only",
+            "items": {
+              "$ref": "#/components/schemas/TimelinePoint"
+            },
+            "title": "Heart Rate",
+            "type": "array"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineSteps"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "meals": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineMeal"
+            },
+            "title": "Meals",
+            "type": "array"
+          },
+          "workouts": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineWorkout"
+            },
+            "title": "Workouts",
+            "type": "array"
+          },
+          "sleep": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineNight"
+            },
+            "title": "Sleep",
+            "type": "array"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "resolution",
+          "glucose",
+          "heart_rate",
+          "steps",
+          "meals",
+          "workouts",
+          "sleep"
+        ],
+        "title": "Timeline",
+        "type": "object"
+      },
+      "TimelineMeal": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "t": {
+            "title": "T",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "kcal": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kcal"
+          },
+          "pre_mg_dl": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pre Mg Dl"
+          },
+          "peak_mg_dl": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peak Mg Dl"
+          },
+          "rise_mg_dl": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rise Mg Dl"
+          }
+        },
+        "required": [
+          "id",
+          "t",
+          "description",
+          "kcal",
+          "pre_mg_dl",
+          "peak_mg_dl",
+          "rise_mg_dl"
+        ],
+        "title": "TimelineMeal",
+        "type": "object"
+      },
+      "TimelineNight": {
+        "properties": {
+          "day": {
+            "description": "The day the night ends, YYYY-MM-DD",
+            "title": "Day",
+            "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bedtime, local time",
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Wake time, local time",
+            "title": "End"
+          },
+          "hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "start",
+          "end",
+          "hours",
+          "source"
+        ],
+        "title": "TimelineNight",
+        "type": "object"
+      },
+      "TimelinePoint": {
+        "properties": {
+          "t": {
+            "description": "Local time, YYYY-MM-DDTHH:MM (the start of the hour at hour resolution)",
+            "title": "T",
+            "type": "string"
+          },
+          "v": {
+            "title": "V",
+            "type": "number"
+          },
+          "lo": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lowest in the hour, null at raw resolution",
+            "title": "Lo"
+          },
+          "hi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Highest in the hour, null at raw resolution",
+            "title": "Hi"
+          }
+        },
+        "required": [
+          "t",
+          "v",
+          "lo",
+          "hi"
+        ],
+        "title": "TimelinePoint",
+        "type": "object"
+      },
+      "TimelineSteps": {
+        "properties": {
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "steps": {
+            "description": "Steps in the hour (raw) or the day (hour resolution)",
+            "title": "Steps",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "steps"
+        ],
+        "title": "TimelineSteps",
+        "type": "object"
+      },
+      "TimelineWorkout": {
+        "properties": {
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "activity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "activity",
+          "source"
+        ],
+        "title": "TimelineWorkout",
         "type": "object"
       },
       "UploadRecord": {

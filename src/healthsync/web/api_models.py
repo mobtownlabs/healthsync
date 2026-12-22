@@ -577,3 +577,56 @@ class RecentView(BaseModel):
     summary: str
     warning: RecentWarning | None = Field(description="Set when a source has failed or gone quiet")
     cards: list[RecentCard] = Field(description="Glucose, sleep, activity and meals, in that order")
+
+
+# ---------------------------------------------------------------- timeline
+
+
+class TimelinePoint(BaseModel):
+    t: str = Field(description="Local time, YYYY-MM-DDTHH:MM (the start of the hour at hour resolution)")
+    v: float
+    lo: float | None = Field(description="Lowest in the hour, null at raw resolution")
+    hi: float | None = Field(description="Highest in the hour, null at raw resolution")
+
+
+class TimelineSteps(BaseModel):
+    start: str
+    end: str
+    steps: int = Field(description="Steps in the hour (raw) or the day (hour resolution)")
+
+
+class TimelineMeal(BaseModel):
+    id: int
+    t: str
+    description: str | None
+    kcal: float | None
+    pre_mg_dl: float | None
+    peak_mg_dl: float | None
+    rise_mg_dl: float | None
+
+
+class TimelineWorkout(BaseModel):
+    start: str
+    end: str | None
+    activity: str | None
+    source: str
+
+
+class TimelineNight(BaseModel):
+    day: str = Field(description="The day the night ends, YYYY-MM-DD")
+    start: str | None = Field(description="Bedtime, local time")
+    end: str | None = Field(description="Wake time, local time")
+    hours: float | None
+    source: str
+
+
+class Timeline(BaseModel):
+    start: str
+    end: str
+    resolution: Literal["raw", "hour"] = Field(description="raw for spans up to 3 days, hour beyond")
+    glucose: list[TimelinePoint]
+    heart_rate: list[TimelinePoint] = Field(description="From the phone only")
+    steps: list[TimelineSteps]
+    meals: list[TimelineMeal]
+    workouts: list[TimelineWorkout]
+    sleep: list[TimelineNight]

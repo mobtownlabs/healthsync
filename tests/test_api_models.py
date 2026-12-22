@@ -6,12 +6,12 @@ tell the app something untrue. Each answer is read into its model and written ou
 come back the same, so no field is missing, renamed or converted."""
 
 import typing
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pytest
 from pydantic import BaseModel, TypeAdapter
 
-from healthsync import queries
+from healthsync import queries, recent
 from healthsync.db.models import (
     BloodPressure,
     GlucoseReading,
@@ -152,6 +152,8 @@ ANSWERS = {
     f"/blood-pressure?{SPAN}": lambda s: queries.blood_pressure(s, START, END),
     "/labs": lambda s: queries.labs(s),
     "/dashboard": lambda s: queries.dashboard(s),
+    f"/timeline?start={DAY}T00:00&end={DAY}T23:59": lambda s: recent.timeline(s, datetime.combine(DAY, time()), datetime.combine(DAY, time(23, 59))),
+    f"/timeline?start={DAY}T00:00&end={LATER}T23:59": lambda s: recent.timeline(s, datetime.combine(DAY, time()), datetime.combine(LATER, time(23, 59))),
 }
 
 

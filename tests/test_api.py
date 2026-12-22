@@ -334,6 +334,24 @@ def test_recent_is_per_user(web, two_users, monkeypatch):
     assert theirs["cells"][0]["value"] is None and theirs["series"] == []
 
 
+def test_timeline_endpoint(web, two_users):
+    h = _h(_token(1)["access"])
+    r = web.get("/api/v1/timeline?start=2026-12-21T08:00&end=2026-12-21T14:00", headers=h)
+    assert r.status_code == 200 and r.json["resolution"] == "raw" and r.json["start"] == "2026-12-21T08:00"
+    for query in ("start=2026-11-01T00:00&end=2026-12-21T00:00", "start=2026-12-21T14:00&end=2026-12-21T08:00", "start=2026-12-21T08:00"):
+        assert web.get(f"/api/v1/timeline?{query}", headers=h).status_code == 400, query
+    assert web.get("/api/v1/timeline?start=2026-12-21T08:00&end=2026-12-21T14:00").status_code == 401
+
+
+def test_timeline_is_per_user(web, two_users):
+    with tenancy.as_user(1), session_scope() as s:
+        for i in range(12):
+            s.add(GlucoseReading(ts=datetime(2026, 6, 15, 8) + timedelta(minutes=5 * i), mg_dl=100, device="t", source="test"))
+    ask = "/api/v1/timeline?start=2026-06-15T07:00&end=2026-06-15T12:00"
+    mine, theirs = (web.get(ask, headers=_h(_token(u)["access"])).json for u in (1, two_users))
+    assert len(mine["glucose"]) == 12 and theirs["glucose"] == []
+
+
 def test_home_charts_and_health_data(web, two_users):
     h = _h(_token(1)["access"])
     d = web.get("/api/v1/dashboard", headers=h)
