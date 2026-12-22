@@ -54,12 +54,12 @@ def seed() -> None:
     from healthsync import accounts, tenancy
     from healthsync.db.models import (
         BloodPressure,
-        User,
         GlucoseReading,
         HealthEvent,
         LabResult,
         MedicationDose,
         PhoneSample,
+        User,
         session_scope,
     )
     from healthsync.db.upsert import upsert_raw

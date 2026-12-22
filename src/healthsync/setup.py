@@ -2,13 +2,16 @@
 
 Nothing here blocks anything. The walkthrough and the Home card only read this and show progress."""
 
+import logging
 from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from healthsync import connections, queries
-from healthsync.db.models import Upload, User, session_scope
+from healthsync.db.models import SyncState, Upload, User, session_scope
+
+log = logging.getLogger(__name__)
 
 ITEMS = (
     ("profile", "About you"),
@@ -27,6 +30,7 @@ def _source_done(session: Session) -> bool:
     try:
         connected = connections.connected_sources({})
     except Exception:  # the token store can fail (throttled, offline); read as not connected
+        log.warning("setup: could not read connections, counting none as connected")
         connected = {}
     if any(connected.get(k) for k in ("oura", "garmin", "strava")):
         return True
@@ -34,8 +38,6 @@ def _source_done(session: Session) -> bool:
 
 
 def _phone_done(session: Session) -> bool:
-    from healthsync.db.models import SyncState
-
     return session.scalar(select(SyncState.id).where(SyncState.source.in_(queries.PHONE)).limit(1)) is not None
 
 
@@ -60,6 +62,8 @@ def mark(user_id: int, done: bool = False, card_hidden: bool = False) -> None:
     now = datetime.now(timezone.utc)
     with session_scope() as s:
         user = s.get(User, user_id)
+        if user is None:  # deleted while signed in; nothing to mark
+            return
         if done and user.setup_done_at is None:
             user.setup_done_at = now
         if card_hidden and user.setup_card_hidden_at is None:

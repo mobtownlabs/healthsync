@@ -97,6 +97,23 @@ def test_setup_survives_a_token_store_failure(db, monkeypatch):
     assert _done()["source"] is False
 
 
+def test_token_store_failure_is_logged_without_details(db, monkeypatch, caplog):
+    def boom(*a, **k):
+        raise RuntimeError("secret-ish detail")
+
+    monkeypatch.setattr(connections, "connected_sources", boom)
+    with caplog.at_level("WARNING", logger="healthsync.setup"):
+        _done()
+    warned = [r for r in caplog.records if r.name == "healthsync.setup" and r.levelname == "WARNING"]
+    assert warned and "secret-ish detail" not in caplog.text and not any(r.exc_info for r in warned)
+
+
+def test_mark_ignores_a_missing_user(db):
+    setup.mark(999, done=True, card_hidden=True)  # no error, nothing to mark
+    with session_scope() as s:
+        assert s.get(User, 999) is None
+
+
 def test_migration_marks_existing_users_done(tmp_path, monkeypatch):
     url = f"sqlite:///{tmp_path}/m.sqlite"
     monkeypatch.setenv("HEALTHSYNC_DATABASE_URL", url)
