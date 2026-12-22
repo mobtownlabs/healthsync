@@ -2088,7 +2088,7 @@ export interface components {
             unit: string;
             /**
              * Link
-             * @description Where the tile leads, for example charts/glucose or charts/body
+             * @description Where the tile leads, a tab and the id of its chart there, for example charts/body#hrv
              */
             link: string;
             /**

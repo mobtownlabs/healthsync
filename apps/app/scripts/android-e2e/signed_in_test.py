@@ -99,6 +99,7 @@ def every_screen(p: Phone) -> None:
     p.read("Home", "Today", "3 days", "Week", "Glucose", "Sleep", "Activity", "Meals", "Recent doses", server.SCHEDULED_DRUG,
            "Open the readout")
     glucose_timeline(p)
+    sleep_timeline(p)
 
     p.go_to_tab("Charts")
     p.read("Charts, Glucose", "Mean glucose", "Glucose by hour of day")
@@ -110,6 +111,7 @@ def every_screen(p: Phone) -> None:
     p.tap_on("Labs", "Charts")
     p.wait("the lab charts", lambda ns: next((n for n in p.content(ns) if n.says("Hemoglobin A1c")), None))
     p.read("Charts, Labs", "Hemoglobin A1c")
+    tile_opens_its_chart(p)
 
     p.go_to_tab("Meals")
     p.read("Meals", "Before and after, by meal", "Test breakfast 1")
@@ -176,6 +178,29 @@ def glucose_timeline(p: Phone) -> None:
     p.tap(p.wait("the back link to Home", lambda ns: next(
         (n for n in ns if n.pkg == APP and n.says("Home") and n.y < p.height * 0.5), None)))
     p.wait("Home again", lambda ns: first(ns, "Hello, Testy", pkg=APP))
+
+
+def sleep_timeline(p: Phone) -> None:
+    """The Sleep card opens its nights, each split into deep, REM and light sleep."""
+    p.to_top("Hello, Testy")
+    p.tap(p.scroll_to("the Sleep card", lambda n: n.desc.startswith("Sleep, ") and n.desc.endswith("Opens the timeline"), "Home"))
+    for name in ("Deep", "REM", "Light"):
+        p.wait(f"{name} in the sleep legend", lambda ns, name=name: first(ns, name, pkg=APP))
+    p.save("timeline-sleep")
+    p.no_error_banner("the sleep timeline")
+    p.tap(p.wait("the back link to Home", lambda ns: next(
+        (n for n in ns if n.pkg == APP and n.says("Home") and n.y < p.height * 0.5), None)))
+    p.wait("Home again", lambda ns: first(ns, "Hello, Testy", pkg=APP))
+
+
+def tile_opens_its_chart(p: Phone) -> None:
+    """The HRV tile on Home opens Body and fitness (Charts was left on Labs) scrolled to the HRV chart."""
+    p.go_to_tab("Home", "Hello, Testy")
+    p.tap(p.scroll_to("the HRV tile", lambda n: n.desc.startswith("HRV, ") and n.desc.endswith("Opens the details"), "Home"))
+    p.wait("the HRV chart in view", lambda ns: next(
+        (n for n in ns if n.pkg == APP and n.says("Heart rate variability") and n.y < p.height * 0.6), None))
+    p.save("charts-hrv")
+    p.to_top("Charts")
 
 
 def open_from_more(p: Phone, item: str) -> None:

@@ -56,15 +56,18 @@ export function visibleTabs(me: Pick<Me, 'role' | 'is_admin'> | null | undefined
   return TAB_ROUTES.filter((r) => r !== 'more' && (r !== 'admin' || admin));
 }
 
-/** Where a highlight's `link` key ("charts/glucose", "doses" and so on) goes, or null. */
+/** Where a highlight's `link` key ("charts/body#hrv", "doses" and so on) goes, or null. */
 export function hrefForLink(link: string | null | undefined): Href | null {
   if (!link) return null;
-  const [section, sub] = link.split('/');
+  const [path, chart] = link.split('#');
+  const [section, sub] = path!.split('/');
   switch (section) {
     case 'charts':
       // The meals charts are on the Meals screen.
       if (sub === 'meals') return '/meals';
-      return sub ? { pathname: '/charts', params: { tab: sub } } : '/charts';
+      if (!sub) return '/charts';
+      // "charts/body#hrv" opens the tab and scrolls to the chart with that id.
+      return { pathname: '/charts', params: chart ? { tab: sub, chart } : { tab: sub } };
     case 'meals':
       return '/meals';
     case 'doses':

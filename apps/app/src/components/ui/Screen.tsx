@@ -22,6 +22,13 @@ export function useScrollToTop(): () => void {
   return useContext(ScrollToTop);
 }
 
+const ScrollTo = createContext<(y: number) => void>(() => undefined);
+
+/** Scrolls the screen to a position in its column (a child's onLayout y). */
+export function useScrollTo(): (y: number) => void {
+  return useContext(ScrollTo);
+}
+
 /**
  * The frame of every screen: a scrolling column, capped in width on large screens, with pull to
  * refresh when `onRefresh` is given and the copyright footer at the end.
@@ -45,6 +52,12 @@ export function Screen({
   const theme = useTheme();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: true }), []);
+  // The column starts below the padding; leave a little of what is above in view.
+  const toY = useCallback(
+    (y: number) =>
+      scroll.current?.scrollTo({ y: Math.max(0, y + space.lg - space.sm), animated: true }),
+    [],
+  );
   return (
     <SafeAreaView
       edges={['top', 'left', 'right']}
@@ -84,7 +97,9 @@ export function Screen({
                 accessibilityLabel="Loading"
               />
             ) : (
-              <ScrollToTop.Provider value={toTop}>{children}</ScrollToTop.Provider>
+              <ScrollToTop.Provider value={toTop}>
+                <ScrollTo.Provider value={toY}>{children}</ScrollTo.Provider>
+              </ScrollToTop.Provider>
             )}
             <Footer />
           </View>

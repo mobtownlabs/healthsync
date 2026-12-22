@@ -5,7 +5,7 @@ import { unwrap } from '@/api/client';
 import { useApi } from '@/api/useApi';
 import { useAuth } from '@/auth/AuthProvider';
 import { ChartList, type AnySpec } from '@/charts';
-import { AppText, EmptyState, ErrorBanner, Screen } from '@/components/ui';
+import { AppText, EmptyState, ErrorBanner, Screen, useScrollTo } from '@/components/ui';
 import { formatDateTime } from '@/lib/format';
 import { radius, space, useTheme } from '@/theme';
 
@@ -19,7 +19,8 @@ const ON_OWN_SCREEN = new Set(['meals']);
 export default function ChartsScreen() {
   const { api } = useAuth();
   const theme = useTheme();
-  const params = useLocalSearchParams<{ tab?: string }>();
+  const params = useLocalSearchParams<{ tab?: string; chart?: string }>();
+  const scrollTo = useScrollTo();
   const tabs = useApi((a) => unwrap(a.GET('/api/v1/charts')));
   const shown = (tabs.data ?? []).filter((t) => !ON_OWN_SCREEN.has(t.key));
   const tab = params.tab || shown[0]?.key || 'glucose';
@@ -43,7 +44,7 @@ export default function ChartsScreen() {
               key={t.key}
               accessibilityRole="tab"
               accessibilityState={{ selected: on }}
-              onPress={() => router.setParams({ tab: t.key })}
+              onPress={() => router.setParams({ tab: t.key, chart: undefined })}
               style={[
                 styles.tab,
                 {
@@ -78,7 +79,15 @@ export default function ChartsScreen() {
           {page.data.specs.length === 0 ? (
             <EmptyState title="Nothing to show yet" message={page.data.empty_message} />
           ) : (
-            <ChartList specs={page.data.specs as AnySpec[]} />
+            <ChartList
+              specs={page.data.specs as AnySpec[]}
+              focus={params.chart}
+              onFocusLayout={(y) => {
+                scrollTo(y);
+                // Once there, let the person scroll freely, and let the next tile tap scroll again.
+                router.setParams({ chart: undefined });
+              }}
+            />
           )}
         </>
       ) : null}

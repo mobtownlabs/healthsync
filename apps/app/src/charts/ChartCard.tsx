@@ -220,12 +220,36 @@ export function ChartCard({ spec, width, now }: { spec: AnySpec; width?: number;
 }
 
 /** A tab's specs, in order: section titles and cards. */
-export function ChartList({ specs, now }: { specs: AnySpec[]; now?: Date }) {
+/**
+ * The charts of a tab. When `focus` names one of them (a home tile's link), its position is passed
+ * to `onFocusLayout` so the screen can scroll to it.
+ */
+export function ChartList({
+  specs,
+  now,
+  focus,
+  onFocusLayout,
+}: {
+  specs: AnySpec[];
+  now?: Date;
+  focus?: string;
+  onFocusLayout?: (y: number) => void;
+}) {
   return (
     <>
-      {specs.map((spec, i) => (
-        <ChartCard key={spec.id ?? i} spec={spec} now={now} />
-      ))}
+      {specs.map((spec, i) =>
+        focus && spec.id === focus ? (
+          <View
+            key={spec.id}
+            testID="chart-focus"
+            onLayout={(e) => onFocusLayout?.(e.nativeEvent.layout.y)}
+          >
+            <ChartCard spec={spec} now={now} />
+          </View>
+        ) : (
+          <ChartCard key={spec.id ?? i} spec={spec} now={now} />
+        ),
+      )}
     </>
   );
 }

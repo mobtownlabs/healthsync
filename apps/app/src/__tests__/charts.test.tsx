@@ -459,3 +459,22 @@ describe('zone fills', () => {
     }
   });
 });
+
+describe('the linked chart', () => {
+  it('reports where the linked chart sits, so the screen can scroll to it', async () => {
+    const onFocusLayout = jest.fn();
+    await render(
+      <ChartList specs={TABS.body!} now={NOW} focus="hrv" onFocusLayout={onFocusLayout} />,
+    );
+    await fireEvent(screen.getByTestId('chart-focus'), 'layout', {
+      nativeEvent: { layout: { x: 0, y: 1234, width: 390, height: 300 } },
+    });
+    expect(onFocusLayout).toHaveBeenCalledWith(1234);
+    expect(screen.getAllByTestId('chart-focus')).toHaveLength(1);
+  });
+
+  it('marks nothing when the chart is not on the tab', async () => {
+    await render(<ChartList specs={TABS.body!} now={NOW} focus="nope" onFocusLayout={jest.fn()} />);
+    expect(screen.queryByTestId('chart-focus')).toBeNull();
+  });
+});
