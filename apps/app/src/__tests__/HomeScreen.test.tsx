@@ -505,51 +505,26 @@ describe('HomeScreen', () => {
     expect(screen.getAllByTestId('sparkline', { includeHiddenElements: true })).toHaveLength(1);
   });
 
-  it('lays the cells in one row when they fit and two columns when they do not', async () => {
+  describe('cell columns follow the window, not a measurement', () => {
     const window = Dimensions.get('window');
-    Dimensions.set({ window: { ...window, fontScale: 1 }, screen: Dimensions.get('screen') });
-    await renderHome(DASHBOARD);
-    await screen.findByText('96%');
-    const layout = (width: number) => ({
-      nativeEvent: { layout: { width, height: 80, x: 0, y: 0 } },
-    });
-    const widthOf = () =>
-      Math.round(
-        (
-          screen.getByTestId('recent-glucose-cell-0').props.style.flat(2) as { width?: number }[]
-        ).find((x) => x && x.width !== undefined)!.width!,
-      );
-    await fireEvent(screen.getByTestId('recent-glucose-cells'), 'layout', layout(600));
-    expect(widthOf()).toBe(Math.round((600 - 8 * 3) / 4));
-    await fireEvent(screen.getByTestId('recent-glucose-cells'), 'layout', layout(240));
-    expect(widthOf()).toBe(116);
-    expect(screen.getByText('96%').props.numberOfLines).toBeUndefined();
-    Dimensions.set({ window, screen: Dimensions.get('screen') });
-  });
-
-  it('lays the cells in one row on a wide card and two columns on a narrow one', async () => {
-    const window = Dimensions.get('window');
-    Dimensions.set({ window: { ...window, fontScale: 1 }, screen: Dimensions.get('screen') });
-    await renderHome(DASHBOARD);
-    await screen.findByText('96%');
-    const layout = (width: number) => ({
-      nativeEvent: { layout: { width, height: 80, x: 0, y: 0 } },
-    });
-    const cellWidth = () => {
+    const screenDims = Dimensions.get('screen');
+    afterEach(() => Dimensions.set({ window, screen: screenDims }));
+    it.each([
+      [400, 1, '47%'],
+      [600, 1, '22%'],
+      [600, 1.3, '47%'],
+      // Two cards to a row, each about half the window.
+      [1400, 1, '22%'],
+      [900, 1, '47%'],
+    ])('width %d, font scale %d gives %s', async (width, fontScale, expected) => {
+      Dimensions.set({ window: { ...window, width, fontScale }, screen: screenDims });
+      await renderHome(DASHBOARD);
+      await screen.findByText('96%');
       const style = screen.getByTestId('recent-glucose-cell-0').props.style.flat(2) as {
-        width?: number;
+        flexBasis?: string;
       }[];
-      return Math.round(style.find((x) => x && x.width !== undefined)!.width!);
-    };
-    const cells = screen.getByTestId('recent-glucose-cells');
-    await fireEvent(cells, 'layout', layout(600));
-    expect(cellWidth()).toBe(144);
-    await fireEvent(cells, 'layout', layout(340));
-    expect(cellWidth()).toBe(166);
-    Dimensions.set({ window: { ...window, fontScale: 1.3 }, screen: Dimensions.get('screen') });
-    await fireEvent(cells, 'layout', layout(600));
-    expect(cellWidth()).toBe(296);
-    Dimensions.set({ window, screen: Dimensions.get('screen') });
+      expect(style.find((x) => x && x.flexBasis !== undefined)!.flexBasis).toBe(expected);
+    });
   });
 
   it('stretches the sparkline to the card', async () => {
