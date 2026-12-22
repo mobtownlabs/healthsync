@@ -30,18 +30,35 @@ appId: ai.greenmountainsystems.healthsync
 # The Apple Health card, and no Health Connect on an iPhone. iOS reads a pressable row or tab as
 # one label made of all its text ("More, tab, 10 of 11", "Connections, Oura, Garmin and Claude"),
 # so those are matched by their start.
-- tapOn: 'More(, tab.*)?'
-- tapOn: 'Connections(, .*)?'
-- scrollUntilVisible:
-    element: 'Apple Health(, .*)?' # the heading, or its light ("Apple Health, Not connected")
-    centerElement: true
-    timeout: 30000
+# A tap can land while the screen is still settling and do nothing (run 51157227883, More right
+# after sign-in), so each tap that opens another screen is retried until that screen shows.
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn: 'More(, tab.*)?'
+      - extendedWaitUntil:
+          visible: 'Connections(, .*)?'
+          timeout: 15000
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn: 'Connections(, .*)?'
+      - scrollUntilVisible:
+          element: 'Apple Health(, .*)?' # the heading, or its light ("Apple Health, Not connected")
+          centerElement: true
+          timeout: 30000
 - assertVisible: 'Connect Apple Health.*'
 - assertNotVisible: 'Connect Health Connect.*'
 - takeScreenshot: connections
 
 # Connect. Apple's sheet asks which types healthsync may read.
-- tapOn: 'Connect Apple Health.*'
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn: 'Connect Apple Health.*'
+      - extendedWaitUntil:
+          visible: 'Continue'
+          timeout: 15000
 - tapOn: 'Continue'
 # On a fresh simulator Apple's sheet can take longer to start than HealthKit waits for it (10 s
 # in run 51146523881, where the sheet's process started 14 s after the request), and the card
