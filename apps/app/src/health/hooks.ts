@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-import { AppState, Platform } from 'react-native';
+import { AppState } from 'react-native';
 
 import type { HcRecordType } from './catalog';
 import {
   ensureBackgroundSync,
   getHealthConnectState,
   getLiveState,
+  phoneHealth,
   subscribeHealthConnect,
   syncHealthConnect,
   type HealthConnectState,
@@ -42,12 +43,12 @@ export function useHealthConnectState(): {
 }
 
 /**
- * While signed in on Android: sync when the app opens and each time it comes back to the
+ * While signed in on a phone with Apple Health or Health Connect: sync when the app opens and each time it comes back to the
  * foreground (at most every 15 minutes, or at once when there is more to send), and keep the background task registered.
  */
 export function useHealthConnectAutoSync(signedIn: boolean) {
   useEffect(() => {
-    if (Platform.OS !== 'android' || !signedIn) return;
+    if (!phoneHealth().supported || !signedIn) return;
     void ensureBackgroundSync();
     void syncHealthConnect('open');
     const sub = AppState.addEventListener('change', (next) => {

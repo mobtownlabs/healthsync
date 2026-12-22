@@ -381,6 +381,49 @@ describe('runSync', () => {
   });
 });
 
+describe('workouts that carry their own totals', () => {
+  it('does not ask the reader for totals a workout already has', async () => {
+    const reader = fakeReader({
+      window: [
+        {
+          startTime: new Date(NOW - DAY).toISOString(),
+          endTime: new Date(NOW - DAY + 2_400_000).toISOString(),
+          exerciseType: 0,
+          activity: 'running',
+          totals: { energyKcal: 300, distanceMeters: 5000 },
+          metadata: { id: 'w2' },
+        },
+      ],
+    });
+    const { post, calls } = fakePost();
+    await runSync({
+      reader,
+      post,
+      cursors: new MemoryCursors(),
+      granted: new Set<HcRecordType>(['ExerciseSession', 'Distance']),
+      now: () => NOW,
+    });
+    expect(reader.workoutTotals).not.toHaveBeenCalled();
+    expect(calls[0]?.[0]).toMatchObject({ values: { energy: 300, distance: 5 } });
+  });
+
+  it('names the source in the unreadable-data message', async () => {
+    const reader = fakeReader({ failRead: true });
+    const { post } = fakePost();
+    const report = await runSync({
+      reader,
+      post,
+      cursors: new MemoryCursors(),
+      granted: new Set<HcRecordType>(['Steps']),
+      now: () => NOW,
+      sourceName: 'Apple Health',
+    });
+    expect(report.error).toBe(
+      'Some data could not be read from Apple Health (1 type). It will be tried again next time.',
+    );
+  });
+});
+
 describe('HealthConnectStorage', () => {
   it('keeps cursors, the switch and the report, and forgets them on reset', async () => {
     const storage = new HealthConnectStorage(memoryBackend());

@@ -3,6 +3,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect } from 'react';
+import { Platform } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -86,7 +87,10 @@ function Navigation() {
           name="health-connect/privacy"
           options={{
             headerShown: true,
-            title: 'Health Connect and your privacy',
+            title:
+              Platform.OS === 'ios'
+                ? 'Apple Health and your privacy'
+                : 'Health Connect and your privacy',
             headerBackTitle: 'Back',
           }}
         />

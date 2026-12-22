@@ -1,0 +1,103 @@
+# Sign in to the simulator build and connect Apple Health, against scripts/android-e2e/server.py.
+# Run by run.sh. Text is matched as a regular expression, ignoring case, so a change to a title or
+# a button the flow uses needs a change here too.
+appId: ai.greenmountainsystems.healthsync
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true # the sign-in tokens live in the keychain (expo-secure-store)
+- takeScreenshot: launched
+
+# Sign in through the system's web sign-in sheet (ASWebAuthenticationSession).
+- tapOn: 'Sign in'
+- tapOn: 'Continue' # iOS asks whether healthsync may use "localhost" to sign in
+- extendedWaitUntil:
+    visible: 'Sign in to the healthsync app'
+    timeout: 60000
+# A tap on a field can land before the page gives it focus, and the text then goes nowhere (run
+# 51165475160, the password). Each field is typed again until it holds the text. A filled
+# secure field reads as bullets, an empty one as its placeholder.
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn: 'Email' # the field's placeholder
+      - waitForAnimationToEnd
+      - eraseText
+      - inputText: 'test.owner@example.com'
+      - assertVisible: 'test\.owner@example\.com'
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn: 'Password'
+      - waitForAnimationToEnd
+      - eraseText
+      - inputText: 'made up test passphrase'
+      - assertVisible: '[•●]+' # bullets, one per character
+# The page's own button, the one under the password field. The app's Sign in is behind the sheet.
+- tapOn:
+    text: 'Sign in'
+    below: 'Password'
+# While the sign-in sheet closes, one Maestro read of the screen can hang for about 90 s (its
+# query of the closing Safari view times out), so the wait outlasts one such read.
+- extendedWaitUntil:
+    visible: 'Hello, Testy'
+    timeout: 180000
+- takeScreenshot: home
+
+# The Apple Health card, and no Health Connect on an iPhone. iOS reads a pressable row or tab as
+# one label made of all its text ("More, tab, 10 of 11", "Connections, Oura, Garmin and Claude"),
+# so those are matched by their start.
+# A tap can land while the screen is still settling and do nothing (run 51157227883, More right
+# after sign-in), so each tap that opens another screen is retried until that screen shows.
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn: 'More(, tab.*)?'
+      - extendedWaitUntil:
+          visible: 'Connections(, .*)?'
+          timeout: 15000
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn: 'Connections(, .*)?'
+      - scrollUntilVisible:
+          element: 'Apple Health(, .*)?' # the heading, or its light ("Apple Health, Not connected")
+          centerElement: true
+          timeout: 30000
+- assertVisible: 'Connect Apple Health.*'
+- assertNotVisible: 'Connect Health Connect.*'
+- takeScreenshot: connections
+
+# Connect. Apple's sheet asks which types healthsync may read.
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn: 'Connect Apple Health.*'
+      - extendedWaitUntil:
+          visible: 'Continue'
+          timeout: 15000
+- tapOn: 'Continue'
+# On a fresh simulator Apple's sheet can take longer to start than HealthKit waits for it (10 s
+# in run 51146523881, where the sheet's process started 14 s after the request), and the card
+# then says Apple Health did not finish asking. By then the sheet's process is running, so once
+# more is enough.
+- extendedWaitUntil:
+    visible: 'Turn On All.*|.*Apple Health did not finish asking.*'
+    timeout: 30000
+- runFlow:
+    when:
+      visible: '.*Apple Health did not finish asking.*'
+    commands:
+      - takeScreenshot: health-sheet-timed-out
+      - tapOn: 'Continue'
+- extendedWaitUntil:
+    visible: 'Turn On All.*'
+    timeout: 60000
+- takeScreenshot: health-sheet
+- tapOn: 'Turn On All.*'
+- tapOn: 'Allow'
+# The simulator's Health store is empty, so the first sync sends one empty batch and reports it.
+- extendedWaitUntil:
+    visible: "Last sync .* new\\..*"
+    timeout: 90000
+- takeScreenshot: connected

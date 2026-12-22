@@ -9,6 +9,8 @@ const notHere = () => Promise.reject(new Error('Health Connect is only on Androi
 
 export const healthConnect: HealthConnectNative = {
   supported: false,
+  platform: 'health_connect',
+  name: 'Health Connect',
   availability: async () => 'unsupported',
   initialize: async () => false,
   requestPermissions: async () => NO_GRANTS,

@@ -135,6 +135,8 @@ const reader: HealthConnectReader = {
 
 export const healthConnect: HealthConnectNative = {
   supported: true,
+  platform: 'health_connect',
+  name: 'Health Connect',
   availability,
   initialize,
   requestPermissions,

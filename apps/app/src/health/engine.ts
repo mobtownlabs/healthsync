@@ -111,6 +111,8 @@ export type SyncOptions = {
   granted: ReadonlySet<HcRecordType>;
   /** How far back the first sync reads. */
   backfillDays?: number;
+  /** What the store is called in messages for the person. Default Health Connect. */
+  sourceName?: string;
   now?: () => number;
   maxSamples?: number;
   maxBytes?: number;
@@ -121,8 +123,8 @@ export type SyncOptions = {
   onProgress?: (sent: number, type: HcRecordType) => void;
   /** Pause between tries. */
   wait?: (ms: number) => Promise<void>;
-  /** The pauses before a failed batch is tried again. None means it is not. */
-  retryWaits?: readonly number[];
+  /** The pauses before a failed batch is tried again. None means it is not. A function is asked at each failure. */
+  retryWaits?: readonly number[] | (() => readonly number[]);
   /** Asked before each batch. True ends the run there, and the next one carries on. */
   shouldStop?: () => boolean;
 };
@@ -143,10 +145,24 @@ function worthRetrying(err: unknown): boolean {
 export const DROPPED_MESSAGE =
   'The connection dropped partway. What was sent is saved, and the next sync carries on.';
 
-/** A failure to send, or to save how far it came, stops the run. Reading failures only skip that type. */
+/**
+ * A failure to send, or to save how far it came, stops the run. Reading failures only skip that
+ * type, except a locked store (StoreLocked), which ends the run like running out of time.
+ */
 class RunFailed extends Error {}
 /** shouldStop said so. */
 class Stopped extends Error {}
+
+/**
+ * The reader cannot read the store right now: an iPhone that locks closes Apple Health to apps.
+ * The run stops where it is, as when its time is up, and the next run carries on.
+ */
+export class StoreLocked extends Error {
+  constructor() {
+    super('The health store cannot be read while the phone is locked.');
+    this.name = 'StoreLocked';
+  }
+}
 
 function message(err: unknown): string {
   return err instanceof Error && err.message ? err.message : 'Something went wrong.';
@@ -169,10 +185,17 @@ async function toSamples(
     granted.has('ActiveCaloriesBurned') ||
     granted.has('TotalCaloriesBurned');
   let totals: WorkoutTotals | undefined;
-  if (type === 'ExerciseSession' && canTotal && record.startTime && record.endTime) {
+  if (
+    type === 'ExerciseSession' &&
+    !record.totals &&
+    canTotal &&
+    record.startTime &&
+    record.endTime
+  ) {
     try {
       totals = await reader.workoutTotals(record.startTime, record.endTime);
-    } catch {
+    } catch (err) {
+      if (err instanceof StoreLocked) throw err;
       totals = undefined; // send the workout without them
     }
   }
@@ -305,7 +328,9 @@ async function syncType(
  */
 export async function runSync(opts: SyncOptions): Promise<SyncReport> {
   const now = opts.now ?? Date.now;
-  const retryWaits = opts.retryWaits ?? RETRY_WAITS_MS;
+  // A run may move to the background, so a function is asked again at each failure.
+  const retryWaits = () =>
+    (typeof opts.retryWaits === 'function' ? opts.retryWaits() : opts.retryWaits) ?? RETRY_WAITS_MS;
   const report: SyncReport = {
     startedAt: now(),
     finishedAt: 0,
@@ -329,7 +354,7 @@ export async function runSync(opts: SyncOptions): Promise<SyncReport> {
       try {
         result = await opts.post(samples);
       } catch (err) {
-        const ms = worthRetrying(err) ? retryWaits[tries] : undefined;
+        const ms = worthRetrying(err) ? retryWaits()[tries] : undefined;
         if (ms === undefined) {
           const dropped = err instanceof ApiError && err.status === 0 && report.sent > 0;
           throw new RunFailed(dropped ? DROPPED_MESSAGE : message(err));
@@ -385,6 +410,8 @@ export async function runSync(opts: SyncOptions): Promise<SyncReport> {
         );
       } catch (err) {
         if (err instanceof RunFailed || err instanceof Stopped) throw err;
+        // Locked: the other types cannot be read either, so the run stops and the next one carries on.
+        if (err instanceof StoreLocked) throw new Stopped();
         // Reading this type failed (often a permission taken back). Try again next run.
         typeReport.error = message(err);
       }
@@ -402,7 +429,7 @@ export async function runSync(opts: SyncOptions): Promise<SyncReport> {
   const typeErrors = Object.values(report.byType).filter((t) => t?.error);
   if (report.ok && typeErrors.length) {
     report.ok = false;
-    report.error = `Some data could not be read from Health Connect (${typeErrors.length} ${
+    report.error = `Some data could not be read from ${opts.sourceName ?? 'Health Connect'} (${typeErrors.length} ${
       typeErrors.length === 1 ? 'type' : 'types'
     }). It will be tried again next time.`;
   }
