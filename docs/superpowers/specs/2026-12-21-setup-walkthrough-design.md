@@ -111,3 +111,23 @@ On the web, where there is no phone health step, the count is out of 3.
 - Layout, copy beyond the lines above, and the step transition.
 - Whether the time zone is suggested from the phone silently or shown as a choice.
 - How the root layout avoids a flash of Home before the redirect.
+
+## Decisions made after the builder check
+
+The designer's calls, not the owner's.
+
+- **A data source** is Oura, Garmin (the key) or Strava connected per `connections.connected_sources`,
+  or an `uploads` row of kind `clarity_csv` or `clarity_pdf` with status ok. Garmin blood pressure
+  alone does not count; phone data has its own item.
+- **Closing the app mid-walkthrough** brings it back on the next launch. Only Finish, Skip on the
+  last screen, or Skip setup on the first screen set `setup_done`. No local "shown" state.
+- **Everyone created after the migration** sees it, admins and owners included.
+- **The phone item** is always returned by the server; the app shows it only where its health
+  service is available on the platform (the same check the Health Connect card uses), so the web
+  counts out of 3.
+- **The card** shows while `card_hidden` is false and some shown item is open. `setup_done` controls
+  only the redirect, so someone who skipped through still gets the card.
+- **Strava** appears in step 3 only when it is available to the person; the source item is
+  satisfied by any source.
+- **No other gate** runs after sign-in in the app today (checked `_layout.tsx`), so the redirect is
+  the only one.
