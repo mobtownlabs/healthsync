@@ -19,7 +19,7 @@ import secrets
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from webauthn import (
     generate_authentication_options,
     generate_registration_options,
@@ -49,6 +49,7 @@ CHALLENGE_SECONDS = 300
 TIMEOUT_MS = 60000
 RP_NAME = "healthsync"
 NAME_MAX = 64
+CREDENTIAL_ID_MAX = 1023  # bytes, the WebAuthn limit; base64url makes it 1364 characters
 _KIND = "pk_challenge"
 _TRANSPORTS = {t.value for t in AuthenticatorTransport}
 
@@ -64,9 +65,14 @@ class PasskeyError(AccountError):
 
 
 def rp() -> tuple[str, str]:
-    """The relying party ID (the host of PUBLIC_URL) and the expected origin (PUBLIC_URL)."""
-    origin = get_settings().public_url.rstrip("/")
-    return urlsplit(origin).hostname or "", origin
+    """The relying party ID (the host of PUBLIC_URL) and the expected origin, normalised as a browser
+    reports it: lowercase scheme and host, no default port, no path."""
+    parts = urlsplit(get_settings().public_url.strip())
+    scheme, host = parts.scheme.lower(), (parts.hostname or "").lower()
+    port = parts.port
+    if port is None or (scheme, port) in (("https", 443), ("http", 80)):
+        return host, f"{scheme}://{host}"
+    return host, f"{scheme}://{host}:{port}"
 
 
 def _new_ticket(data: dict, challenge: bytes) -> str:
@@ -77,7 +83,7 @@ def _new_ticket(data: dict, challenge: bytes) -> str:
     return ticket
 
 
-def _take_ticket(ticket: str, purpose: str, bind: str, user_id: int | None = None) -> bytes:
+def _take_ticket(ticket: str, purpose: str, bind: str, user_id: int | None = None) -> dict:
     """The challenge for a ticket, used up. Raises the expired message when it is missing, used,
     out of date, for another purpose or user, or bound to another session."""
     from healthsync.mcp_server.oauth import take
@@ -87,7 +93,7 @@ def _take_ticket(ticket: str, purpose: str, bind: str, user_id: int | None = Non
             or not hmac.compare_digest(str(data.get("bind", "")).encode(), bind.encode())
             or data.get("user_id") != user_id):
         raise PasskeyError(EXPIRED)
-    return base64url_to_bytes(data["challenge"])
+    return data
 
 
 def _need_bind(bind: str) -> None:
@@ -97,6 +103,23 @@ def _need_bind(bind: str) -> None:
 
 def _clean_name(name: str) -> str:
     return " ".join((name or "").split())[:NAME_MAX]
+
+
+def _stored_handle(user_id: int) -> str | None:
+    with session_scope() as s:
+        return s.scalar(select(User.passkey_handle).where(User.id == user_id))
+
+
+def _handle_of(user_id: int) -> str:
+    """The person's user handle, made on first use. Set only where it is still empty and read back,
+    so two first registrations at once (a double click, two tabs) end up with the same handle."""
+    made = bytes_to_base64url(secrets.token_bytes(32))
+    with session_scope() as s:
+        s.execute(update(User).where(User.id == user_id, User.passkey_handle.is_(None)).values(passkey_handle=made))
+    handle = _stored_handle(user_id)
+    if not handle:
+        raise PasskeyError(NOT_ADDED)
+    return handle
 
 
 # ---------------------------------------------------------------- registration
@@ -110,9 +133,8 @@ def registration_options(user_id: int, bind: str) -> dict:
         user = s.get(User, user_id)
         if user is None:
             raise PasskeyError(NOT_ADDED)
-        if not user.passkey_handle:
-            user.passkey_handle = bytes_to_base64url(secrets.token_bytes(32))
-        handle, email, display = user.passkey_handle, user.email, user.name or user.email
+        email, display = user.email, user.name or user.email
+    handle = _handle_of(user_id)
     with tenancy.as_user(user_id), session_scope() as s:
         existing = list(s.scalars(select(Passkey).where(Passkey.user_id == user_id)))
         exclude = [PublicKeyCredentialDescriptor(
@@ -127,20 +149,28 @@ def registration_options(user_id: int, bind: str) -> dict:
             user_verification=UserVerificationRequirement.REQUIRED),
         exclude_credentials=exclude,
     )
-    ticket = _new_ticket({"purpose": "register", "user_id": user_id, "bind": bind}, opts.challenge)
+    ticket = _new_ticket({"purpose": "register", "user_id": user_id, "bind": bind, "handle": handle},
+                         opts.challenge)
     return {**json.loads(options_to_json(opts)), "ticket": ticket}
 
 
 def register(user_id: int, bind: str, ticket: str, credential: dict, name: str = "", user_agent: str = "") -> Passkey:
     """Check the answer to registration_options and store the passkey for user_id."""
-    challenge = _take_ticket(ticket, "register", bind, user_id)
+    data = _take_ticket(ticket, "register", bind, user_id)
     rp_id, origin = rp()
+    # The authenticator keeps the handle the options carried; it must still be the stored one.
+    stored = _stored_handle(user_id)
+    if not stored or not hmac.compare_digest(str(data.get("handle", "")).encode(), stored.encode()):
+        raise PasskeyError(NOT_ADDED)
+    challenge = base64url_to_bytes(data["challenge"])
     try:
         verified = verify_registration_response(
             credential=credential, expected_challenge=challenge, expected_rp_id=rp_id, expected_origin=origin,
             require_user_verification=True)
     except (WebAuthnException, ValueError, TypeError, KeyError, AttributeError) as exc:
         raise PasskeyError(NOT_ADDED) from exc
+    if len(verified.credential_id) > CREDENTIAL_ID_MAX:
+        raise PasskeyError(NOT_ADDED)
     cred_id = bytes_to_base64url(verified.credential_id)
     sent = credential["response"].get("transports") if isinstance(credential, dict) else None
     transports = [t for t in sent if isinstance(t, str) and t in _TRANSPORTS] if isinstance(sent, list) else []
@@ -180,7 +210,7 @@ def _same_handle(sent, stored: str | None) -> bool:
 def authenticate(bind: str, ticket: str, credential: dict) -> User:
     """The account a passkey answer signs in. Every refusal gives the same message, so it does not
     tell whether a credential is known. Callers throttle failures per IP and credential id."""
-    challenge = _take_ticket(ticket, "signin", bind)
+    challenge = base64url_to_bytes(_take_ticket(ticket, "signin", bind)["challenge"])
     rp_id, origin = rp()
     try:
         cred_id = credential["id"]

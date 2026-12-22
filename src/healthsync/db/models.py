@@ -342,7 +342,7 @@ class Passkey(UserOwned, Base):
     __table_args__ = (UniqueConstraint("user_id", "credential_id", name="uq_passkey_credential"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    credential_id: Mapped[str] = mapped_column(String(255), index=True)  # base64url
+    credential_id: Mapped[str] = mapped_column(String(1400), index=True)  # base64url, up to 1364 characters
     public_key: Mapped[bytes] = mapped_column(LargeBinary)
     sign_count: Mapped[int] = mapped_column(Integer, default=0)
     transports: Mapped[list] = mapped_column(JSON, default=list)

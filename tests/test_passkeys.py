@@ -299,3 +299,64 @@ def test_throttle_counts_per_credential():
     assert not t.blocked(email="AbC") and not t.blocked(ip="AbC")
     t.fail(ip="10.0.0.1", credential="Other")
     assert not t.blocked(credential="Other") and not t.blocked(ip="10.0.0.1")
+
+
+def test_first_registrations_together_share_one_handle(db, monkeypatch):
+    """Two first-time option calls at once (a double click, two tabs): the second one's handle is
+    made while the first is still running. Both must end up with the one stored handle."""
+    real = passkeys.secrets.token_bytes
+    inner: list[dict] = []
+
+    def racing_token_bytes(n):
+        if not inner:
+            inner.append({})
+            inner[0] = passkeys.registration_options(1, "b")
+        return real(n)
+
+    monkeypatch.setattr(passkeys.secrets, "token_bytes", racing_token_bytes)
+    outer = passkeys.registration_options(1, "b")
+    first = inner[0]
+    assert outer["user"]["id"] == first["user"]["id"]
+    a, b = SoftAuthenticator(), SoftAuthenticator()
+    passkeys.register(1, "b", first["ticket"], a.create(first))
+    passkeys.register(1, "b", outer["ticket"], b.create(outer))
+    assert _sign_in(a).id == 1 and _sign_in(b).id == 1
+
+
+def test_registration_refused_when_the_handle_changed(db):
+    reg = passkeys.registration_options(1, "b")
+    with session_scope() as s:
+        s.get(User, 1).passkey_handle = "A" * 43
+    _refused(lambda: passkeys.register(1, "b", reg["ticket"], SoftAuthenticator().create(reg)), passkeys.NOT_ADDED)
+    assert _rows() == []
+
+
+def test_long_credential_ids(db):
+    assert Passkey.__table__.c.credential_id.type.length >= 1364
+    longest = SoftAuthenticator()
+    longest.credential_id = b"\x01" * 1023
+    _register(longest)
+    assert len(_rows()[0].credential_id) == 1364
+    assert _sign_in(longest).id == 1
+    too_long = SoftAuthenticator()
+    too_long.credential_id = b"\x02" * 1024
+    reg = passkeys.registration_options(1, "b")
+    _refused(lambda: passkeys.register(1, "b", reg["ticket"], too_long.create(reg)), passkeys.NOT_ADDED)
+    assert len(_rows()) == 1
+
+
+@pytest.mark.parametrize("url, expected", [
+    ("https://health.test", ("health.test", "https://health.test")),
+    ("https://Health.TEST/", ("health.test", "https://health.test")),
+    ("HTTPS://health.test:443", ("health.test", "https://health.test")),
+    ("https://health.test/some/path/", ("health.test", "https://health.test")),
+    ("http://health.test:80/", ("health.test", "http://health.test")),
+    ("https://health.test:8443", ("health.test", "https://health.test:8443")),
+    ("http://localhost:8099", ("localhost", "http://localhost:8099")),
+])
+def test_rp_is_normalised(db, monkeypatch, url, expected):
+    from healthsync import config
+
+    monkeypatch.setenv("HEALTHSYNC_PUBLIC_URL", url)
+    config.get_settings.cache_clear()
+    assert passkeys.rp() == expected

@@ -26,7 +26,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Integer, primary_key=True),
         sa.Column("user_id", sa.Integer,
                   sa.ForeignKey("users.id", ondelete="CASCADE", name="fk_passkeys_user_id"), nullable=False),
-        sa.Column("credential_id", sa.String(255), nullable=False),
+        sa.Column("credential_id", sa.String(1400), nullable=False),
         sa.Column("public_key", sa.LargeBinary, nullable=False),
         sa.Column("sign_count", sa.Integer, nullable=False),
         sa.Column("transports", sa.JSON, nullable=False),
