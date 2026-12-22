@@ -201,6 +201,8 @@ def tile_opens_its_chart(p: Phone) -> None:
         (n for n in ns if n.pkg == APP and n.says("Heart rate variability") and n.y < p.height * 0.6), None))
     p.save("charts-hrv")
     p.to_top("Charts")
+    # Home keeps its place, and later steps start from its top.
+    p.go_to_tab("Home", "Hello, Testy")
 
 
 def open_from_more(p: Phone, item: str) -> None:

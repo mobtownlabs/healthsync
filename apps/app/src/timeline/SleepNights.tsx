@@ -229,15 +229,7 @@ export function SleepNights({
                 </SvgText>
               </G>
             ))}
-            <SvgText
-              x={left + plotW - 4}
-              y={sy(HEALTHY.lo) - 4}
-              fontSize={size}
-              fill={palette.textSecondary}
-              textAnchor="end"
-            >
-              7 to 9 h
-            </SvgText>
+            {/* The bars cover the band, so the legend names it. */}
             {nights.map((n) => (
               <NightBar
                 key={n.day}
