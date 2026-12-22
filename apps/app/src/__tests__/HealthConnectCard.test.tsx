@@ -30,8 +30,10 @@ const FAILED: SyncReport = {
 const DATA = { health: {}, status: {} } as unknown as Connections;
 
 /** A phone with 3 step records to send, and a server that answers when the test says so. */
-async function setUp(opts: { iphone?: boolean; enabled?: boolean; data?: Connections } = {}) {
-  const { iphone = false, enabled = true, data = DATA } = opts;
+async function setUp(
+  opts: { iphone?: boolean; enabled?: boolean; data?: Connections; askFails?: Error } = {},
+) {
+  const { iphone = false, enabled = true, data = DATA, askFails } = opts;
   const storage = new HealthConnectStorage(memoryBackend());
   if (enabled) {
     await storage.setEnabled(true);
@@ -59,7 +61,10 @@ async function setUp(opts: { iphone?: boolean; enabled?: boolean; data?: Connect
         history: null,
       }
     : { types: ['Steps' as const], background: true, history: true };
-  const requestPermissions = jest.fn(async () => grants);
+  const requestPermissions = jest.fn(async () => {
+    if (askFails) throw askFails;
+    return grants;
+  });
   setHealthConnectDeps({
     native: {
       supported: true,
@@ -152,6 +157,13 @@ it('after a refused sync, shows the new error once, with Sync now', async () => 
   expect(screen.getAllByText('Sign in again.')).toHaveLength(1);
 });
 
+it('on Android, shows what Health Connect said when asking fails', async () => {
+  await setUp({ enabled: false, askFails: new Error('Health Connect is not responding.') });
+  await fireEvent.press(await screen.findByText('Connect Health Connect'));
+  await fireEvent.press(screen.getByText('Continue'));
+  expect(await screen.findByText('Health Connect is not responding.')).toBeTruthy();
+});
+
 it('says what is happening in plain words', () => {
   expect(describeProgress(0, null)).toMatch(/^Looking for new data\. Keep the app open/);
   expect(describeProgress(12000, 'HeartRate')).toMatch(
@@ -203,6 +215,29 @@ describe('on an iPhone', () => {
     expect(requestPermissions).toHaveBeenCalled();
     await waitFor(() => expect(post).toHaveBeenCalled());
     expect(post.mock.calls[0]![1].body).toMatchObject({ platform: 'apple_health' });
+  });
+
+  it('when Apple Health does not finish asking, says so plainly and offers Continue again', async () => {
+    const raw =
+      'Error Domain=com.apple.healthkit Code=100 "Authorization session timed out" UserInfo={NSLocalizedDescription=Authorization session timed out}';
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { requestPermissions } = await setUp({
+      iphone: true,
+      enabled: false,
+      askFails: new Error(raw),
+    });
+    await fireEvent.press(await screen.findByText('Connect Apple Health'));
+    await fireEvent.press(screen.getByText('Continue'));
+    expect(
+      await screen.findByText(
+        'Apple Health did not finish asking which types healthsync may read. Tap Continue to try again. If it keeps happening, open Settings, then Health, then Data Access and Devices, then healthsync.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/com\.apple\.healthkit|timed out|Code=/)).toBeNull();
+    expect(warn).toHaveBeenCalledWith('Apple Health did not finish asking.', expect.any(Error));
+    expect(screen.getByText('Continue')).toBeTruthy();
+    expect(requestPermissions).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 
   it('disconnect asks about Apple Health and points to Settings', async () => {

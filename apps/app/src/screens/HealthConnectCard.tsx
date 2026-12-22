@@ -80,6 +80,7 @@ const COPY = {
       'Apple Health will ask which types healthsync may read. Every one is optional. healthsync only reads; it never writes or deletes. New records go to your own healthsync server, starting with the last 90 days, and after that only what is new.',
     connected: 'Connected. The first sync reads the last 90 days, which can take several minutes.',
     nothingAllowed: 'Apple Health was not connected.',
+    askFailed: `Apple Health did not finish asking which types healthsync may read. Tap Continue to try again. If it keeps happening, ${SETTINGS_PATH}.`,
     background: () =>
       'Syncs when you open the app, and in the background when Apple Health has new data. iOS decides how often.',
     confirmTitle: 'Disconnect Apple Health?',
@@ -260,6 +261,13 @@ function PhoneCard({
       }
       await onChange();
     } catch (err) {
+      if (iphone) {
+        // HealthKit's errors read like "Error Domain=com.apple.healthkit Code=100 …", so the
+        // detail stays in the log and the card says what to do.
+        console.warn('Apple Health did not finish asking.', err);
+        setFeedback({ ok: false, message: COPY.apple_health.askFailed });
+        return;
+      }
       setFeedback({
         ok: false,
         message: err instanceof Error ? err.message : `${copy.name} did not answer.`,
