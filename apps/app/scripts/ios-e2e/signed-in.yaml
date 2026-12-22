@@ -1,0 +1,52 @@
+# Sign in to the simulator build and connect Apple Health, against scripts/android-e2e/server.py.
+# Run by run.sh. Text is matched as a regular expression, ignoring case, so a change to a title or
+# a button the flow uses needs a change here too.
+appId: ai.greenmountainsystems.healthsync
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true # the sign-in tokens live in the keychain (expo-secure-store)
+- takeScreenshot: launched
+
+# Sign in through the system's web sign-in sheet (ASWebAuthenticationSession).
+- tapOn: 'Sign in'
+- tapOn: 'Continue' # iOS asks whether healthsync may use "localhost" to sign in
+- extendedWaitUntil:
+    visible: 'Sign in to the healthsync app'
+    timeout: 60000
+- tapOn: 'Email' # the field's placeholder
+- inputText: 'test.owner@example.com'
+- tapOn: 'Password'
+- inputText: 'made up test passphrase'
+# Return submits the form, so the page's button need not be told apart from the app's own Sign in.
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: 'Hello, Testy'
+    timeout: 60000
+- takeScreenshot: home
+
+# The Apple Health card, and no Health Connect on an iPhone.
+- tapOn: 'More(, tab.*)?'
+- tapOn: 'Connections'
+- scrollUntilVisible:
+    element: 'Apple Health'
+    centerElement: true
+    timeout: 30000
+- assertVisible: 'Connect Apple Health'
+- assertNotVisible: 'Connect Health Connect'
+- takeScreenshot: connections
+
+# Connect. Apple's sheet asks which types healthsync may read.
+- tapOn: 'Connect Apple Health'
+- tapOn: 'Continue'
+- extendedWaitUntil:
+    visible: 'Turn On All'
+    timeout: 30000
+- takeScreenshot: health-sheet
+- tapOn: 'Turn On All'
+- tapOn: 'Allow'
+# The simulator's Health store is empty, so the first sync sends one empty batch and reports it.
+- extendedWaitUntil:
+    visible: "Last sync .* new\\..*"
+    timeout: 90000
+- takeScreenshot: connected

@@ -72,6 +72,7 @@ are keyed to their account. The data is personal health information, so treat it
 - `.github/workflows/`:
   - `ci.yml` runs ruff, pytest, tsc and cdk synth.
   - `android.yml` builds the Android app and tests it on an emulator when a pull request changes the app.
+  - `ios.yml` builds the app for the iPhone simulator (no EAS or signing) and, with Maestro, signs in and connects Apple Health when a pull request changes the app (`apps/app/scripts/ios-e2e/`).
   - `deploy.yml` runs on green CI on main: it uploads a tarball to S3, then SSM Run Command runs `remote-deploy.sh`.
 
 ## Task tracking (beads)
