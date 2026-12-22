@@ -51,11 +51,7 @@ export function RecentCard({
     .filter(Boolean)
     .join(', ');
   const open = () =>
-    router.push({
-      // The timeline route is added in a later step, so typed routes do not know it yet.
-      pathname: '/timeline/[card]',
-      params: { card: card.key, window },
-    } as never);
+    router.push({ pathname: '/timeline/[card]', params: { card: card.key, window } });
   return (
     <Pressable
       testID={`recent-${card.key}`}

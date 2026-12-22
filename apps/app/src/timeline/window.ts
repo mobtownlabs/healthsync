@@ -65,7 +65,7 @@ export function fetchWindow(w: Win, now: number): Win {
   return { start: Math.max(w.start - margin, earliestStart(end)), end };
 }
 
-function resolutionFor(w: Win): Resolution {
+export function resolutionFor(w: Win): Resolution {
   return w.end - w.start <= RAW_MAX ? 'raw' : 'hour';
 }
 
@@ -93,4 +93,10 @@ export function startRange(card: Card, window: 'today' | '3d' | '7d'): Range {
 /** A local ISO minute for the query string, like "2026-12-21T13:40". */
 export function toLocalIso(ms: number): string {
   return new Date(ms).toISOString().slice(0, 16);
+}
+
+/** The device's local wall time to the minute, as epoch milliseconds read as UTC. */
+export function nowLocal(): number {
+  const local = Date.now() - new Date().getTimezoneOffset() * 60_000;
+  return Math.floor(local / 60_000) * 60_000;
 }

@@ -90,3 +90,11 @@ export type ReportBlock = S['ReportBlock'];
 export type RecentView = S['RecentView'];
 export type RecentCard = S['RecentCard'];
 export type RecentWindow = RecentView['window'];
+
+/** The zoomable timeline behind each Home card. */
+export type Timeline = S['Timeline'];
+export type TimelinePoint = S['TimelinePoint'];
+export type TimelineSteps = S['TimelineSteps'];
+export type TimelineMeal = S['TimelineMeal'];
+export type TimelineWorkout = S['TimelineWorkout'];
+export type TimelineNight = S['TimelineNight'];
