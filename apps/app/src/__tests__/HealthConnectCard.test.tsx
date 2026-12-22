@@ -187,6 +187,17 @@ it('says what is happening in plain words', () => {
   );
 });
 
+it('on Android, says nothing was allowed when no type was', async () => {
+  const { requestPermissions, post } = await setUp({ enabled: false });
+  requestPermissions.mockResolvedValueOnce({ types: [], background: false, history: false });
+  await fireEvent.press(await screen.findByText('Connect Health Connect'));
+  await fireEvent.press(screen.getByText('Continue'));
+  expect(
+    await screen.findByText('Nothing was allowed, so healthsync is not reading Health Connect.'),
+  ).toBeTruthy();
+  expect(post).not.toHaveBeenCalled();
+});
+
 describe('on an iPhone', () => {
   beforeEach(() => {
     Platform.OS = 'ios';
@@ -229,6 +240,28 @@ describe('on an iPhone', () => {
     expect(post.mock.calls[0]![1].body).toMatchObject({ platform: 'apple_health' });
   });
 
+  it('when the sheet connects nothing, says how to try again', async () => {
+    // HealthKit says the request did not go through, and the status still says to ask.
+    const hk = jest.mocked(HealthKit);
+    hk.isHealthDataAvailableAsync.mockResolvedValue(true);
+    hk.requestAuthorization.mockResolvedValueOnce(false);
+    try {
+      const { post } = await setUp({ iphone: true, enabled: false, realIphone: true });
+      await fireEvent.press(await screen.findByText('Connect Apple Health'));
+      await fireEvent.press(screen.getByText('Continue'));
+      expect(
+        await screen.findByText(
+          'Apple Health was not connected. Tap Connect Apple Health to try again.',
+        ),
+      ).toBeTruthy();
+      expect(screen.getByText('Connect Apple Health')).toBeTruthy();
+      expect(post).not.toHaveBeenCalled();
+    } finally {
+      hk.isHealthDataAvailableAsync.mockResolvedValue(false);
+      hk.requestAuthorization.mockClear();
+    }
+  });
+
   it("connects and syncs once Apple's sheet closes, though its status still says to ask", async () => {
     // As on the simulator in CI: Turn On All and Allow, the request resolves, and the status
     // HealthKit reports right after is shouldRequest (1, the global mock's default).
@@ -244,7 +277,7 @@ describe('on an iPhone', () => {
         ),
       ).toBeTruthy();
       expect(hk.requestAuthorization).toHaveBeenCalledTimes(1);
-      expect(screen.queryByText('Apple Health was not connected.')).toBeNull();
+      expect(screen.queryByText(/was not connected/)).toBeNull();
       await waitFor(() => expect(post).toHaveBeenCalled());
       expect(post.mock.calls[0]![1].body).toMatchObject({ platform: 'apple_health' });
     } finally {

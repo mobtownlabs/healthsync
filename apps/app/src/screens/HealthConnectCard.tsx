@@ -79,7 +79,7 @@ const COPY = {
     explain:
       'Apple Health will ask which types healthsync may read. Every one is optional. healthsync only reads; it never writes or deletes. New records go to your own healthsync server, starting with the last 90 days, and after that only what is new.',
     connected: 'Connected. The first sync reads the last 90 days, which can take several minutes.',
-    nothingAllowed: 'Apple Health was not connected.',
+    nothingAllowed: 'Apple Health was not connected. Tap Connect Apple Health to try again.',
     askFailed: `Apple Health did not finish asking which types healthsync may read. Tap Continue to try again. If it keeps happening, ${SETTINGS_PATH}.`,
     background: () =>
       'Syncs when you open the app, and in the background when Apple Health has new data. iOS decides how often.',
