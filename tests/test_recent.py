@@ -490,7 +490,7 @@ def test_timeline_sleep_bands_from_the_winning_source(db):
     set_profile(timezone="America/New_York")
     with session_scope() as s:
         n = recent.timeline(s, datetime(2026, 12, 20, 12), NOW)["sleep"]
-    assert n == [{"day": "2026-12-21", "start": "2026-12-20T23:56", "end": "2026-12-21T06:40", "hours": 6.67, "source": "oura"}]
+    assert n == [{"day": "2026-12-21", "start": "2026-12-20T23:56", "end": "2026-12-21T06:40", "hours": 6.67, "deep_hours": None, "rem_hours": None, "source": "oura"}]
 
 
 def test_timeline_sleep_offsets_become_the_users_zone(db):
@@ -505,7 +505,7 @@ def test_timeline_garmin_sleep_times(db):
     seed_garmin_sleep(date(2026, 12, 21), _ms(datetime(2026, 12, 20, 23, 30)), _ms(datetime(2026, 12, 21, 6, 30)))
     with session_scope() as s:
         n = recent.timeline(s, datetime(2026, 12, 20, 12), NOW)["sleep"]
-    assert n == [{"day": "2026-12-21", "start": "2026-12-20T23:30", "end": "2026-12-21T06:30", "hours": 6.0, "source": "garmin"}]
+    assert n == [{"day": "2026-12-21", "start": "2026-12-20T23:30", "end": "2026-12-21T06:30", "hours": 6.0, "deep_hours": None, "rem_hours": None, "source": "garmin"}]
 
 
 def test_timeline_oura_beats_garmin(db):
@@ -522,7 +522,36 @@ def test_timeline_phone_sleep_session(db):
                           end_ts=datetime(2026, 12, 21, 7, 10), day=date(2026, 12, 21), value=400, source_app="a", device="d"))
     with session_scope() as s:
         n = recent.timeline(s, datetime(2026, 12, 20, 12), NOW)["sleep"]
-    assert n == [{"day": "2026-12-21", "start": "2026-12-21T00:10", "end": "2026-12-21T07:10", "hours": 6.67, "source": "health_connect"}]
+    assert n == [{"day": "2026-12-21", "start": "2026-12-21T00:10", "end": "2026-12-21T07:10", "hours": 6.67, "deep_hours": None, "rem_hours": None, "source": "health_connect"}]
+
+
+def test_timeline_sleep_stages_from_oura(db):
+    with session_scope() as s:
+        upsert_raw(s, [{"source": "oura", "kind": "sleep", "record_id": "st", "day": date(2026, 12, 21),
+                        "payload": {"type": "long_sleep", "total_sleep_duration": 7 * 3600,
+                                    "deep_sleep_duration": 5400, "rem_sleep_duration": 6300}}])
+    with session_scope() as s:
+        n = recent.timeline(s, datetime(2026, 12, 20, 12), NOW)["sleep"][0]
+    assert (n["hours"], n["deep_hours"], n["rem_hours"]) == (7.0, 1.5, 1.75)
+
+
+def test_timeline_sleep_stages_from_garmin(db):
+    with session_scope() as s:
+        upsert_raw(s, [{"source": "garmin", "kind": "sleep_daily", "record_id": "gst", "day": date(2026, 12, 21),
+                        "payload": {"sleepTimeSeconds": 6 * 3600, "deepSleepSeconds": 3600, "remSleepSeconds": 4500}}])
+    with session_scope() as s:
+        n = recent.timeline(s, datetime(2026, 12, 20, 12), NOW)["sleep"][0]
+    assert (n["source"], n["deep_hours"], n["rem_hours"]) == ("garmin", 1.0, 1.25)
+
+
+def test_timeline_sleep_stages_from_the_phone(db):
+    with session_scope() as s:
+        s.add(PhoneSample(platform="health_connect", external_id="sl2", type="sleep", start_ts=datetime(2026, 12, 21, 0, 10),
+                          end_ts=datetime(2026, 12, 21, 7, 10), day=date(2026, 12, 21), value=400, source_app="a", device="d",
+                          detail={"deep_min": 60, "rem_min": 90, "light_min": 250}))
+    with session_scope() as s:
+        n = recent.timeline(s, datetime(2026, 12, 20, 12), NOW)["sleep"][0]
+    assert (n["deep_hours"], n["rem_hours"]) == (1.0, 1.5)
 
 
 def test_timeline_layers_clip_to_the_span(db):

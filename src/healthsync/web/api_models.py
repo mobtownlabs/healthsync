@@ -617,6 +617,8 @@ class TimelineNight(BaseModel):
     start: str | None = Field(description="Bedtime, local time")
     end: str | None = Field(description="Wake time, local time")
     hours: float | None
+    deep_hours: float | None = Field(description="Hours of deep sleep, null when the source recorded no stages")
+    rem_hours: float | None = Field(description="Hours of REM sleep, null when the source recorded no stages")
     source: str
 
 
