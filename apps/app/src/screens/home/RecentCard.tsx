@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import type { RecentCard as Card, RecentWindow } from '@/api/types';
@@ -41,6 +42,7 @@ export function RecentCard({
   wide?: boolean;
 }) {
   const theme = useTheme();
+  const [sparkWidth, setSparkWidth] = useState(0);
   const badge = verdictLabel(card);
   const color = card.verdict ? COLORS[card.verdict] : null;
   const label = [
@@ -99,7 +101,12 @@ export function RecentCard({
               <AppText variant="caption" tone="secondary" numberOfLines={1}>
                 {c.label}
               </AppText>
-              <AppText variant={headline ? 'heading' : 'body'} bold={headline}>
+              <AppText
+                bold={headline}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+              >
                 {c.display}
               </AppText>
               {c.note ? (
@@ -111,13 +118,26 @@ export function RecentCard({
           );
         })}
       </View>
+      {(card.key === 'glucose' || card.key === 'sleep') && card.series.length > 1 ? (
+        <View
+          testID={`recent-${card.key}-spark`}
+          onLayout={(e) => setSparkWidth(Math.floor(e.nativeEvent.layout.width))}
+        >
+          {sparkWidth > 0 ? (
+            <Sparkline
+              points={card.series as [string, number | null][]}
+              width={sparkWidth}
+              height={36}
+            />
+          ) : (
+            <View style={{ height: 36 }} />
+          )}
+        </View>
+      ) : null}
       {card.footnote ? (
         <AppText variant="caption" tone="secondary">
           {card.footnote}
         </AppText>
-      ) : null}
-      {(card.key === 'glucose' || card.key === 'sleep') && card.series.length > 1 ? (
-        <Sparkline points={card.series as [string, number | null][]} width={160} height={36} />
       ) : null}
     </Pressable>
   );

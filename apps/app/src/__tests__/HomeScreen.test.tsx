@@ -312,7 +312,23 @@ describe('HomeScreen', () => {
       screen.getByText('Today, as of 1:40 pm. Arrows compare with your last 30 days.'),
     ).toBeTruthy();
     // Glucose and sleep each draw a sparkline, only glucose has points.
+    await fireEvent(screen.getByTestId('recent-glucose-spark'), 'layout', {
+      nativeEvent: { layout: { width: 301.6, height: 36, x: 0, y: 0 } },
+    });
     expect(screen.getAllByTestId('sparkline', { includeHiddenElements: true })).toHaveLength(1);
+  });
+
+  it('keeps every value on one line and stretches the sparkline to the card', async () => {
+    await renderHome(DASHBOARD);
+    await screen.findByText('96%');
+    expect(screen.getByText('96%').props.numberOfLines).toBe(1);
+    expect(screen.getByText('96%').props.adjustsFontSizeToFit).toBe(true);
+    expect(screen.queryByTestId('sparkline', { includeHiddenElements: true })).toBeNull();
+    await fireEvent(screen.getByTestId('recent-glucose-spark'), 'layout', {
+      nativeEvent: { layout: { width: 301.6, height: 36, x: 0, y: 0 } },
+    });
+    const svg = screen.getByTestId('sparkline', { includeHiddenElements: true }).children[0];
+    expect((svg as unknown as { props: { width: number } }).props.width).toBe(301);
   });
 
   it('marks the headline cell as selected', async () => {
