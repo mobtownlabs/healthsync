@@ -54,12 +54,32 @@ def authenticate(email: str, password: str) -> User | None:
     return user if (user and ok and user.password_hash != "!" and user.disabled_at is None) else None
 
 
+def password_sign_in(email: str, password: str) -> User | None:
+    """The user if the email and password match and password sign-in is on. A person who turned
+    it off gets None for the right password, the same as for a wrong one, so a guesser learns
+    nothing. Callers count None as a failed attempt."""
+    user = authenticate(email, password)
+    return user if user is not None and user.password_signin else None
+
+
 def password_version(user: User | None) -> str:
-    """A short fingerprint of the password hash, kept in the session: when the password
-    changes, sessions signed in with the old one stop working."""
+    """A short fingerprint of the password hash and session_version, kept in the session: when the
+    password changes or end_web_sessions runs, sessions signed in before stop working. While
+    session_version is 0 the value is the same as it was before passkeys, so a deploy signs no one out."""
     import hashlib
 
-    return hashlib.sha256((user.password_hash if user else "").encode()).hexdigest()[:16]
+    base = user.password_hash if user else ""
+    if user is not None and user.session_version:
+        base += f"|{user.session_version}"
+    return hashlib.sha256(base.encode()).hexdigest()[:16]
+
+
+def end_web_sessions(user_id: int) -> None:
+    """Sign every browser out of the website (each session carries password_version)."""
+    from sqlalchemy import update
+
+    with session_scope() as s:
+        s.execute(update(User).where(User.id == user_id).values(session_version=User.session_version + 1))
 
 
 def revoke_claude(user_id: int) -> int:
@@ -100,6 +120,91 @@ def set_password(user_id: int, password: str) -> None:
         raise AccountError(f"Use a password of at least {MIN_PASSWORD} characters.")
     with session_scope() as s:
         s.get(User, user_id).password_hash = hash_passphrase(password)
+
+
+def set_password_signin(user_id: int, on: bool) -> None:
+    """Turn password sign-in on or off. Off needs a passkey, so nobody is left with neither.
+    Either change signs other browsers out."""
+    from healthsync.db.models import Passkey
+    from healthsync.tenancy import unscoped
+
+    with unscoped(), session_scope() as s:
+        user = s.scalar(select(User).where(User.id == user_id).with_for_update())  # one at a time with remove_passkey
+        if user is None:
+            raise AccountError("No such account.")
+        if not on and not s.scalar(select(func.count()).select_from(Passkey).where(Passkey.user_id == user_id)):
+            raise AccountError("Add a passkey before turning off password sign-in.")
+        user.password_signin = on
+    end_web_sessions(user_id)
+
+
+def remove_passkey(user_id: int, passkey_id: int) -> None:
+    """Delete one of a person's passkeys and email a notice. When it was the last and password
+    sign-in is off, password sign-in goes back on."""
+    from healthsync import passkeys
+    from healthsync.db.models import Passkey
+    from healthsync.tenancy import unscoped
+
+    turned_on = False
+    with unscoped(), session_scope() as s:
+        user = s.scalar(select(User).where(User.id == user_id).with_for_update())
+        row = s.scalar(select(Passkey).where(Passkey.id == passkey_id, Passkey.user_id == user_id))
+        if user is None or row is None:
+            raise passkeys.PasskeyError(passkeys.NOT_FOUND)
+        name = row.name
+        s.delete(row)
+        s.flush()
+        if not user.password_signin and not s.scalar(select(func.count()).select_from(Passkey).where(Passkey.user_id == user_id)):
+            user.password_signin = True
+            turned_on = True
+    if turned_on:
+        end_web_sessions(user_id)
+    notify(get(user_id), "passkey removed", name)
+
+
+def hide_passkey_offer(user_id: int) -> None:
+    """"Not now" on the passkey offer: hide it for PASSKEY_OFFER_DAYS."""
+    from datetime import UTC, datetime
+
+    with session_scope() as s:
+        s.get(User, user_id).passkey_offer_hidden_at = datetime.now(UTC)
+
+
+def passkey_offer_due(user: User) -> bool:
+    """Whether to offer a passkey: the person has none and has not said "Not now" in the last 30 days."""
+    from datetime import UTC, datetime, timedelta
+
+    from healthsync import passkeys
+    from healthsync.tenancy import unscoped
+
+    with unscoped():
+        if passkeys.count(user.id):
+            return False
+    hidden = user.passkey_offer_hidden_at
+    if hidden is None:
+        return True
+    if hidden.tzinfo is None:  # SQLite hands back naive times
+        hidden = hidden.replace(tzinfo=UTC)
+    return datetime.now(UTC) - hidden > timedelta(days=PASSKEY_OFFER_DAYS)
+
+
+def notify(user: User, event: str, detail: str = "", admin: str = "") -> bool:
+    """Email a notice about a change to how the person signs in. False when mail is off or fails.
+    Events are "passkey added" and "passkey removed" (detail is the passkey's name), "reset used"
+    and "admin changed" (detail is what changed, admin who did it)."""
+    from healthsync import mailer
+
+    if event == "passkey added":
+        subject, text = "A passkey was added to your healthsync account", mailer.passkey_added_text(detail)
+    elif event == "passkey removed":
+        subject, text = "A passkey was removed from your healthsync account", mailer.passkey_removed_text(detail)
+    elif event == "reset used":
+        subject, text = "Your healthsync reset link was used", mailer.reset_used_text()
+    elif event == "admin changed":
+        subject, text = "An admin changed how you sign in to healthsync", mailer.admin_changed_text(detail, admin)
+    else:
+        raise ValueError(f"Unknown notice {event!r}")
+    return mailer.send(user.email, subject, text)
 
 
 def count() -> int:
@@ -271,11 +376,14 @@ def issue_reset_link(actor_id: int, target_id: int, link_for) -> dict:
     mail is set up, else returned to copy."""
     from healthsync import mailer
 
-    url = link_for(admin_reset_link(actor_id, target_id))
+    hours = RESET_HOURS if mailer.enabled() else ADMIN_COPY_RESET_HOURS
+    url = link_for(admin_reset_link(actor_id, target_id, hours))
     target = get(target_id)
-    if mailer.send(target.email, "Reset your healthsync password", mailer.reset_text(url, RESET_HOURS)):
-        return {"sent_to": target.email, "link": None, "email": target.email}
-    return {"sent_to": None, "link": url, "email": target.email}
+    life = reset_life(hours)
+    if mailer.send(target.email, "Reset your healthsync password", mailer.reset_text(url, life)):
+        return {"sent_to": target.email, "link": None, "email": target.email, "life": life}
+    # Mail was on but failed: the link is shown, and it lasts as long as it was made to.
+    return {"sent_to": None, "link": url, "email": target.email, "life": life}
 
 
 # Reset emails per address and per visitor, so the forgot page cannot be used to flood an inbox.
@@ -293,7 +401,7 @@ def request_reset(email: str, ip: str, link_for) -> None:
     reset_throttle.fail(email, ip)
     user = find(email)
     if user is not None and user.password_hash != "!":
-        mailer.send(user.email, "Reset your healthsync password", mailer.reset_text(link_for(create_reset(user.id)), RESET_HOURS))
+        mailer.send(user.email, "Reset your healthsync password", mailer.reset_text(link_for(create_reset(user.id)), reset_life()))
 
 
 def redeem_reset_checked(token: str, password: str, password2: str) -> User:
@@ -315,7 +423,14 @@ def invite_info(token: str) -> dict | None:
 
 
 INVITE_DAYS = 7
-RESET_HOURS = 24
+RESET_HOURS = 1  # an emailed link
+ADMIN_COPY_RESET_HOURS = 24  # a link the admin page shows to copy, which may be read hours later
+PASSKEY_OFFER_DAYS = 30
+
+
+def reset_life(hours: int = RESET_HOURS) -> str:
+    """A reset link's life in words, such as "1 hour" or "24 hours"."""
+    return f"{hours} hour" if hours == 1 else f"{hours} hours"
 
 
 def create_invite(created_by: int, email: str = "", days: int = INVITE_DAYS) -> str:
@@ -424,7 +539,35 @@ def redeem_reset(token: str, password: str) -> User:
     set_password(user.id, password)
     with session_scope() as s:
         s.get(PasswordReset, token_hash(token)).used = True
+        s.get(User, user.id).password_signin = True  # a new password is a choice to use one
+    end_web_sessions(user.id)
     revoke_claude(user.id)  # a reset may follow a leaked password, so Claude must sign in again
+    notify(user, "reset used")
+    return user
+
+
+def redeem_reset_without_password(token: str) -> User:
+    """Use a reset link for an account with password sign-in off. The link is the proof of the
+    email, so nothing is chosen. Password and passkeys stay; every other browser and Claude
+    sign out. The caller signs the person in."""
+    from sqlalchemy import update
+
+    from healthsync.db.models import PasswordReset
+    from healthsync.security import token_hash
+
+    user = reset_user(token)
+    if user is None:
+        raise AccountError("This reset link has expired or was already used. Ask for a new one.")
+    if user.password_signin:
+        raise AccountError("Choose a new password with this link.")
+    with session_scope() as s:  # only one of two racing requests gets to use the link
+        won = s.execute(update(PasswordReset).where(PasswordReset.token_hash == token_hash(token), PasswordReset.used.is_(False))
+                        .values(used=True)).rowcount
+    if not won:
+        raise AccountError("This reset link has expired or was already used. Ask for a new one.")
+    end_web_sessions(user.id)
+    revoke_claude(user.id)
+    notify(user, "reset used")
     return user
 
 
@@ -432,6 +575,10 @@ def redeem_reset(token: str, password: str) -> User:
 
 
 TOKEN_NAMES = ("oura", "garmin_api_key", "garmin_token", "garmin_connect", "garmin_connect_pending", "anthropic_api_key", "strava")
+
+
+# Columns of personal tables the export leaves out: credentials are not data to hand around.
+EXPORT_LEFT_OUT = {"passkeys": ("credential_id", "public_key", "sign_count", "transports")}
 
 
 def export_zip(user_id: int, path: str) -> None:
@@ -458,7 +605,8 @@ def export_zip(user_id: int, path: str) -> None:
             cls = mapper.class_
             if not issubclass(cls, UserOwned):
                 continue
-            cols = [c.key for c in mapper.column_attrs if c.key != "user_id"]
+            left_out = EXPORT_LEFT_OUT.get(mapper.local_table.name, ())
+            cols = [c.key for c in mapper.column_attrs if c.key != "user_id" and c.key not in left_out]
             buf = io.StringIO()
             w = csv.writer(buf)
             w.writerow(cols)
@@ -626,11 +774,11 @@ def admin_delete(actor_id: int, target_id: int, confirm_email: str) -> dict:
     return result
 
 
-def admin_reset_link(actor_id: int, target_id: int) -> str:
+def admin_reset_link(actor_id: int, target_id: int, hours: int = RESET_HOURS) -> str:
     actor, target = _actor_and_target(actor_id, target_id)
     if not can_manage(actor, target):
         raise PermissionDenied("You cannot send that account a reset link.")
-    token = create_reset(target.id)
+    token = create_reset(target.id, hours)
     log_event(actor, target, "reset link")
     return token
 

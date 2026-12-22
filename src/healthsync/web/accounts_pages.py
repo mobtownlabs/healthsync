@@ -371,7 +371,7 @@ def register(app, render, login_required, csrf) -> None:
                         flash(f"Reset link sent to {sent['sent_to']}.")
                     else:
                         shown = {"link": sent["link"], "link_title": f"Password reset link for {sent['email']}",
-                                 "link_note": f"Send this to them. It works for {accounts.RESET_HOURS} hours."}
+                                 "link_note": f"Send this to them. It works for {sent['life']}."}
                 elif action == "role":
                     accounts.set_role(session["user_id"], int(request.form.get("user", "0")), request.form.get("role", ""))
                     flash("Role changed.")

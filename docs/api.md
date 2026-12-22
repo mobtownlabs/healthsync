@@ -257,7 +257,7 @@ Strava works the same way, returning to `healthsync://strava/callback`. `strava_
 | `GET /admin/invites` | Invites not yet used |
 | `POST /admin/invites` | Create an invite link, emailed when possible |
 | `DELETE /admin/invites/{id}` | Cancel an invite |
-| `POST /admin/users/{id}/reset-link` | Create a password reset link, emailed when possible |
+| `POST /admin/users/{id}/reset-link` | Create a password reset link, emailed when possible. It works once, for 1 hour when emailed and 24 hours when shown to copy |
 
 ## Sending phone health data
 

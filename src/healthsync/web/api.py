@@ -1734,7 +1734,7 @@ def admin_revoke_invite(invite_id: str, uid, session):
 @endpoint("POST", "/admin/users/{user_id}/reset-link", summary="Create a password reset link", tag="Admin", auth="admin",
           response=LinkOut, status=201, errors=[403])
 def admin_reset_link(user_id: str, uid, session):
-    """Emailed when mail is set up; otherwise `link` is shown once to copy. Works once, for 24 hours."""
+    """Emailed when mail is set up; otherwise `link` is shown once to copy. Works once, for 1 hour when emailed and 24 hours when shown to copy."""
     sent = accounts.issue_reset_link(uid, _user_id(user_id), lambda t: _link("reset_password", t))
     return {"sent_to": sent["sent_to"], "link": sent["link"]}
 

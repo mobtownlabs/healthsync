@@ -185,6 +185,9 @@ def register(user_id: int, bind: str, ticket: str, credential: dict, name: str =
         s.flush()
         s.refresh(row)
         s.expunge(row)
+    from healthsync import accounts
+
+    accounts.notify(accounts.get(user_id), "passkey added", row.name)
     return row
 
 

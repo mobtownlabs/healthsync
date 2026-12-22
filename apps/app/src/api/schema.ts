@@ -1289,7 +1289,7 @@ export interface paths {
         put?: never;
         /**
          * Create a password reset link
-         * @description Emailed when mail is set up; otherwise `link` is shown once to copy. Works once, for 24 hours.
+         * @description Emailed when mail is set up; otherwise `link` is shown once to copy. Works once, for 1 hour when emailed and 24 hours when shown to copy.
          */
         post: operations["admin_reset_link"];
         delete?: never;
