@@ -132,6 +132,7 @@ export type HealthConnectState = {
 
 export async function getHealthConnectState(): Promise<HealthConnectState> {
   const d = getDeps();
+  await d.native.prepare?.();
   const availability = await d.native.availability();
   const enabled = await d.storage.isEnabled();
   const grants =
@@ -186,6 +187,7 @@ const skip = (why: string): SyncOutcome => ({ report: null, skipped: why });
 async function doSync(reason: SyncReason): Promise<SyncOutcome> {
   const d = getDeps();
   if (!d.native.supported) return skip(`${d.native.name} is only on Android.`);
+  await d.native.prepare?.();
   if (!(await d.storage.isEnabled())) return skip(`${d.native.name} is not connected.`);
   if (!(await d.signedIn())) return skip('Sign in to sync.');
   if ((await d.native.availability()) !== 'available') {
@@ -289,6 +291,7 @@ async function doSync(reason: SyncReason): Promise<SyncOutcome> {
  */
 export async function connectHealthConnect(): Promise<HcGrants> {
   const d = getDeps();
+  await d.native.prepare?.();
   if (!(await d.native.initialize())) throw new Error(`${d.native.name} did not start.`);
   const grants = await d.native.requestPermissions();
   if (!grants.types.length) return grants;
@@ -316,7 +319,9 @@ export function openHealthConnectSettings(): void {
 /** At start-up: keep the background task registered while syncing is on. */
 export async function ensureBackgroundSync(): Promise<void> {
   const d = getDeps();
-  if (!d.native.supported || !(await d.storage.isEnabled())) return;
+  if (!d.native.supported) return;
+  await d.native.prepare?.();
+  if (!(await d.storage.isEnabled())) return;
   // Leave the pace alone when it is registered, the next sync sets it.
   if ((await d.backgroundEvery().catch(() => null)) === null) {
     await d.registerBackground(BACKGROUND_INTERVAL_MINUTES).catch(() => undefined);

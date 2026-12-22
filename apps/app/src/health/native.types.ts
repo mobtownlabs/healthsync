@@ -33,6 +33,11 @@ export interface HealthConnectNative {
   /** What to call the store in text for the person. */
   name: 'Apple Health' | 'Health Connect';
   availability(): Promise<HcAvailability>;
+  /**
+   * Bring what is kept on the phone up to date before anything reads it. Apple Health uses it to
+   * forget the last install's state (see native.ios.ts). Safe to call often, it runs once.
+   */
+  prepare?(): Promise<void>;
   /** Must succeed before anything else is called. */
   initialize(): Promise<boolean>;
   /** Show Health Connect's permission screen for every type healthsync reads. */

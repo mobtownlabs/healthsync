@@ -7,7 +7,7 @@ import type { HealthConnectReader } from '@/health/engine';
 import { HK_BACKGROUND_TYPES, HK_PERMISSIONS, HK_READ_TYPES } from '@/health/hk/catalog';
 import { makeAppleHealth } from '@/health/native.ios';
 import { NO_GRANTS } from '@/health/native.types';
-import { setHealthConnectDeps, syncHealthConnect } from '@/health/service';
+import { getHealthConnectState, setHealthConnectDeps, syncHealthConnect } from '@/health/service';
 import { HealthConnectStorage } from '@/health/storage';
 
 const hk = jest.mocked(HealthKit);
@@ -68,6 +68,91 @@ describe('Apple Health on iPhone', () => {
     expect(await makeAppleHealth(store).grants()).toEqual(all);
     // Another phone, or after the app's data is gone, has not been asked.
     expect(await makeAppleHealth(memoryBackend()).grants()).toEqual(NO_GRANTS);
+  });
+
+  describe('after the app was deleted and installed again', () => {
+    /** The keychain outlives the app, so a new install finds the last one's values there. */
+    async function keychainFromLastInstall() {
+      const store = memoryBackend();
+      await store.setItem('healthsync.appleHealth.asked', '1');
+      const storage = new HealthConnectStorage(store);
+      await storage.setEnabled(true);
+      await storage.set('Steps', { token: 'anchors', syncedAt: 1 });
+      await storage.set('Weight', {
+        token: 'anchors',
+        syncedAt: 1,
+        pending: { mode: 'backfill', before: 5 },
+      });
+      return { store, storage };
+    }
+    const marker = (installed: boolean) => {
+      const m: { installed: boolean; exists: jest.Mock; create: jest.Mock } = {
+        installed,
+        exists: jest.fn(async () => m.installed),
+        create: jest.fn(async () => {
+          m.installed = true;
+        }),
+      };
+      return m;
+    };
+
+    it('asks again and starts over when the install marker is missing', async () => {
+      const { store, storage } = await keychainFromLastInstall();
+      const install = marker(false);
+      const phone = makeAppleHealth(store, install);
+      // iOS removed the app's HealthKit access with the app, so the status says to ask.
+      hk.getRequestStatusForAuthorization.mockResolvedValue(1);
+      expect(await phone.grants()).toEqual(NO_GRANTS);
+      expect(await storage.get('Steps')).toBeNull();
+      expect(await storage.get('Weight')).toBeNull();
+      expect(await storage.isEnabled()).toBe(false);
+      expect(await store.getItem('healthsync.appleHealth.asked')).toBeNull();
+      expect(install.create).toHaveBeenCalledTimes(1);
+
+      // Asked again, the sheet's answer counts once more, and the next launch keeps it.
+      expect((await phone.requestPermissions()).types).toHaveLength(HK_READ_TYPES.length);
+      expect((await makeAppleHealth(store, install).grants()).types).toHaveLength(
+        HK_READ_TYPES.length,
+      );
+    });
+
+    it('keeps everything when the app was only opened again', async () => {
+      const { store, storage } = await keychainFromLastInstall();
+      const install = marker(true);
+      const phone = makeAppleHealth(store, install);
+      hk.getRequestStatusForAuthorization.mockResolvedValue(1);
+      expect((await phone.grants()).types).toHaveLength(HK_READ_TYPES.length);
+      expect(await storage.get('Steps')).toEqual({ token: 'anchors', syncedAt: 1 });
+      expect(await storage.isEnabled()).toBe(true);
+      expect(install.create).not.toHaveBeenCalled();
+    });
+
+    it('shows Apple Health as not connected, and a sync skips, before anything else reads', async () => {
+      const { store, storage } = await keychainFromLastInstall();
+      hk.isHealthDataAvailableAsync.mockResolvedValue(true);
+      hk.getRequestStatusForAuthorization.mockResolvedValue(1);
+      const POST = jest.fn();
+      setHealthConnectDeps({
+        native: makeAppleHealth(store, marker(false)),
+        storage,
+        api: () => ({ POST }) as never,
+        signedIn: async () => true,
+        appVersion: '0.2.0',
+        registerBackground: async () => undefined,
+        backgroundEvery: async () => null,
+        unregisterBackground: async () => undefined,
+        runsInBackground: () => false,
+        now: Date.now,
+      });
+      const state = await getHealthConnectState();
+      expect(state.enabled).toBe(false);
+      expect(state.grants).toEqual(NO_GRANTS);
+      expect(await syncHealthConnect('open')).toEqual({
+        report: null,
+        skipped: 'Apple Health is not connected.',
+      });
+      expect(POST).not.toHaveBeenCalled();
+    });
   });
 
   it('connects nothing when asking fails, or HealthKit says the request did not go through', async () => {
@@ -141,18 +226,23 @@ function loadBackground(): {
     setItemAsync(k: string, v: string): Promise<void>;
     deleteItemAsync(k: string): Promise<void>;
   };
+  /** Marks this install as having run before, so the keychain is kept. */
+  installed(): Promise<void>;
 } {
   let bg!: BackgroundIos;
   let lib!: jest.Mocked<typeof HealthKit>;
   let keychain!: ReturnType<typeof loadBackground>['keychain'];
+  let fs!: typeof import('expo-file-system');
   jest.isolateModules(() => {
     /* eslint-disable @typescript-eslint/no-require-imports */
     lib = jest.mocked(require('@kingstinct/react-native-healthkit'));
     bg = require('@/health/background.ios');
     keychain = require('expo-secure-store');
+    fs = require('expo-file-system');
     /* eslint-enable @typescript-eslint/no-require-imports */
   });
-  return { bg, lib, keychain };
+  const installed = () => new fs.File(fs.Paths.document, 'healthsync-installed').write('1');
+  return { bg, lib, keychain, installed };
 }
 
 const flush = () => new Promise<void>((r) => setImmediate(r));
@@ -210,7 +300,8 @@ describe('Apple Health in the background', () => {
   });
 
   it('listens at load once the sheet was answered, though the status still says to ask', async () => {
-    const { bg, lib, keychain } = loadBackground();
+    const { bg, lib, keychain, installed } = loadBackground();
+    await installed();
     await keychain.setItemAsync('healthsync.appleHealth.asked', '1');
     try {
       lib.getRequestStatusForAuthorization.mockResolvedValue(1);

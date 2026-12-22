@@ -19,6 +19,7 @@ import {
   requestAuthorization,
   type ObjectTypeIdentifier,
 } from '@kingstinct/react-native-healthkit';
+import { File, Paths } from 'expo-file-system';
 import { Linking } from 'react-native';
 
 import { persistentBackend } from '@/auth/backend';
@@ -26,6 +27,7 @@ import type { KeyValueBackend } from '@/auth/tokenStore';
 
 import { HK_PERMISSIONS, HK_READ_TYPES } from './hk/catalog';
 import { makeHealthKitReader, type HealthKitApi } from './hk/reader';
+import { HealthConnectStorage } from './storage';
 import {
   NO_GRANTS,
   type HcAvailability,
@@ -51,6 +53,21 @@ function initialize(): Promise<boolean> {
 
 /** Set once Apple's sheet has been answered. */
 const ASKED_KEY = 'healthsync.appleHealth.asked';
+
+/** A mark that this install of the app has run. Deleting the app deletes it. */
+export interface InstallMarker {
+  exists(): Promise<boolean>;
+  create(): Promise<void>;
+}
+
+/** A small file in the app's documents, which iOS removes with the app (the keychain stays). */
+function documentsMarker(): InstallMarker {
+  const file = () => new File(Paths.document, 'healthsync-installed');
+  return {
+    exists: async () => file().exists,
+    create: () => file().write('1'),
+  };
+}
 
 /**
  * Every type, once the sheet has been answered. Apple never tells an app what it may read, so a
@@ -84,7 +101,24 @@ const api = {
  * not enough: right after Allow it can still say the sheet should be shown (seen on the simulator),
  * so a request that settles without an error is what counts.
  */
-export function makeAppleHealth(store: KeyValueBackend): HealthConnectNative {
+export function makeAppleHealth(
+  store: KeyValueBackend,
+  install: InstallMarker = documentsMarker(),
+): HealthConnectNative {
+  /**
+   * The keychain outlives the app, but iOS takes HealthKit access away with it. So on the first
+   * launch after installing, what an earlier install kept (the sheet answered, switched on, the
+   * anchors) is forgotten: Apple's sheet shows again and the first sync reads the 90 days again.
+   */
+  let prepared: Promise<void> | null = null;
+  const prepare = () =>
+    (prepared ??= (async () => {
+      if (await install.exists().catch(() => true)) return;
+      await store.removeItem(ASKED_KEY).catch(() => undefined);
+      await new HealthConnectStorage(store).reset().catch(() => undefined);
+      await install.create().catch(() => undefined);
+    })());
+
   const asked = async () => {
     try {
       return (await store.getItem(ASKED_KEY)) === '1';
@@ -94,12 +128,14 @@ export function makeAppleHealth(store: KeyValueBackend): HealthConnectNative {
   };
 
   async function grants(): Promise<HcGrants> {
+    await prepare();
     if (await asked()) return ALL;
     const status = await getRequestStatusForAuthorization(READ);
     return status === AuthorizationRequestStatus.unnecessary ? ALL : NO_GRANTS;
   }
 
   async function requestPermissions(): Promise<HcGrants> {
+    await prepare();
     // Resolves once the sheet is closed, true when HealthKit handled the request. An error throws.
     if (!(await requestAuthorization(READ))) return grants();
     await store.setItem(ASKED_KEY, '1').catch(() => undefined);
@@ -110,6 +146,7 @@ export function makeAppleHealth(store: KeyValueBackend): HealthConnectNative {
     supported: true,
     platform: 'apple_health',
     name: 'Apple Health',
+    prepare,
     availability,
     initialize,
     requestPermissions,
