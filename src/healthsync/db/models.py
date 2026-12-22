@@ -55,6 +55,9 @@ class User(Base):
     drug_aliases: Mapped[str] = mapped_column(Text, default="")
     # When the person accepted the disclaimer at sign-up (healthsync.legal). Null for accounts made before it.
     terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # When the first sign-in setup walkthrough was finished or skipped, and when its Home card was dismissed.
+    setup_done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    setup_card_hidden_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     @property
     def is_admin(self) -> bool:

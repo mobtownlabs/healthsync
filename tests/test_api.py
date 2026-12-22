@@ -849,3 +849,20 @@ def test_dose_timezone_description_names_the_dose():
 
     text = DoseIn.model_json_schema()["properties"]["timezone"]["description"]
     assert "the dose is saved" in text and "meal" not in text
+
+
+def test_setup_endpoints_and_me(web, two_users):
+    a, b = _h(_token(1)["access"]), _h(_token(two_users)["access"])
+    r = web.get("/api/v1/setup", headers=a)
+    assert r.status_code == 200 and [i["key"] for i in r.json["items"]] == ["profile", "source", "phone", "claude"]
+    assert r.json["done"] is False and web.get("/api/v1/me", headers=a).json["setup_done"] is False
+    r = web.post("/api/v1/setup", headers=a, json={"done": True})
+    assert r.status_code == 200 and r.json["done"] is True and r.json["card_hidden"] is False
+    assert web.get("/api/v1/me", headers=a).json["setup_done"] is True
+    r = web.post("/api/v1/setup", headers=a, json={"card_hidden": True})
+    assert r.json["card_hidden"] is True and r.json["done"] is True
+    # Another person's state is their own.
+    assert web.get("/api/v1/setup", headers=b).json["done"] is False
+    assert web.get("/api/v1/me", headers=b).json["setup_done"] is False
+    assert web.post("/api/v1/setup", headers=a, json={"nope": 1}).status_code == 400
+    assert web.get("/api/v1/setup").status_code == 401

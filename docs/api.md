@@ -72,7 +72,9 @@ All paths start with `/api/v1`. The OpenAPI document has every field.
 |---|---|
 | `GET /auth/config` | OAuth settings for signing in (no token needed) |
 | `POST /auth/revoke` | Sign out this session |
-| `GET /me` | The account and profile |
+| `GET /me` | The account and profile, with `setup_done` |
+| `GET /setup` | The first sign-in checklist, four steps (`profile`, `source`, `phone`, `claude`) each done from what is stored, and whether the walkthrough is `done` and its Home card `card_hidden` |
+| `POST /setup` | `{"done": true}` records the walkthrough as finished or skipped, `{"card_hidden": true}` hides the Home card. Both only set, never clear |
 | `PATCH /me` | Change name, sex, birth date, height, time zone, medications or drug aliases |
 | `GET /timezones` | Time zones the profile accepts, the common ones first |
 | `POST /me/password` | Change the password |
