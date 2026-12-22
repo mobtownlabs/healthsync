@@ -362,6 +362,36 @@ describe('app.config.ts', () => {
     ]);
   });
 
+  it('reads Apple Health, never writes, with background delivery', () => {
+    const { plugins = [], ios } = appConfig({ config: {} } as never);
+    const hk = plugins.find(
+      (p) => Array.isArray(p) && p[0] === '@kingstinct/react-native-healthkit',
+    );
+    expect(hk).toBeDefined();
+    const opts = (hk as [string, Record<string, unknown>])[1];
+    expect(opts.NSHealthUpdateUsageDescription).toBe(false);
+    expect(opts.background).toBe(true);
+    expect(String(opts.NSHealthShareUsageDescription)).toMatch(/^healthsync reads/);
+    expect(String(opts.NSHealthShareUsageDescription)).not.toMatch(/:| -- /);
+    expect(JSON.stringify(ios?.infoPlist ?? {})).not.toContain('NSHealthUpdateUsageDescription');
+    expect(plugins).toContain('expo-background-task');
+  });
+
+  it('allows plain http to this machine on iPhone only for the test build', () => {
+    const plain = appConfig({ config: {} } as never);
+    expect(plain.ios?.infoPlist?.NSAppTransportSecurity).toBeUndefined();
+    process.env.HEALTHSYNC_ALLOW_HTTP_FOR_TESTS = '1';
+    try {
+      const test = appConfig({ config: {} } as never);
+      expect(test.ios?.infoPlist?.NSAppTransportSecurity).toEqual({
+        NSAllowsArbitraryLoads: false,
+        NSAllowsLocalNetworking: true,
+      });
+    } finally {
+      delete process.env.HEALTHSYNC_ALLOW_HTTP_FOR_TESTS;
+    }
+  });
+
   it('does not require a camera', () => {
     const manifest = addOptionalCamera({});
     const camera = { 'android:name': 'android.hardware.camera', 'android:required': 'false' };

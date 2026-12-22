@@ -30,14 +30,14 @@ const HEALTH_CONNECT_PERMISSIONS = [
 // Real hostnames never go in this file, because the repository is public.
 const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? '';
 
-// Android refuses plain http in a release build, and it must stay that way: sign-in and health data
-// go over the connection. Only the emulator test (.github/workflows/android.yml) sets this, to
-// reach a server on the same machine.
+// Android and iPhone refuse plain http in a release build, and it must stay that way: sign-in and
+// health data go over the connection. Only the emulator test (.github/workflows/android.yml) and
+// the simulator test sets this, to reach a server on the same machine.
 function allowHttp(): boolean {
   if (process.env.HEALTHSYNC_ALLOW_HTTP_FOR_TESTS !== '1') return false;
   if (process.env.EAS_BUILD) {
     throw new Error(
-      'HEALTHSYNC_ALLOW_HTTP_FOR_TESTS is for the emulator test, never in an EAS build.',
+      'HEALTHSYNC_ALLOW_HTTP_FOR_TESTS is for the emulator and simulator tests, never in an EAS build.',
     );
   }
   return true;
@@ -77,6 +77,15 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       ],
       // iOS copies an opened file into the app (Documents/Inbox) rather than lending the original.
       LSSupportsOpeningDocumentsInPlace: false,
+      // Plain http to this machine, for the simulator test only. Never set in a store build.
+      ...(allowHttp()
+        ? {
+            NSAppTransportSecurity: {
+              NSAllowsArbitraryLoads: false,
+              NSAllowsLocalNetworking: true,
+            },
+          }
+        : {}),
     },
   },
   android: {
@@ -115,6 +124,20 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // Health Connect. Adds the privacy rationale intent filter (ACTION_SHOW_PERMISSIONS_RATIONALE)
     // and the Android 14 VIEW_PERMISSION_USAGE activity alias, both to MainActivity.
     'react-native-health-connect',
+    // Apple Health (HealthKit), read only. The plugin adds the HealthKit and background-delivery
+    // entitlements and NSHealthShareUsageDescription. NSHealthUpdateUsageDescription stays unset
+    // (false), because healthsync never writes to Apple Health.
+    [
+      '@kingstinct/react-native-healthkit',
+      {
+        NSHealthShareUsageDescription:
+          'healthsync reads the health data you allow, such as steps, sleep, heart rate, workouts, weight, blood pressure and glucose, and sends it to your own healthsync server for your charts and your Claude connector.',
+        NSHealthUpdateUsageDescription: false,
+        background: true,
+      },
+    ],
+    // The 3 hourly sync on iPhone. Adds UIBackgroundModes processing and the BGTask identifier.
+    'expo-background-task',
     // Health Connect needs Android 8 (API 26) or later.
     //
     // R8 stays off. It removed the constructor of WorkManager's Room database, which Android
