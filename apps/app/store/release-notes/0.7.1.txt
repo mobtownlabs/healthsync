@@ -1,0 +1,1 @@
+The sleep chart now splits each night into deep, REM and light sleep. Tapping a measure on Home, such as HRV or resting heart rate, opens Charts at that measure's chart.
