@@ -297,6 +297,27 @@ describe('TimelineScreen', () => {
     }
   });
 
+  it('a night with no light sleep is still rounded at its top', async () => {
+    extraLayers = {
+      sleep: [
+        {
+          day: '2026-12-21',
+          start: null,
+          end: null,
+          hours: 7,
+          deep_hours: 3,
+          rem_hours: 4,
+          source: 'oura',
+        },
+      ],
+    };
+    await renderTimeline('sleep', 'today');
+    await screen.findByTestId('sleep-nights');
+    expect(screen.queryByTestId('sleep-light-2026-12-21')).toBeNull();
+    const rem = screen.getByTestId('sleep-rem-2026-12-21');
+    expect(rem.children.length).toBe(2); // the rounded top and the square base under it
+  });
+
   it('holding a night shows its total, deep and REM sleep', async () => {
     await renderTimeline('sleep', 'today');
     await screen.findByTestId('sleep-nights');

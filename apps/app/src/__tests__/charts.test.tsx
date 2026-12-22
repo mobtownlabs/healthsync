@@ -466,15 +466,20 @@ describe('the linked chart', () => {
     await render(
       <ChartList specs={TABS.body!} now={NOW} focus="hrv" onFocusLayout={onFocusLayout} />,
     );
-    await fireEvent(screen.getByTestId('chart-focus'), 'layout', {
-      nativeEvent: { layout: { x: 0, y: 1234, width: 390, height: 300 } },
-    });
+    await fireEvent(screen.getByTestId('chart-weight'), 'layout', layout(200));
+    await fireEvent(screen.getByTestId('chart-hrv'), 'layout', layout(1234));
+    expect(onFocusLayout).toHaveBeenCalledTimes(1);
     expect(onFocusLayout).toHaveBeenCalledWith(1234);
-    expect(screen.getAllByTestId('chart-focus')).toHaveLength(1);
   });
 
-  it('marks nothing when the chart is not on the tab', async () => {
-    await render(<ChartList specs={TABS.body!} now={NOW} focus="nope" onFocusLayout={jest.fn()} />);
-    expect(screen.queryByTestId('chart-focus')).toBeNull();
+  it('keeps the card when the link is let go, so it does not draw again', async () => {
+    const view = await render(<ChartList specs={TABS.body!} now={NOW} focus="hrv" />);
+    const before = screen.getByTestId('chart-hrv');
+    await view.rerender(<ChartList specs={TABS.body!} now={NOW} />);
+    expect(screen.getByTestId('chart-hrv')).toBe(before);
   });
 });
+
+function layout(y: number) {
+  return { nativeEvent: { layout: { x: 0, y, width: 390, height: 300 } } };
+}

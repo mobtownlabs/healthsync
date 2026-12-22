@@ -33,7 +33,7 @@ function spokenChange(m: Change): string {
 }
 
 export function HighlightTile({ metric }: { metric: HighlightMetric }) {
-  const href = hrefForLink(metric.link);
+  const href = hrefForLink(metric.link, metric.chart);
   const label = [
     metric.label,
     metric.display,

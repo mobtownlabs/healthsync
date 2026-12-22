@@ -6,6 +6,7 @@ import { useApi } from '@/api/useApi';
 import { useAuth } from '@/auth/AuthProvider';
 import { ChartList, type AnySpec } from '@/charts';
 import { AppText, EmptyState, ErrorBanner, Screen, useScrollTo } from '@/components/ui';
+import { useEffect, useRef } from 'react';
 import { formatDateTime } from '@/lib/format';
 import { radius, space, useTheme } from '@/theme';
 
@@ -20,7 +21,6 @@ export default function ChartsScreen() {
   const { api } = useAuth();
   const theme = useTheme();
   const params = useLocalSearchParams<{ tab?: string; chart?: string }>();
-  const scrollTo = useScrollTo();
   const tabs = useApi((a) => unwrap(a.GET('/api/v1/charts')));
   const shown = (tabs.data ?? []).filter((t) => !ON_OWN_SCREEN.has(t.key));
   const tab = params.tab || shown[0]?.key || 'glucose';
@@ -79,19 +79,41 @@ export default function ChartsScreen() {
           {page.data.specs.length === 0 ? (
             <EmptyState title="Nothing to show yet" message={page.data.empty_message} />
           ) : (
-            <ChartList
-              specs={page.data.specs as AnySpec[]}
-              focus={params.chart}
-              onFocusLayout={(y) => {
-                scrollTo(y);
-                // Once there, let the person scroll freely, and let the next tile tap scroll again.
-                router.setParams({ chart: undefined });
-              }}
-            />
+            <FocusedCharts specs={page.data.specs as AnySpec[]} chart={params.chart} />
           )}
         </>
       ) : null}
     </Screen>
+  );
+}
+
+/** How long the screen follows the linked chart as the charts above it draw, before letting go. */
+const FOLLOW_MS = 1200;
+
+/**
+ * The tab's charts, scrolled to `chart` (from a home tile). Inside Screen, so it can scroll it. The
+ * charts above draw after their first layout and push the chart down, so the screen follows it for
+ * a moment, then drops the param so the person scrolls freely and the next tile tap scrolls again.
+ */
+function FocusedCharts({ specs, chart }: { specs: AnySpec[]; chart?: string }) {
+  const scrollTo = useScrollTo();
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+    },
+    [chart],
+  );
+  return (
+    <ChartList
+      specs={specs}
+      focus={chart}
+      onFocusLayout={(y) => {
+        scrollTo(y);
+        timer.current ??= setTimeout(() => router.setParams({ chart: undefined }), FOLLOW_MS);
+      }}
+    />
   );
 }
 

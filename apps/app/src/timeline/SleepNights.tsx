@@ -88,21 +88,20 @@ function NightBar({
     { key: 'deep', from: 0, to: deep, color: colors.deep },
     { key: 'rem', from: deep, to: deep + rem, color: colors.rem },
     { key: 'light', from: deep + rem, to: night.hours, color: colors.light },
-  ];
+  ].filter((p) => p.to > p.from);
   return (
     <G>
       {parts.map((p, i) => {
-        const y0 = sy(p.to);
-        const y1 = sy(p.from) - (i > 0 ? GAP / 2 : 0);
-        const yTop = y0 + (i < parts.length - 1 ? GAP / 2 : 0);
-        const h = Math.max(0, y1 - yTop);
-        if (p.to <= p.from) return null;
-        const last = i === parts.length - 1;
-        const rr = last ? Math.min(r, h) : 0;
+        // The top part is rounded and reaches the total; the others leave a gap above them.
+        const top = i === parts.length - 1;
+        const yTop = sy(p.to) + (top ? 0 : GAP / 2);
+        const yBottom = sy(p.from) - (i > 0 ? GAP / 2 : 0);
+        const h = Math.max(0, yBottom - yTop);
+        const rr = top ? Math.min(r, h) : 0;
         return (
           <G key={p.key} testID={`sleep-${p.key}-${night.day}`}>
             <Rect x={x} y={yTop} width={width} height={h} rx={rr} fill={p.color} />
-            {rr ? <Rect x={x} y={y1 - rr} width={width} height={rr} fill={p.color} /> : null}
+            {rr ? <Rect x={x} y={yBottom - rr} width={width} height={rr} fill={p.color} /> : null}
           </G>
         );
       })}

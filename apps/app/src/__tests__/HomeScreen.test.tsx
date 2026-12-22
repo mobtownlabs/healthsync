@@ -146,6 +146,7 @@ const HIGHLIGHTS: Highlights = {
       as_of: '2026-12-05',
       zone: { label: 'Typical without diabetes', level: 'good' },
       link: 'charts/glucose',
+      chart: 'glucose-tiles',
       spark: [
         ['2026-11-22', 101],
         ['2026-11-29', 99],
@@ -165,6 +166,7 @@ const HIGHLIGHTS: Highlights = {
       as_of: '2026-12-05',
       zone: null,
       link: 'charts/glucose',
+      chart: 'glucose-tir-daily',
       spark: [],
     },
     {
@@ -180,6 +182,7 @@ const HIGHLIGHTS: Highlights = {
       as_of: '2026-12-05',
       zone: null,
       link: 'charts/body',
+      chart: 'resting-hr',
       spark: [],
     },
   ],
@@ -556,6 +559,16 @@ describe('HomeScreen', () => {
     expect(await screen.findByText('The week is trending better.')).toBeTruthy();
     expect(requested.some((u) => u.includes('window=7d'))).toBe(true);
     expect(screen.getByRole('tab', { name: 'Week', selected: true })).toBeTruthy();
+  });
+
+  it('tapping a tile opens its chart on its tab', async () => {
+    await renderHome({ ...DASHBOARD, highlights: HIGHLIGHTS });
+    await fireEvent.press(await screen.findByTestId('highlight-resting_hr'));
+    const { router } = jest.requireMock('expo-router');
+    expect(router.push).toHaveBeenCalledWith({
+      pathname: '/charts',
+      params: { tab: 'body', chart: 'resting-hr' },
+    });
   });
 
   it('tapping a card opens its timeline', async () => {

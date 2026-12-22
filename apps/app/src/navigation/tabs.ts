@@ -56,17 +56,19 @@ export function visibleTabs(me: Pick<Me, 'role' | 'is_admin'> | null | undefined
   return TAB_ROUTES.filter((r) => r !== 'more' && (r !== 'admin' || admin));
 }
 
-/** Where a highlight's `link` key ("charts/body#hrv", "doses" and so on) goes, or null. */
-export function hrefForLink(link: string | null | undefined): Href | null {
+/**
+ * Where a highlight's `link` key ("charts/body", "doses" and so on) goes, or null. A `chart` id
+ * opens the charts tab scrolled to that chart.
+ */
+export function hrefForLink(link: string | null | undefined, chart?: string | null): Href | null {
   if (!link) return null;
-  const [path, chart] = link.split('#');
-  const [section, sub] = path!.split('/');
+  const [section, sub] = link.split('/');
   switch (section) {
     case 'charts':
       // The meals charts are on the Meals screen.
       if (sub === 'meals') return '/meals';
       if (!sub) return '/charts';
-      // "charts/body#hrv" opens the tab and scrolls to the chart with that id.
+      // With a chart id, the tab opens scrolled to that chart.
       return { pathname: '/charts', params: chart ? { tab: sub, chart } : { tab: sub } };
     case 'meals':
       return '/meals';
