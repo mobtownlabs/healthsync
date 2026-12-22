@@ -418,7 +418,7 @@ export function makeHealthKitReader(api: HealthKitApi, opts?: { now?: () => numb
 
   `check_server.py DIR` (`python -I`, reads `DIR/healthsync.sqlite` read only): exits 1 with a sentence unless `oauth_grants` has a row with `client_id = 'healthsync-app'` and `kind = 'refresh'`, and `sync_state` has a row with `source = 'apple_health'` and `last_success` not null (the simulator's Health store is empty, so the first sync sends one empty batch, which marks it).
 
-- [ ] **Step 1: Write the checks first.** Create `check_server.py` and run it against a fresh server folder before any app sync: `python apps/app/scripts/android-e2e/server.py --dir /tmp/claude-1001/s/675138234195/scratchpad/ios-srv --port 8099 &`, wait for `READY`, then `python -I apps/app/scripts/ios-e2e/check_server.py /tmp/claude-1001/s/675138234195/scratchpad/ios-srv`. Expected: exit 1, "no sign-in for the app". Stop the server.
+- [ ] **Step 1: Write the checks first.** Create `check_server.py` and run it against a fresh server folder before any app sync: `python apps/app/scripts/android-e2e/server.py --dir "$(mktemp -d)" --port 8099 &`, wait for `READY`, then `python -I apps/app/scripts/ios-e2e/check_server.py <that folder>`. Expected: exit 1, "no sign-in for the app". Stop the server.
 
 - [ ] **Step 2: Write** `ios.yml`, `run.sh` (`chmod +x`), `signed-in.yaml`, and the README and CLAUDE.md lines. Lint locally: `bash -n apps/app/scripts/ios-e2e/run.sh`, `python -c "import yaml,sys;[yaml.safe_load(open(f)) for f in sys.argv[1:]]" .github/workflows/ios.yml` (and `list(yaml.safe_load_all(...))` for the Maestro file, which has two documents), `ruff check apps/app/scripts/ios-e2e`.
 
