@@ -14,6 +14,8 @@ type AuthContextValue = {
   api: ApiClient;
   /** The signed-in account from GET /api/v1/me, or null while it loads or when signed out. */
   me: Me | null;
+  /** Whether GET /api/v1/me has answered, or failed, since this sign-in. */
+  meLoaded: boolean;
   reloadMe: () => Promise<void>;
   signIn: () => Promise<SignInResult>;
   signOut: () => Promise<void>;
@@ -42,9 +44,17 @@ export function AuthProvider({
   );
   const [state, setState] = useState<SessionState>(session.getState());
   const [me, setMe] = useState<Me | null>(null);
+  const [meLoaded, setMeLoaded] = useState(false);
 
   useEffect(() => {
-    const unsubscribe = session.subscribe(setState);
+    const unsubscribe = session.subscribe((next) => {
+      setState(next);
+      if (next !== 'signedIn') {
+        // The next sign-in may be another account, so it starts over.
+        setMe(null);
+        setMeLoaded(false);
+      }
+    });
     if (session.getState() === 'loading') {
       void session.init();
     }
@@ -53,7 +63,10 @@ export function AuthProvider({
 
   // A 401 has already signed the person out. Other failures keep the last value.
   const fetchMe = useCallback(
-    () => unwrap(api.GET('/api/v1/me')).then(setMe, () => undefined),
+    () =>
+      unwrap(api.GET('/api/v1/me'))
+        .then(setMe, () => undefined)
+        .finally(() => setMeLoaded(true)),
     [api],
   );
   const reloadMe = useCallback(async () => {
@@ -66,6 +79,7 @@ export function AuthProvider({
 
   // Never show the last account after signing out.
   const currentMe = state === 'signedIn' ? me : null;
+  const currentMeLoaded = state === 'signedIn' && meLoaded;
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -73,11 +87,12 @@ export function AuthProvider({
       session,
       api,
       me: currentMe,
+      meLoaded: currentMeLoaded,
       reloadMe,
       signIn: () => runSignIn(session),
       signOut: () => session.signOut(),
     }),
-    [state, session, api, currentMe, reloadMe],
+    [state, session, api, currentMe, currentMeLoaded, reloadMe],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

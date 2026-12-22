@@ -51,6 +51,12 @@ export type LegalText = S['LegalText'];
 export type LegalSection = S['LegalSection'];
 export type ProfilePatch = S['ProfilePatch'];
 
+/** The first sign-in walkthrough and the Home checklist card. */
+export type SetupStatus = S['SetupStatus'];
+export type SetupItem = S['SetupItem'];
+export type SetupKey = SetupItem['key'];
+export type SetupUpdate = S['SetupUpdate'];
+
 /** Medication schedules, the dose countdown and the reminder plan. */
 export type Schedule = S['Schedule'];
 export type ScheduleIn = S['ScheduleIn'];

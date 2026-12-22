@@ -39,6 +39,12 @@ export function moreItems(isAdmin: boolean): Item[] {
       href: '/profile',
       icon: 'person-circle-outline',
     },
+    {
+      title: 'Set up healthsync',
+      detail: 'The first steps again, from your details to Claude',
+      href: '/setup',
+      icon: 'checkmark-circle-outline',
+    },
   ];
   if (isAdmin) {
     items.push({
