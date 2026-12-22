@@ -85,3 +85,8 @@ export type VisitReport = S['VisitReport'];
 export type VisitReportFull = S['VisitReportFull'];
 export type VisitReportIn = S['VisitReportIn'];
 export type ReportBlock = S['ReportBlock'];
+
+/** The recent view on Home: Today, 3 days or Week, as four cards. */
+export type RecentView = S['RecentView'];
+export type RecentCard = S['RecentCard'];
+export type RecentWindow = RecentView['window'];

@@ -1,11 +1,12 @@
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { unwrap } from '@/api/client';
-import type { DashboardWithHighlights, Highlights, NextDose } from '@/api/types';
+import type { DashboardWithHighlights, NextDose, RecentView, RecentWindow } from '@/api/types';
 import { useApi } from '@/api/useApi';
 import { useAuth } from '@/auth/AuthProvider';
-import { DoseList, SyncCards, UploadList } from '@/components/lists';
+import { DoseList } from '@/components/lists';
 import {
   AppText,
   Button,
@@ -15,73 +16,101 @@ import {
   Screen,
   SectionHeader,
   StatusLight,
-  Tile,
 } from '@/components/ui';
 import { STATE_LEVEL, STATE_WORDS } from '@/lib/countdown';
-import { formatDateTime, formatNumber } from '@/lib/format';
+import { WIDE_BREAKPOINT } from '@/navigation/tabs';
 import { space, useTheme } from '@/theme';
 
 import { HighlightTile } from './HighlightTile';
+import { RecentCard } from './RecentCard';
+import { WindowSwitch } from './WindowSwitch';
+
+/** Highlights the recent cards now cover. */
+const MOVED = ['tir', 'sleep', 'steps'];
 
 export function loadDashboard(api: ReturnType<typeof useAuth>['api']) {
   return unwrap(api.GET('/api/v1/dashboard')) as Promise<DashboardWithHighlights>;
 }
 
+export function loadRecent(api: ReturnType<typeof useAuth>['api'], window: RecentWindow) {
+  return unwrap(
+    api.GET('/api/v1/recent', { params: { query: { window } } }),
+  ) as Promise<RecentView>;
+}
+
+/** "Today, 1:40 pm." for Today, otherwise the span. */
+function captionFor(view: RecentView): string {
+  const [, time = ''] = view.as_of.split('T');
+  const [h = '0', m = '00'] = time.split(':');
+  const hour = Number(h);
+  const clock = `${hour % 12 || 12}:${m} ${hour < 12 ? 'am' : 'pm'}`;
+  const span = { today: 'Today', '3d': 'Last 3 days', '7d': 'Last 7 days' }[view.window];
+  return `${span}, as of ${clock}. Arrows compare with your last 30 days.`;
+}
+
 export default function HomeScreen() {
   const { me } = useAuth();
+  const { width } = useWindowDimensions();
+  const wide = width >= WIDE_BREAKPOINT;
+  const [window, setWindow] = useState<RecentWindow>('today');
   const { data, error, loading, refreshing, reload } = useApi(loadDashboard);
+  const recent = useApi((api) => loadRecent(api, window), window);
+  // Keep the last answer on screen while another window loads.
+  const [lastRecent, setLastRecent] = useState<RecentView | undefined>(undefined);
+  if (recent.data && recent.data !== lastRecent) setLastRecent(recent.data);
+  const view = recent.data ?? lastRecent;
   const greeting = me?.name ? `Hello, ${me.name.split(' ')[0]}` : 'Home';
+  const others = (data?.highlights?.metrics ?? []).filter((m) => !MOVED.includes(m.key));
 
   return (
     <Screen
       title={greeting}
-      loading={loading && !data}
-      refreshing={refreshing}
-      onRefresh={() => reload({ refreshing: true })}
+      loading={loading && !data && recent.loading && !view}
+      refreshing={refreshing || recent.refreshing}
+      onRefresh={() => {
+        void reload({ refreshing: true });
+        void recent.reload();
+      }}
     >
       {error ? <ErrorBanner message={error} onRetry={() => reload()} /> : null}
+      {recent.error ? <ErrorBanner message={recent.error} onRetry={() => recent.reload()} /> : null}
+
+      <WindowSwitch value={window} onChange={setWindow} />
+      {view ? (
+        <View style={styles.section} testID="recent">
+          <AppText>{view.summary}</AppText>
+          <AppText variant="caption" tone="secondary">
+            {captionFor(view)}
+          </AppText>
+          <View style={styles.cards}>
+            {view.cards.map((c) => (
+              <RecentCard key={c.key} card={c} window={window} wide={wide} />
+            ))}
+          </View>
+          {view.warning ? (
+            <StatusLight level="warning" label={view.warning.text} prefix={view.warning.source} />
+          ) : null}
+        </View>
+      ) : null}
+
       {data ? (
         <>
-          {data.highlights && data.highlights.metrics.length > 0 ? (
-            <HighlightsSection highlights={data.highlights} />
-          ) : (
-            <GlucoseFallback glucose={data.glucose} />
-          )}
-
           {data.next_dose ? <NextDoseLine dose={data.next_dose} /> : null}
 
-          <View style={styles.actions}>
-            <Button
-              title="Upload a file"
-              variant="secondary"
-              onPress={() => router.push('/upload')}
-            />
-            <Button
-              title="Visit readout"
-              variant="secondary"
-              onPress={() => router.push('/readout')}
-            />
-          </View>
-
-          <SectionHeader title="Connections" href="/connections" />
-          {data.sync.length ? (
-            <SyncCards sources={data.sync} />
-          ) : (
-            <EmptyState
-              title="Nothing connected yet"
-              message="Connect Oura or Garmin to start syncing."
-            />
-          )}
-          <AppText variant="caption" tone="secondary">
-            Syncs daily at {data.schedule}. Next sync {formatDateTime(data.next_sync)}.
-          </AppText>
-
-          <SectionHeader title="Recent uploads" href="/upload" />
-          {data.recent_uploads.length ? (
-            <UploadList uploads={data.recent_uploads.slice(0, 5)} />
-          ) : (
-            <EmptyState title="No uploads yet" message="Upload a Clarity export or lab results." />
-          )}
+          {others.length ? (
+            <View style={styles.section} testID="highlights">
+              <SectionHeader title="Other measures" />
+              <AppText variant="caption" tone="secondary">
+                Last {data.highlights!.window.recent_days} days against the{' '}
+                {data.highlights!.window.baseline_days} days before.
+              </AppText>
+              <View style={styles.grid}>
+                {others.map((m) => (
+                  <HighlightTile key={m.key} metric={m} />
+                ))}
+              </View>
+            </View>
+          ) : null}
 
           <SectionHeader title="Recent doses" href="/doses" />
           {data.recent_doses.length ? (
@@ -132,54 +161,9 @@ function NextDoseLine({ dose }: { dose: NextDose }) {
   );
 }
 
-function HighlightsSection({ highlights }: { highlights: Highlights }) {
-  return (
-    <View style={styles.section} testID="highlights">
-      <AppText>{highlights.summary.text}</AppText>
-      <AppText variant="caption" tone="secondary">
-        Last {highlights.window.recent_days} days against the {highlights.window.baseline_days} days
-        before.
-      </AppText>
-      <View style={styles.grid}>
-        {highlights.metrics.map((m) => (
-          <HighlightTile key={m.key} metric={m} />
-        ))}
-      </View>
-    </View>
-  );
-}
-
-/** Without highlights the home screen still shows glucose freshness and the last 7 days. */
-function GlucoseFallback({ glucose }: { glucose: DashboardWithHighlights['glucose'] }) {
-  const week = glucose.last_7_days;
-  return (
-    <View style={styles.section} testID="glucose-fallback">
-      <SectionHeader title="Glucose" href="/charts" linkLabel="Charts" />
-      {glucose.latest_reading ? (
-        <StatusLight
-          level={glucose.stale ? 'stale' : 'ok'}
-          label={
-            glucose.stale
-              ? `Last reading ${formatDateTime(glucose.latest_reading)}. Upload a new export.`
-              : `Up to date through ${formatDateTime(glucose.latest_reading)}`
-          }
-        />
-      ) : (
-        <AppText tone="secondary">No glucose readings yet. Upload a Clarity export.</AppText>
-      )}
-      {week && week.readings ? (
-        <View style={styles.grid}>
-          <Tile label="Mean, last 7 days" value={`${formatNumber(week.mean_mg_dl)} mg/dL`} />
-          <Tile label="Time 70 to 140" value={`${formatNumber(week.time_70_140_pct)}%`} />
-          <Tile label="GMI" value={`${formatNumber(week.gmi_pct)}%`} />
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   section: { gap: space.sm },
+  cards: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
   nextDose: {
     flexDirection: 'row',
@@ -192,5 +176,4 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   grow: { flexShrink: 1 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },
 });

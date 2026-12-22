@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createApiClient } from '@/api/client';
-import type { DashboardWithHighlights, Highlights } from '@/api/types';
+import type { DashboardWithHighlights, Highlights, RecentCard, RecentView } from '@/api/types';
 import { AuthProvider } from '@/auth/AuthProvider';
 import { Session } from '@/auth/session';
 import { memoryBackend, TokenStore } from '@/auth/tokenStore';
@@ -98,6 +98,21 @@ const HIGHLIGHTS: Highlights = {
       ],
     },
     {
+      key: 'tir',
+      label: 'Glucose in range',
+      display: '94%',
+      unit: '%',
+      value: 94,
+      baseline: 92,
+      change: 2,
+      direction: 'better',
+      change_text: 'up 2 from your previous 4 weeks',
+      as_of: '2026-12-05',
+      zone: null,
+      link: 'charts/glucose',
+      spark: [],
+    },
+    {
       key: 'resting_hr',
       label: 'Resting heart rate',
       display: '62 bpm',
@@ -115,16 +130,83 @@ const HIGHLIGHTS: Highlights = {
   ],
 };
 
-function renderHome(body: unknown) {
+function recentCard(
+  key: RecentCard['key'],
+  title: string,
+  headlineDisplay: string,
+  extra: Partial<RecentCard> = {},
+): RecentCard {
+  return {
+    key,
+    title,
+    cells: [
+      { label: 'Today', value: 1, display: headlineDisplay, note: '' },
+      { label: '3 days', value: 1, display: '3d value', note: '' },
+      { label: '7 days', value: 1, display: '7d value', note: '' },
+      { label: '30 days', value: 1, display: '30d value', note: '' },
+    ],
+    headline: 0,
+    verdict: null,
+    verdict_text: '',
+    footnote: '',
+    series: [],
+    ...extra,
+  };
+}
+
+function recentView(window: RecentView['window'], summary: string, cards?: RecentCard[]) {
+  const headline = { today: 0, '3d': 1, '7d': 2 }[window];
+  return {
+    window,
+    as_of: '2026-12-05T13:40',
+    summary,
+    warning: null,
+    cards: cards ?? [
+      recentCard('glucose', 'Glucose', '96%', {
+        headline,
+        verdict: 'better',
+        verdict_text: 'better',
+        series: [
+          ['2026-12-05T08:00', 98],
+          ['2026-12-05T09:00', 101],
+        ],
+      }),
+      recentCard('sleep', 'Sleep', '7.4 h', { headline, verdict: 'worse', verdict_text: 'worse' }),
+      recentCard('activity', 'Activity', '4,100 steps', {
+        headline,
+        verdict: 'more',
+        verdict_text: 'more than usual',
+      }),
+      recentCard('meals', 'Meals', '1,200 kcal', {
+        headline,
+        verdict: 'less',
+        verdict_text: 'less than usual',
+      }),
+    ],
+  } as RecentView;
+}
+
+const RECENT: Record<string, RecentView> = {
+  today: recentView('today', 'A calm start to the day.'),
+  '3d': recentView('3d', 'The last three days look steady.'),
+  '7d': recentView('7d', 'The week is trending better.'),
+};
+
+let requested: string[] = [];
+
+function renderHome(body: unknown, recent: Record<string, RecentView> = RECENT) {
   const store = new TokenStore(memoryBackend());
   const session = new Session(store, 'http://test.invalid');
   const fetchFn = jest.fn(async (req: Request) => {
     const url = req.url;
+    requested.push(url);
     const payload = url.endsWith('/api/v1/dashboard')
       ? body
-      : url.endsWith('/api/v1/me')
-        ? { name: 'Sam Example', role: 'member', is_admin: false }
-        : {};
+      : url.includes('/api/v1/recent')
+        ? recent[new URL(url).searchParams.get('window') ?? 'today']
+        : url.endsWith('/api/v1/me')
+          ? { name: 'Sam Example', role: 'member', is_admin: false }
+          : {};
     return new Response(JSON.stringify(payload), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
@@ -146,31 +228,107 @@ function renderHome(body: unknown) {
 }
 
 describe('HomeScreen', () => {
-  it('shows the highlights summary and a tile per metric when present', async () => {
-    await renderHome({ ...DASHBOARD, highlights: HIGHLIGHTS });
+  beforeEach(() => {
+    requested = [];
+    jest.requireMock('expo-router').router.push.mockClear();
+  });
 
-    expect(await screen.findByText('One metric improved and one got worse.')).toBeTruthy();
-    expect(screen.getByTestId('highlights')).toBeTruthy();
-    expect(screen.queryByTestId('glucose-fallback')).toBeNull();
-    expect(screen.getByText('Last 14 days against the 90 days before.')).toBeTruthy();
-
-    expect(screen.getByText('98 mg/dL')).toBeTruthy();
-    expect(screen.getByText('↓ down 4.5 mg/dL from your previous 4 weeks, better')).toBeTruthy();
-    expect(screen.getByText('Typical without diabetes')).toBeTruthy();
-    expect(screen.getByText('↑ up 3 bpm from your previous 4 weeks, worse')).toBeTruthy();
-    // One sparkline: the second metric has no points.
-    expect(screen.getAllByTestId('sparkline', { includeHiddenElements: true })).toHaveLength(1);
+  it('opens on Today with the four cards and the summary', async () => {
+    await renderHome(DASHBOARD);
+    expect(await screen.findByText('A calm start to the day.')).toBeTruthy();
+    for (const label of ['Today', '3 days', 'Week']) {
+      expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+    }
+    expect(screen.getByRole('tab', { name: 'Today', selected: true })).toBeTruthy();
+    for (const title of ['Glucose', 'Sleep', 'Activity', 'Meals']) {
+      expect(screen.getByText(title)).toBeTruthy();
+    }
+    expect(screen.getByText('96%')).toBeTruthy();
     expect(
-      screen.getByLabelText(
-        /Mean glucose, 98 mg\/dL, down 4\.5 mg\/dL from your previous 4 weeks, better/,
-      ),
+      screen.getByText('Today, as of 1:40 pm. Arrows compare with your last 30 days.'),
     ).toBeTruthy();
+    // Glucose and sleep each draw a sparkline, only glucose has points.
+    expect(screen.getAllByTestId('sparkline', { includeHiddenElements: true })).toHaveLength(1);
+  });
 
-    // The sections below the tiles.
-    expect(screen.getByText('Connections')).toBeTruthy();
-    expect(screen.getByText('Recent uploads')).toBeTruthy();
+  it('marks the headline cell as selected', async () => {
+    await renderHome(DASHBOARD);
+    await screen.findByText('96%');
+    expect(screen.getByTestId('recent-glucose-cell-0').props.accessibilityState).toEqual({
+      selected: true,
+    });
+    expect(screen.getByTestId('recent-glucose-cell-1').props.accessibilityState).toEqual({
+      selected: false,
+    });
+  });
+
+  it('switching to Week asks for 7d', async () => {
+    await renderHome(DASHBOARD);
+    await screen.findByText('A calm start to the day.');
+    await fireEvent.press(screen.getByRole('tab', { name: 'Week' }));
+    expect(await screen.findByText('The week is trending better.')).toBeTruthy();
+    expect(requested.some((u) => u.includes('window=7d'))).toBe(true);
+    expect(screen.getByRole('tab', { name: 'Week', selected: true })).toBeTruthy();
+  });
+
+  it('tapping a card opens its timeline', async () => {
+    await renderHome(DASHBOARD);
+    await fireEvent.press(await screen.findByTestId('recent-glucose'));
+    const { router } = jest.requireMock('expo-router');
+    expect(router.push).toHaveBeenCalledWith({
+      pathname: '/timeline/[card]',
+      params: { card: 'glucose', window: 'today' },
+    });
+  });
+
+  it('writes each verdict in words with an arrow', async () => {
+    await renderHome(DASHBOARD);
+    expect(await screen.findByText('▲ better')).toBeTruthy();
+    expect(screen.getByText('▼ worse')).toBeTruthy();
+    expect(screen.getByText('▲ more than usual')).toBeTruthy();
+    expect(screen.getByText('▼ less than usual')).toBeTruthy();
+  });
+
+  it('shows a usual verdict and none when the verdict is null', async () => {
+    const cards = [
+      recentCard('glucose', 'Glucose', '96%', { verdict: 'usual', verdict_text: 'usual' }),
+      recentCard('sleep', 'Sleep', '7.4 h'),
+    ];
+    await renderHome(DASHBOARD, { today: recentView('today', 'Quiet.', cards) } as never);
+    expect(await screen.findByText('● usual')).toBeTruthy();
+    expect(screen.queryByText(/▲|▼/)).toBeNull();
+  });
+
+  it('shows the warning only when there is one', async () => {
+    await renderHome(DASHBOARD);
+    await screen.findByText('A calm start to the day.');
+    expect(screen.queryByText('Glucose has not synced for 3 hours.')).toBeNull();
+    await screen.unmount();
+    const warned = {
+      ...RECENT.today,
+      warning: { source: 'Glucose', text: 'Glucose has not synced for 3 hours.' },
+    } as RecentView;
+    await renderHome(DASHBOARD, { today: warned } as never);
+    expect(await screen.findByText('Glucose has not synced for 3 hours.')).toBeTruthy();
+  });
+
+  it('no longer shows Connections or Recent uploads', async () => {
+    await renderHome({ ...DASHBOARD, highlights: HIGHLIGHTS });
+    await screen.findByText('Recent doses');
+    expect(screen.queryByText('Recent uploads')).toBeNull();
+    expect(screen.queryByText('Connections')).toBeNull();
+  });
+
+  it('keeps the other highlight tiles, recent doses and the readout link', async () => {
+    await renderHome({ ...DASHBOARD, highlights: HIGHLIGHTS });
+    expect(await screen.findByTestId('highlight-resting_hr')).toBeTruthy();
+    expect(screen.getByTestId('highlight-mean_glucose')).toBeTruthy();
+    expect(screen.getByText('↑ up 3 bpm from your previous 4 weeks, worse')).toBeTruthy();
+    // Glucose in range is now the Glucose card.
+    expect(screen.queryByTestId('highlight-tir')).toBeNull();
     expect(screen.getByText('Recent doses')).toBeTruthy();
     expect(screen.getByText('examplamide 5 mg')).toBeTruthy();
+    expect(screen.getByText('Open the readout')).toBeTruthy();
   });
 
   it('shows the next dose with a link to Doses', async () => {
@@ -198,23 +356,8 @@ describe('HomeScreen', () => {
 
   it('has no next dose line without schedules', async () => {
     await renderHome(DASHBOARD);
-    expect(await screen.findByText('Recent uploads')).toBeTruthy();
+    expect(await screen.findByText('Recent doses')).toBeTruthy();
     expect(screen.queryByTestId('next-dose')).toBeNull();
-  });
-
-  it('falls back to glucose freshness when the server sends no highlights', async () => {
-    await renderHome(DASHBOARD);
-
-    expect(await screen.findByTestId('glucose-fallback')).toBeTruthy();
-    expect(screen.queryByTestId('highlights')).toBeNull();
-    expect(screen.getByText('101.5 mg/dL')).toBeTruthy();
-    expect(screen.getByText('Healthy')).toBeTruthy();
-    expect(screen.getByText('Recent uploads')).toBeTruthy();
-  });
-
-  it('treats empty highlights like missing ones', async () => {
-    await renderHome({ ...DASHBOARD, highlights: { ...HIGHLIGHTS, metrics: [] } });
-    expect(await screen.findByTestId('glucose-fallback')).toBeTruthy();
   });
 
   it('shows the server error when the dashboard fails', async () => {
@@ -241,6 +384,6 @@ describe('HomeScreen', () => {
         </AuthProvider>
       </SafeAreaProvider>,
     );
-    expect(await screen.findByText('Something is wrong.')).toBeTruthy();
+    expect((await screen.findAllByText('Something is wrong.')).length).toBeGreaterThan(0);
   });
 });
