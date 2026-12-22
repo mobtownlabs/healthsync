@@ -405,6 +405,18 @@ def test_no_warning_for_a_disconnected_source(db):
         assert recent.recent_view(s, "today", NOW)["warning"] is None
 
 
+def test_no_warning_when_credentials_cannot_be_read(db, monkeypatch):
+    from healthsync import connections
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("parameter store unavailable")
+
+    monkeypatch.setattr(connections, "user_token_store", lambda: type("S", (), {"load": broken})())
+    seed_sync_state("oura", datetime(2026, 12, 19, 12))
+    with session_scope() as s:
+        assert recent.recent_view(s, "today", NOW)["warning"] is None
+
+
 def test_no_warning_while_a_sync_is_busy(db):
     connect("oura")
     with session_scope() as s:

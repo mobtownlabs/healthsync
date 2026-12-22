@@ -367,7 +367,10 @@ def _warning(session: Session, now: datetime) -> dict | None:
         if level == "ok" or (level == "stale" and last is None):
             continue
         if connected is None:
-            connected = connections.connected_sources({r["source"]: r for r in rows})
+            try:
+                connected = connections.connected_sources({r["source"]: r for r in rows})
+            except Exception:  # the token store can fail (throttled, offline); Home still loads, unwarned
+                return None
         if not connected.get(s["source"]):
             continue
         name = SOURCE_NAMES.get(s["source"], s["label"])
