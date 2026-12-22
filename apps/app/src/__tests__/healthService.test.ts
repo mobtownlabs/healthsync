@@ -140,6 +140,18 @@ describe('Health Connect service', () => {
     expect((reader.readRecords as jest.Mock).mock.calls[0][1]).toBe(NOW - 90 * DAY);
   });
 
+  it('names the platform in the unreadable-data error', async () => {
+    const { storage, reader } = setup(
+      { types: ['Steps'], background: true, history: null },
+      { platform: 'apple_health', name: 'Apple Health' },
+    );
+    await storage.setEnabled(true);
+    (reader.readRecords as jest.Mock).mockRejectedValue(new Error('denied'));
+    const { report } = await syncHealthConnect('manual');
+    expect(report?.error).toContain('Apple Health');
+    expect(report?.error).not.toContain('Health Connect');
+  });
+
   it("skips with the platform's name when it does not start", async () => {
     const { native, storage } = setup(ALL, { platform: 'apple_health', name: 'Apple Health' });
     await storage.setEnabled(true);
