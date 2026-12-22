@@ -14,15 +14,34 @@ import TimelineScreen from '@/screens/TimelineScreen';
 import { chartFrame } from '@/timeline/TimeChart';
 
 let mockParams: { card?: string; window?: string } = {};
+/** The screen's latest focus effect and its cleanup, to play leaving and coming back. */
+const mockFocus: { effect?: () => void | (() => void); cleanup?: void | (() => void) } = {};
 
 jest.mock('expo-router', () => {
   const { Text } = jest.requireActual('react-native');
+  const { useEffect } = jest.requireActual('react');
   return {
     Link: ({ children }: { children: React.ReactNode }) => <Text>{children}</Text>,
     router: { navigate: jest.fn(), push: jest.fn() },
     useLocalSearchParams: () => mockParams,
+    useFocusEffect: (effect: () => void | (() => void)) => {
+      useEffect(() => {
+        mockFocus.effect = effect;
+        mockFocus.cleanup = effect();
+        return () => {
+          if (typeof mockFocus.cleanup === 'function') mockFocus.cleanup();
+        };
+      }, [effect]);
+    },
   };
 });
+
+/** Leave the screen (another tab) and come back to it. */
+const refocus = () =>
+  act(() => {
+    if (typeof mockFocus.cleanup === 'function') mockFocus.cleanup();
+    mockFocus.cleanup = mockFocus.effect?.();
+  });
 
 /** 2026-12-21 at 1:40 pm, local wall time read as UTC (as the app does). */
 const NOW = Date.UTC(2026, 11, 21, 13, 40);
@@ -84,8 +103,9 @@ function timeline(start: string, end: string, extra: Partial<Timeline> = {}): Ti
 
 let requested: URL[] = [];
 let extraLayers: Partial<Timeline> = {};
+let now = NOW;
 
-function renderTimeline(card: string, window = 'today') {
+async function renderTimeline(card: string, window = 'today') {
   mockParams = { card, window };
   const store = new TokenStore(memoryBackend());
   const session = new Session(store, 'http://test.invalid');
@@ -106,7 +126,7 @@ function renderTimeline(card: string, window = 'today') {
     });
   });
   const api = createApiClient('http://test.invalid', session, fetchFn);
-  return render(
+  const tree = () => (
     <GestureHandlerRootView>
       <SafeAreaProvider
         initialMetrics={{
@@ -115,11 +135,19 @@ function renderTimeline(card: string, window = 'today') {
         }}
       >
         <AuthProvider session={session} api={api}>
-          <TimelineScreen now={NOW} chartWidth={WIDTH} />
+          <TimelineScreen now={now} chartWidth={WIDTH} />
         </AuthProvider>
       </SafeAreaProvider>
-    </GestureHandlerRootView>,
+    </GestureHandlerRootView>
   );
+  await render(tree());
+  /** Render again, as the router does when the same screen gets new params. */
+  return {
+    rerender: (card2: string, window2 = 'today') => {
+      mockParams = { card: card2, window: window2 };
+      return screen.rerender(tree());
+    },
+  };
 }
 
 /** Long enough for the debounced refetch to have gone out, if it were going to. */
@@ -129,6 +157,7 @@ describe('TimelineScreen', () => {
   beforeEach(() => {
     requested = [];
     extraLayers = {};
+    now = NOW;
     jest.requireMock('expo-router').router.navigate.mockClear();
   });
 
@@ -261,17 +290,17 @@ describe('TimelineScreen', () => {
     await screen.findByTestId('timeline-glucose');
     // Pinch out a long way: 24 hours times 64 would be 64 days.
     const pinch = createGestureController<{ scale: number; focalX: number }>('timeline-pinch');
-    pinch.begin();
-    pinch.activate();
+    await act(() => pinch.begin());
+    await act(() => pinch.activate());
     for (let i = 1; i <= 6; i++) await act(() => pinch.update({ scale: 0.5 ** i, focalX: 200 }));
-    pinch.end();
+    await act(() => pinch.end());
     expect(screen.getByText(/^Nov 20 1:40 pm to now, hourly averages/)).toBeTruthy();
     // Drag towards the future: the window stays ending now.
     const pan = createGestureController<{ translationX: number }>('timeline-pan');
-    pan.begin();
-    pan.activate();
+    await act(() => pan.begin());
+    await act(() => pan.activate());
     await act(() => pan.update({ translationX: -300 }));
-    pan.end();
+    await act(() => pan.end());
     expect(screen.getByText(/^Nov 20 1:40 pm to now/)).toBeTruthy();
     await settle();
     for (const url of requested) {
@@ -288,13 +317,100 @@ describe('TimelineScreen', () => {
     await screen.findByTestId('timeline-glucose');
     const { plotW } = chartFrame(WIDTH, chartTextSize(Dimensions.get('window').fontScale));
     const pan = createGestureController<{ translationX: number }>('timeline-pan');
-    pan.begin();
-    pan.activate();
+    await act(() => pan.begin());
+    await act(() => pan.activate());
     // A whole plot width to the right is one window width earlier.
     await act(() => pan.update({ translationX: plotW }));
-    pan.end();
+    await act(() => pan.end());
     expect(screen.getByText(/^Dec 19 1:40 pm to Yesterday 1:40 pm, every reading/)).toBeTruthy();
     expect(screen.queryByRole('tab', { selected: true })).toBeNull();
+  });
+
+  it('starts over when opened again from another card', async () => {
+    const view = await renderTimeline('glucose', 'today');
+    await screen.findByTestId('timeline-glucose');
+    await fireEvent.press(screen.getByRole('tab', { name: '6 h' }));
+    await view.rerender('sleep', 'today');
+    expect(await screen.findByRole('tab', { name: '7 days', selected: true })).toBeTruthy();
+    expect(await screen.findByTestId('sleep-nights')).toBeTruthy();
+    expect(screen.queryByTestId('timeline-glucose')).toBeNull();
+    expect(screen.getByRole('header', { name: 'Sleep' })).toBeTruthy();
+    expect(requested.length).toBe(2);
+  });
+
+  it('starts over at the new now when the screen comes back into view', async () => {
+    const view = await renderTimeline('glucose', 'today');
+    await screen.findByTestId('timeline-glucose');
+    await fireEvent.press(screen.getByRole('tab', { name: '6 h' }));
+    // Three hours later the person opens the same card again.
+    now = NOW + 3 * HOUR;
+    await view.rerender('glucose', 'today');
+    await refocus();
+    expect(await screen.findByRole('tab', { name: '24 h', selected: true })).toBeTruthy();
+    expect(screen.getByText(/^Yesterday 4:40 pm to now, every reading/)).toBeTruthy();
+    await screen.findByTestId('timeline-glucose');
+    expect(requested[requested.length - 1]!.searchParams.get('end')).toBe('2026-12-21T16:40');
+  });
+
+  it('a quick drag pans and hides the reading', async () => {
+    await renderTimeline('glucose', 'today');
+    await screen.findByTestId('timeline-glucose');
+    const { plotW } = chartFrame(WIDTH, chartTextSize(Dimensions.get('window').fontScale));
+    await fireEvent(screen.getByTestId('timeline-glucose-hit'), 'responderGrant', {
+      nativeEvent: { locationX: 200, locationY: 40 },
+    });
+    expect(screen.getByTestId('timeline-glucose-tip')).toBeTruthy();
+    const pan = createGestureController<{ translationX: number }>('timeline-pan');
+    await act(() => pan.begin());
+    await act(() => pan.activate());
+    await act(() => pan.update({ translationX: plotW }));
+    expect(screen.getByText(/^Dec 19 1:40 pm to Yesterday 1:40 pm/)).toBeTruthy();
+    expect(screen.queryByTestId('timeline-glucose-tip')).toBeNull();
+    await act(() => pan.end());
+  });
+
+  it('holding then sliding moves the reading, not the chart', async () => {
+    await renderTimeline('glucose', 'today');
+    await screen.findByTestId('timeline-glucose');
+    await fireEvent.press(screen.getByRole('tab', { name: '6 h' }));
+    const { left, plotW } = chartFrame(WIDTH, chartTextSize(Dimensions.get('window').fontScale));
+    const xAt = (t: number) => left + ((t - (NOW - 6 * HOUR)) / (6 * HOUR)) * plotW;
+    const hit = screen.getByTestId('timeline-glucose-hit');
+    await fireEvent(hit, 'responderGrant', {
+      nativeEvent: { locationX: xAt(Date.UTC(2026, 11, 21, 12, 0)), locationY: 40 },
+    });
+    const pan = createGestureController<{ translationX: number }>('timeline-pan');
+    await act(() => pan.begin());
+    // Still for a moment, then sliding.
+    await act(() => new Promise((r) => setTimeout(r, 350)));
+    await act(() => pan.activate());
+    await act(() => pan.update({ translationX: 40 }));
+    await fireEvent(hit, 'responderMove', {
+      nativeEvent: { locationX: xAt(Date.UTC(2026, 11, 21, 13, 5)), locationY: 40 },
+    });
+    expect(screen.getByText(/^Today 7:40 am to now/)).toBeTruthy();
+    expect(within(screen.getByTestId('timeline-glucose-tip')).getByText('138 mg/dL')).toBeTruthy();
+    await act(() => pan.end());
+  });
+
+  it('shades workouts in both activity panels and puts the time axis at the bottom', async () => {
+    extraLayers = {
+      heart_rate: [
+        { t: '2026-12-21T10:00', v: 120, lo: null, hi: null },
+        { t: '2026-12-21T10:05', v: 140, lo: null, hi: null },
+      ],
+    };
+    await renderTimeline('activity', 'today');
+    expect(await screen.findByTestId('timeline-heart_rate')).toBeTruthy();
+    expect(screen.getByTestId('workout-steps-0')).toBeTruthy();
+    expect(screen.getByTestId('workout-heart-0')).toBeTruthy();
+    const axis = { includeHiddenElements: true };
+    expect(
+      within(screen.getByTestId('timeline-heart_rate')).getByTestId('time-axis', axis),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByTestId('timeline-steps')).queryByTestId('time-axis', axis),
+    ).toBeNull();
   });
 
   it('back goes Home', async () => {

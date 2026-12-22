@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -69,21 +69,46 @@ type Loaded = { win: Win; data: Timeline };
  * `now` and `chartWidth` are for tests. `now` is fixed when the screen opens and when a range button
  * is pressed, never ticking, or every check against what is loaded would ask again.
  */
-export default function TimelineScreen({
+export default function TimelineScreen(props: { now?: number; chartWidth?: number }) {
+  const params = useLocalSearchParams<{ card?: string; window?: string }>();
+  const card = asCard(params.card);
+  const from = asWindow(params.window);
+  // A tab screen stays mounted when Home opens it again, with other params or the same. Each visit
+  // starts afresh: a new card or window, or coming back after leaving, gives a new key.
+  const [visit, setVisit] = useState(0);
+  const away = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (away.current) {
+        away.current = false;
+        setVisit((v) => v + 1);
+      }
+      return () => {
+        away.current = true;
+      };
+    }, []),
+  );
+  return <TimelineView key={`${card}/${from}/${visit}`} card={card} from={from} {...props} />;
+}
+
+function TimelineView({
+  card,
+  from,
   now: fixedNow,
   chartWidth,
 }: {
+  card: CardKey;
+  /** The Home window the card was opened from. */
+  from: 'today' | '3d' | '7d';
   now?: number;
   chartWidth?: number;
 }) {
-  const params = useLocalSearchParams<{ card?: string; window?: string }>();
-  const card = asCard(params.card);
   const { title, layers } = CARDS[card];
   const api = useApiClient();
   const theme = useTheme();
 
   const [now, setNow] = useState(() => fixedNow ?? nowLocal());
-  const [range, setRange] = useState<Range | null>(() => startRange(card, asWindow(params.window)));
+  const [range, setRange] = useState<Range | null>(() => startRange(card, from));
   const [win, setWin] = useState<Win>(() => rangeWindow(range ?? '24h', now));
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [loading, setLoading] = useState(false);

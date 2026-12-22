@@ -81,9 +81,10 @@ function stamp(t: number, now: number): string {
 }
 
 type Span = { start: number; end: number; label: string };
+type Bands = { workouts: Span[]; sleep: Span[] };
 
 /** Workouts and nights with both ends, as spans of time. */
-export function spans(data: Timeline, layers: Layer[]) {
+export function spans(data: Timeline, layers: Layer[]): Bands {
   const workouts: Span[] = layers.includes('workouts')
     ? data.workouts.map((w) => {
         const start = parseLocal(w.start);
@@ -204,7 +205,7 @@ function XAxis({ f, y, palette }: { f: Frame; y: number; palette: ChartPalette }
     f.size,
   );
   return (
-    <>
+    <G testID="time-axis">
       {ticks.map((t) => (
         <SvgText
           key={t.t}
@@ -217,7 +218,7 @@ function XAxis({ f, y, palette }: { f: Frame; y: number; palette: ChartPalette }
           {t.label}
         </SvgText>
       ))}
-    </>
+    </G>
   );
 }
 
@@ -312,6 +313,8 @@ function GlucosePanel({
   now,
   selectedMeal,
   onSelectMeal,
+  bands,
+  panning,
 }: {
   f: Frame;
   data: Timeline;
@@ -319,12 +322,15 @@ function GlucosePanel({
   now: number;
   selectedMeal: number | null;
   onSelectMeal: (id: number) => void;
+  bands: Bands;
+  panning: boolean;
 }) {
   const palette = useChartPalette();
-  const [pointer, setPointer] = useState<Pointer | null>(null);
+  const [held, setPointer] = useState<Pointer | null>(null);
+  const pointer = panning ? null : held;
   const all = useMemo(() => points(data.glucose), [data.glucose]);
   const pts = useMemo(() => visible(all, f.win), [all, f.win]);
-  const { workouts, sleep } = useMemo(() => spans(data, layers), [data, layers]);
+  const { workouts, sleep } = bands;
   const meals = useMemo(
     () =>
       layers.includes('meals')
@@ -500,18 +506,21 @@ function GlucosePanel({
 function StepsPanel({
   f,
   data,
-  layers,
   now,
   axis,
+  bands,
+  panning,
 }: {
   f: Frame;
   data: Timeline;
-  layers: Layer[];
   now: number;
   axis: boolean;
+  bands: Bands;
+  panning: boolean;
 }) {
   const palette = useChartPalette();
-  const [pointer, setPointer] = useState<Pointer | null>(null);
+  const [held, setPointer] = useState<Pointer | null>(null);
+  const pointer = panning ? null : held;
   const bars = useMemo(
     () =>
       data.steps
@@ -523,7 +532,7 @@ function StepsPanel({
         .filter((b) => b.end > f.win.start && b.start < f.win.end),
     [data.steps, f.win],
   );
-  const { workouts } = useMemo(() => spans(data, layers), [data, layers]);
+  const { workouts } = bands;
   const H = scaled(axis ? 150 : 90, f.size);
   const bottom = axis ? H - f.size - 12 : H - 4;
   const top = PAD_TOP + f.size / 2;
@@ -611,13 +620,28 @@ function StepsPanel({
 }
 
 /** Heart rate from the phone, a line with its own axis. */
-function HeartRatePanel({ f, data, now }: { f: Frame; data: Timeline; now: number }) {
+function HeartRatePanel({
+  f,
+  data,
+  now,
+  axis,
+  bands,
+  panning,
+}: {
+  f: Frame;
+  data: Timeline;
+  now: number;
+  axis: boolean;
+  bands: Bands;
+  panning: boolean;
+}) {
   const palette = useChartPalette();
-  const [pointer, setPointer] = useState<Pointer | null>(null);
+  const [held, setPointer] = useState<Pointer | null>(null);
+  const pointer = panning ? null : held;
   const all = useMemo(() => points(data.heart_rate), [data.heart_rate]);
   const pts = useMemo(() => visible(all, f.win), [all, f.win]);
-  const H = scaled(110, f.size);
-  const bottom = H - 4;
+  const H = scaled(axis ? 140 : 110, f.size);
+  const bottom = axis ? H - f.size - 12 : H - 4;
   const values = pts.flatMap((p) => [p.v, p.hi ?? p.v, p.lo ?? p.v]);
   const lo = Math.floor((values.length ? Math.min(...values) : 50) / 10) * 10 - 10;
   const hi = Math.ceil((values.length ? Math.max(...values) : 120) / 10) * 10 + 10;
@@ -657,6 +681,17 @@ function HeartRatePanel({ f, data, now }: { f: Frame; data: Timeline; now: numbe
       overlay={overlay}
       testID="timeline-heart_rate"
     >
+      <SpanBands
+        f={f}
+        top={PAD_TOP}
+        bottom={bottom}
+        items={bands.workouts}
+        color={palette.workout}
+        opacity={0.2}
+        prefix="workout-heart"
+        labels={false}
+        palette={palette}
+      />
       <YGrid f={f} ticks={[lo + 10, hi - 10]} sy={sy} palette={palette} />
       <TraceLine
         pts={pts}
@@ -666,6 +701,7 @@ function HeartRatePanel({ f, data, now }: { f: Frame; data: Timeline; now: numbe
         color={palette.series}
         band={palette.band}
       />
+      {axis ? <XAxis f={f} y={H - 4} palette={palette} /> : null}
     </Plot>
   );
 }
@@ -790,7 +826,8 @@ export function TimeChart({
   const palette = useChartPalette();
   const size = useChartTextSize();
   const f: Frame = useMemo(() => ({ ...chartFrame(width, size), win, size }), [width, win, size]);
-  const { gesture, view } = useTimeGestures(win, now, f.left, f.plotW, onWindowChange);
+  const { gesture, view, panning } = useTimeGestures(win, now, f.left, f.plotW, onWindowChange);
+  const bands = useMemo(() => spans(data, layers), [data, layers]);
   const glucose = layers.includes('glucose');
   const heart = layers.includes('heart_rate') && data.heart_rate.length > 0;
   const daily = data.resolution === 'hour';
@@ -806,6 +843,8 @@ export function TimeChart({
               now={now}
               selectedMeal={selectedMeal}
               onSelectMeal={onSelectMeal}
+              bands={bands}
+              panning={panning}
             />
           ) : null}
           {layers.includes('steps') ? (
@@ -813,7 +852,14 @@ export function TimeChart({
               <AppText variant="caption" tone="secondary">
                 {daily ? 'Steps each day' : 'Steps each hour'}
               </AppText>
-              <StepsPanel f={f} data={data} layers={layers} now={now} axis={!glucose} />
+              <StepsPanel
+                f={f}
+                data={data}
+                now={now}
+                axis={!glucose && !heart}
+                bands={bands}
+                panning={panning}
+              />
             </>
           ) : null}
           {heart ? (
@@ -821,7 +867,14 @@ export function TimeChart({
               <AppText variant="caption" tone="secondary">
                 Heart rate, bpm
               </AppText>
-              <HeartRatePanel f={f} data={data} now={now} />
+              <HeartRatePanel
+                f={f}
+                data={data}
+                now={now}
+                axis={!glucose}
+                bands={bands}
+                panning={panning}
+              />
             </>
           ) : null}
         </View>

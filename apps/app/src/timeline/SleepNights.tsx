@@ -47,8 +47,9 @@ export function SleepNights({
   const palette = useChartPalette();
   const size = useChartTextSize();
   const { left, plotW, right } = chartFrame(width, size);
-  const { gesture, view } = useTimeGestures(win, now, left, plotW, onWindowChange);
-  const [pointer, setPointer] = useState<Pointer | null>(null);
+  const { gesture, view, panning } = useTimeGestures(win, now, left, plotW, onWindowChange);
+  const [held, setPointer] = useState<Pointer | null>(null);
+  const pointer = panning ? null : held;
 
   // A night is drawn at the middle of the day it ends on.
   const nights = useMemo(
