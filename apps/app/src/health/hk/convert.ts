@@ -1,14 +1,13 @@
 /**
  * Turn Apple Health samples (what the HealthKit library's queries return, or their toJSON) into the
  * records mapping.ts already maps for Health Connect. Pure: no library import, no I/O. A sample in
- * a unit other than the one asked for is dropped, because converting it here would hide a mistake
- * in the query. HealthKit percentages arrive as 0 to 1 and leave as 0 to 100.
+ * the query asks for each unit, so a quantity's value is trusted and HealthKit's own spelling of the
+ * unit is not compared. HealthKit percentages arrive as 0 to 1 and leave as 0 to 100.
  */
 import type { HcRecordType } from '../catalog';
 import { HEART_RATE_SLOT_MS } from '../mapping';
 import type { AnyRecord, HcMetadata, ZoneOffset } from '../records';
 import { zoneOffsetAt } from '../time';
-import { HK_READ_TYPES } from './catalog';
 
 export type HkSample = {
   uuid: string;
@@ -65,11 +64,11 @@ function interval(s: HkSample): AnyRecord {
   };
 }
 
-function expectedUnit(type: HcRecordType): string | undefined {
-  return HK_READ_TYPES.find((t) => t.recordType === type)?.unit;
-}
-
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+
+/** A sample with a number and dates that can be read. One bad sample must not stop a batch. */
+const readable = (s: HkSample & { quantity: number }) =>
+  finite(s.quantity) && !Number.isNaN(startOf(s)) && !Number.isNaN(endOf(s));
 
 type Build = (s: HkQuantity) => AnyRecord;
 const QUANTITY: Partial<Record<HcRecordType, Build>> = {
@@ -86,10 +85,9 @@ const QUANTITY: Partial<Record<HcRecordType, Build>> = {
   LeanBodyMass: (s) => ({ ...instant(s), mass: { inKilograms: s.quantity } }),
   BloodGlucose: (s) => ({
     ...instant(s),
-    level:
-      s.unit === 'mmol/L'
-        ? { inMillimolesPerLiter: s.quantity }
-        : { inMilligramsPerDeciliter: s.quantity },
+    level: s.unit.toLowerCase().startsWith('mmol')
+      ? { inMillimolesPerLiter: s.quantity }
+      : { inMilligramsPerDeciliter: s.quantity },
   }),
   OxygenSaturation: (s) => ({ ...instant(s), percentage: s.quantity * 100 }),
   RespiratoryRate: (s) => ({ ...instant(s), rate: s.quantity }),
@@ -99,12 +97,8 @@ const QUANTITY: Partial<Record<HcRecordType, Build>> = {
 /** One record per sample, for the types that map one to one (not heart rate, sleep or nutrition). */
 export function quantityRecords(type: HcRecordType, samples: readonly HkQuantity[]): AnyRecord[] {
   const build = QUANTITY[type];
-  const unit = expectedUnit(type);
-  if (!build || !unit) return [];
-  return samples
-    .filter((s) => finite(s.quantity))
-    .filter((s) => s.unit === unit || (type === 'BloodGlucose' && s.unit === 'mmol/L'))
-    .map(build);
+  if (!build) return [];
+  return samples.filter(readable).map(build);
 }
 
 /** One heart rate record per source and clock slot, its samples the slot's readings. */
@@ -112,12 +106,10 @@ export function heartRateRecords(
   samples: readonly HkQuantity[],
   slotMs: number = HEART_RATE_SLOT_MS,
 ): AnyRecord[] {
-  const unit = expectedUnit('HeartRate');
   const slots = new Map<string, { first: HkQuantity; slot: number; readings: HkQuantity[] }>();
   for (const s of samples) {
-    if (s.unit !== unit || !finite(s.quantity)) continue;
+    if (!readable(s)) continue;
     const ms = startOf(s);
-    if (Number.isNaN(ms)) continue;
     const slot = Math.floor(ms / slotMs) * slotMs;
     const key = `${bundleOf(s) ?? ''}|${slot}`;
     const entry = slots.get(key) ?? { first: s, slot, readings: [] };
@@ -193,14 +185,18 @@ export function sleepRecords(samples: readonly HkCategory[]): AnyRecord[] {
     .sort((a, b) => Date.parse(a.startTime as string) - Date.parse(b.startTime as string));
 }
 
+const MMHG_PER: Record<string, number> = { mmhg: 1, kpa: 7.50062 };
+
 /** One reading per correlation, from its systolic and diastolic parts in mmHg. */
 export function bloodPressureRecords(correlations: readonly HkCorrelation[]): AnyRecord[] {
   const part = (c: HkCorrelation, name: string): number | undefined => {
     const found = c.objects.find(
       (o): o is HkQuantity => 'quantityType' in o && o.quantityType.endsWith(name),
     );
-    if (!found || found.unit.toLowerCase() !== 'mmhg' || !finite(found.quantity)) return undefined;
-    return found.quantity;
+    if (!found || !finite(found.quantity)) return undefined;
+    // Correlations arrive in the person's own unit, so the unit is read, not assumed.
+    const factor = MMHG_PER[found.unit.toLowerCase()];
+    return factor === undefined ? undefined : found.quantity * factor;
   };
   return correlations.flatMap((c) => {
     const systolic = part(c, 'BloodPressureSystolic');
@@ -217,7 +213,14 @@ export function bloodPressureRecords(correlations: readonly HkCorrelation[]): An
 }
 
 const KJ_TO_KCAL = 0.239006;
-const METERS: Record<string, number> = { m: 1, km: 1000, mi: 1609.344, yd: 0.9144 };
+// The library always reports a workout's distance as 'meters'; the rest are for other sources.
+const METERS: Record<string, number> = {
+  meters: 1,
+  m: 1,
+  km: 1000,
+  mi: 1609.344,
+  yd: 0.9144,
+};
 
 function kilocalories(value?: { unit: string; quantity: number }): number | undefined {
   if (!value || !finite(value.quantity)) return undefined;
@@ -282,20 +285,18 @@ export function workoutRecords(workouts: readonly HkWorkout[]): AnyRecord[] {
   }));
 }
 
-/** Identifier suffix, the unit it must come in, and where it goes, in id order. */
-const NUTRIENTS: { id: string; unit: string; put: (r: AnyRecord, v: number) => void }[] = [
+/** Identifier suffix and where it goes, in id order. The query asks for the unit. */
+const NUTRIENTS: { id: string; put: (r: AnyRecord, v: number) => void }[] = [
   {
     id: 'DietaryEnergyConsumed',
-    unit: 'kcal',
     put: (r, v) => (r.energy = { inKilocalories: v }),
   },
   {
     id: 'DietaryCarbohydrates',
-    unit: 'g',
     put: (r, v) => (r.totalCarbohydrate = { inGrams: v }),
   },
-  { id: 'DietaryProtein', unit: 'g', put: (r, v) => (r.protein = { inGrams: v }) },
-  { id: 'DietaryFatTotal', unit: 'g', put: (r, v) => (r.totalFat = { inGrams: v }) },
+  { id: 'DietaryProtein', put: (r, v) => (r.protein = { inGrams: v }) },
+  { id: 'DietaryFatTotal', put: (r, v) => (r.totalFat = { inGrams: v }) },
 ];
 
 /** Dietary samples written together (same source, start and end) are one meal. */
@@ -303,7 +304,7 @@ export function nutritionRecords(samples: readonly HkQuantity[]): AnyRecord[] {
   const groups = new Map<string, HkQuantity[]>();
   for (const s of samples) {
     const nutrient = NUTRIENTS.find((n) => s.quantityType.endsWith(n.id));
-    if (!nutrient || s.unit !== nutrient.unit || !finite(s.quantity)) continue;
+    if (!nutrient || !readable(s)) continue;
     const key = `${bundleOf(s) ?? ''}|${startOf(s)}|${endOf(s)}`;
     groups.set(key, [...(groups.get(key) ?? []), s]);
   }
@@ -312,10 +313,15 @@ export function nutritionRecords(samples: readonly HkQuantity[]): AnyRecord[] {
     const record: AnyRecord = {};
     let lead: HkQuantity | undefined;
     for (const n of NUTRIENTS) {
-      const s = group.find((g) => g.quantityType.endsWith(n.id));
-      if (!s) continue;
-      lead ??= s;
-      n.put(record, s.quantity);
+      const same = group.filter((g) => g.quantityType.endsWith(n.id));
+      const first = same[0];
+      if (!first) continue;
+      lead ??= first;
+      // Foods logged at the same moment by one app add up.
+      n.put(
+        record,
+        same.reduce((sum, g) => sum + g.quantity, 0),
+      );
     }
     if (!lead) continue;
     records.push({ ...interval(lead), ...record });

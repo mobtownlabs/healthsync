@@ -115,12 +115,33 @@ describe('quantity records', () => {
     },
   );
 
-  it('drops a sample in a unit it did not ask for', () => {
-    expect(samples('BloodGlucose', [quantity(6, 'BloodGlucose', 5.6, 'mmol/L')])).toEqual([
-      expect.objectContaining({ type: 'glucose', value: 5.6, unit: 'mmol/L' }),
-    ]);
-    expect(samples('Weight', [quantity(7, 'BodyMass', 154, 'lb')])).toEqual([]);
-    expect(samples('BodyFat', [quantity(8, 'BodyFatPercentage', 21, 'count')])).toEqual([]);
+  it('trusts the unit the query asked for, whatever spelling HealthKit reports', () => {
+    expect(samples('Vo2Max', [quantity(6, 'VO2Max', 44.2, 'mL/kg·min')])[0]).toMatchObject({
+      type: 'vo2max',
+      value: 44.2,
+    });
+    expect(
+      samples('RespiratoryRate', [quantity(7, 'RespiratoryRate', 14, 'count/min')]),
+    ).toHaveLength(1);
+    expect(samples('Weight', [quantity(8, 'BodyMass', 70, 'kg')])).toHaveLength(1);
+  });
+
+  it('reads glucose as mmol/L when HealthKit spells the unit its own way', () => {
+    expect(samples('BloodGlucose', [quantity(9, 'BloodGlucose', 5.6, 'mmol/L')])[0]).toMatchObject({
+      unit: 'mmol/L',
+      value: 5.6,
+    });
+    const odd = quantity(10, 'BloodGlucose', 5.6, 'mmol<180.15588000005408>/l');
+    expect(samples('BloodGlucose', [odd])[0]).toMatchObject({ unit: 'mmol/L', value: 5.6 });
+  });
+
+  it('skips a sample with an unreadable date instead of stopping the batch', () => {
+    const bad = quantity(11, 'StepCount', 5, 'count', { startDate: 'not a date' });
+    const good = quantity(12, 'StepCount', 7, 'count');
+    expect(samples('Steps', [bad, good]).map((x) => x.value)).toEqual([7]);
+    expect(nutritionRecords([quantity(13, 'DietaryProtein', 5, 'g', { endDate: 'nope' })])).toEqual(
+      [],
+    );
   });
 
   it('falls back to the device offset when the sample names no zone', () => {
@@ -159,10 +180,6 @@ describe('heart rate', () => {
       mapRecord('HeartRate', r),
     );
     expect(out.map((s) => s.value)).toEqual([60, 80]);
-  });
-
-  it('drops heart rate in another unit', () => {
-    expect(heartRateRecords([quantity(1, 'HeartRate', 60, 'count/s')])).toEqual([]);
   });
 });
 
@@ -253,7 +270,17 @@ describe('blood pressure', () => {
 
   it('is case-insensitive about the unit and skips other units', () => {
     expect(bloodPressureRecords([correlation('MMHG')])).toHaveLength(1);
-    expect(bloodPressureRecords([correlation('kPa')])).toEqual([]);
+    expect(bloodPressureRecords([correlation('furlong')])).toEqual([]);
+  });
+
+  it('converts kPa to mmHg', () => {
+    const c = correlation('kPa');
+    const kpa = {
+      ...c,
+      objects: [quantity(51, 'BloodPressureSystolic', 16, 'kPa'), c.objects[1] as HkQuantity],
+    };
+    const out = bloodPressureRecords([kpa]).flatMap((r) => mapRecord('BloodPressure', r));
+    expect(out[0]?.values?.systolic).toBeCloseTo(120.0, 0);
   });
 
   it('skips a correlation missing one half', () => {
@@ -289,6 +316,11 @@ describe('workouts', () => {
         external_id: uuid(60),
       }),
     ]);
+  });
+
+  it("reads the distance as the library reports it, in 'meters'", () => {
+    const out = run(workout({ totalDistance: { unit: 'meters', quantity: 6200 } }));
+    expect(out[0]?.values).toEqual({ distance: 6.2 });
   });
 
   it('converts kJ, km, mi and yd', () => {
@@ -344,16 +376,22 @@ describe('nutrition', () => {
     expect(out.find((s) => s.external_id === uuid(5))?.values).toEqual({ protein: 10 });
   });
 
+  it('adds up foods logged at the same moment by the same app', () => {
+    const out = nutritionRecords([
+      dietary(1, 'DietaryEnergyConsumed', 300, 'kcal'),
+      dietary(2, 'DietaryEnergyConsumed', 200, 'kcal'),
+      dietary(3, 'DietaryProtein', 10, 'g'),
+    ]).flatMap((r) => mapRecord('Nutrition', r));
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ external_id: uuid(1), values: { energy: 500, protein: 10 } });
+  });
+
   it('does not join samples from different sources', () => {
     const out = nutritionRecords([
       dietary(1, 'DietaryProtein', 22, 'g'),
       quantity(2, 'DietaryFatTotal', 18, 'g', PHONE),
     ]);
     expect(out).toHaveLength(2);
-  });
-
-  it('drops a dietary sample in an unexpected unit', () => {
-    expect(nutritionRecords([dietary(1, 'DietaryProtein', 22, 'oz')])).toEqual([]);
   });
 });
 
