@@ -60,6 +60,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ios: {
     bundleIdentifier: 'ai.greenmountainsystems.healthsync',
     supportsTablet: true,
+    // Only standard HTTPS, so App Store Connect asks no export compliance question per build.
+    config: { usesNonExemptEncryption: false },
     infoPlist: {
       CFBundleDocumentTypes: [
         {
