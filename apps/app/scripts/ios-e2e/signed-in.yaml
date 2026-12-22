@@ -14,12 +14,29 @@ appId: ai.greenmountainsystems.healthsync
 - extendedWaitUntil:
     visible: 'Sign in to the healthsync app'
     timeout: 60000
-- tapOn: 'Email' # the field's placeholder
-- inputText: 'test.owner@example.com'
-- tapOn: 'Password'
-- inputText: 'made up test passphrase'
-# Return submits the form, so the page's button need not be told apart from the app's own Sign in.
-- pressKey: Enter
+# A tap on a field can land before the page gives it focus, and the text then goes nowhere (run
+# 51165475160, the password). Each field is typed again until it holds the text. A filled
+# secure field reads as bullets, an empty one as its placeholder.
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn: 'Email' # the field's placeholder
+      - waitForAnimationToEnd
+      - eraseText
+      - inputText: 'test.owner@example.com'
+      - assertVisible: 'test\.owner@example\.com'
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn: 'Password'
+      - waitForAnimationToEnd
+      - eraseText
+      - inputText: 'made up test passphrase'
+      - assertVisible: '[•●]+' # bullets, one per character
+# The page's own button, the one under the password field. The app's Sign in is behind the sheet.
+- tapOn:
+    text: 'Sign in'
+    below: 'Password'
 # While the sign-in sheet closes, one Maestro read of the screen can hang for about 90 s (its
 # query of the closing Safari view times out), so the wait outlasts one such read.
 - extendedWaitUntil:
