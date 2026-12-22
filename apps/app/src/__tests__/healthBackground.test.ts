@@ -1,6 +1,7 @@
 import * as BackgroundTask from 'expo-background-task';
 import * as TaskManager from 'expo-task-manager';
 
+import { runsInBackground } from '@/health/background.android';
 import { backgroundSyncEvery, registerBackgroundSync } from '@/health/backgroundTask';
 
 jest.mock('expo-background-task', () => ({
@@ -44,4 +45,10 @@ it('takes the task away before giving it a new interval', async () => {
   expect(unregister.mock.invocationCallOrder[0]!).toBeLessThan(
     register.mock.invocationCallOrder[0]!,
   );
+});
+
+it('on Android a run is limited when it starts in the background, as before', () => {
+  expect(runsInBackground('background')).toBe(true);
+  expect(runsInBackground('manual')).toBe(false);
+  expect(runsInBackground('open')).toBe(false);
 });

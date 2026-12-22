@@ -20,9 +20,11 @@ import {
   type ObjectTypeIdentifier,
   type SampleTypeIdentifier,
 } from '@kingstinct/react-native-healthkit';
+import { AppState } from 'react-native';
 
 import * as shared from './backgroundTask';
 import { HK_BACKGROUND_TYPES, HK_PERMISSIONS } from './hk/catalog';
+import type { SyncReason } from './service';
 
 export {
   BACKGROUND_INTERVAL_MINUTES,
@@ -37,6 +39,16 @@ export {
  * next time.
  */
 export const BACKGROUND_RUN_MS = 20_000;
+
+/**
+ * Whether a run is held to that limit now. On iPhone that depends on the app, not on why the run
+ * started: a change in Apple Health starts a 'background' run while the app is open too (observers
+ * fire as they start, at every launch, and on every save), and Sync now may join it. A run the
+ * person leaves is held to the limit from then on. 'unknown' counts as background, to be safe.
+ */
+export function runsInBackground(_reason: SyncReason): boolean {
+  return AppState.currentState !== 'active' && AppState.currentState !== 'inactive';
+}
 
 let run: (() => Promise<boolean>) | null = null;
 let listeners: { remove(): void }[] = [];

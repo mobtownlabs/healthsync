@@ -87,6 +87,7 @@ function setup(
     }),
     backgroundEvery: async () => pace.minutes,
     unregisterBackground: jest.fn(async () => undefined),
+    runsInBackground: (reason) => reason === 'background',
     now: () => clock.now,
   };
   setHealthConnectDeps(deps);

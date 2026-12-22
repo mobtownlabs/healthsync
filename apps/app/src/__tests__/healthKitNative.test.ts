@@ -1,6 +1,7 @@
 import * as HealthKit from '@kingstinct/react-native-healthkit';
-import { Linking } from 'react-native';
+import { AppState, Linking } from 'react-native';
 
+import { ApiError } from '@/api/client';
 import { memoryBackend } from '@/auth/tokenStore';
 import type { HealthConnectReader } from '@/health/engine';
 import { HK_BACKGROUND_TYPES, HK_PERMISSIONS, HK_READ_TYPES } from '@/health/hk/catalog';
@@ -86,6 +87,11 @@ describe('Apple Health on iPhone', () => {
     expect(openSettings).toHaveBeenCalledTimes(1);
   });
 
+  it('counts nothing as allowed while the request status is unknown', async () => {
+    hk.getRequestStatusForAuthorization.mockResolvedValueOnce(0);
+    expect(await healthConnect.grants()).toEqual(NO_GRANTS);
+  });
+
   it('reads through the library', async () => {
     hk.queryQuantitySamples.mockResolvedValueOnce([]);
     await healthConnect.reader.readRecords('Steps', 0, 1000);
@@ -165,6 +171,69 @@ describe('Apple Health in the background', () => {
     expect(lib.subscribeToChanges).toHaveBeenCalledTimes(2 * HK_BACKGROUND_TYPES.length);
   });
 
+  it('listens again even when configuring fails', async () => {
+    const { bg, lib } = loadBackground();
+    lib.configureBackgroundTypes.mockRejectedValueOnce(new Error('no entitlement'));
+    await expect(bg.registerBackgroundSync(180)).rejects.toThrow('no entitlement');
+    expect(lib.subscribeToChanges).toHaveBeenCalledTimes(HK_BACKGROUND_TYPES.length);
+  });
+
+  it('listens for the other types when one cannot be observed', async () => {
+    const { bg, lib } = loadBackground();
+    lib.subscribeToChanges.mockImplementationOnce(() => {
+      throw new Error('unknown type');
+    });
+    await bg.registerBackgroundSync(180);
+    expect(lib.subscribeToChanges).toHaveBeenCalledTimes(HK_BACKGROUND_TYPES.length);
+    const subs = lib.subscribeToChanges.mock.results
+      .filter((r) => r.type === 'return')
+      .map((r) => r.value as { remove: jest.Mock });
+    expect(subs).toHaveLength(HK_BACKGROUND_TYPES.length - 1);
+    await bg.unregisterBackgroundSync();
+    for (const sub of subs) expect(sub.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed sync after a change is not left unhandled', async () => {
+    const { bg, lib } = loadBackground();
+    const unhandled = jest.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      const run = jest.fn(async (): Promise<boolean> => {
+        throw new Error('sync failed');
+      });
+      bg.defineBackgroundSync(run);
+      await bg.registerBackgroundSync(180);
+      lib.subscribeToChanges.mock.calls[0]![1]({ typeIdentifier: 'HKWorkoutTypeIdentifier' });
+      await flush();
+      await flush();
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+
+  it('counts the app as in the background unless it is on screen', () => {
+    const { bg } = loadBackground();
+    // react-native reads AppState when it is used, from the outer registry, so that is the one set.
+    const original = Object.getOwnPropertyDescriptor(AppState, 'currentState')!;
+    try {
+      for (const [value, background] of [
+        ['active', false],
+        ['inactive', false],
+        ['background', true],
+        ['unknown', true],
+      ] as const) {
+        Object.defineProperty(AppState, 'currentState', { value, configurable: true });
+        // Whatever the reason the run started for.
+        expect(bg.runsInBackground('background')).toBe(background);
+        expect(bg.runsInBackground('manual')).toBe(background);
+      }
+    } finally {
+      Object.defineProperty(AppState, 'currentState', original);
+    }
+  });
+
   it('stops background delivery on disconnect', async () => {
     const { bg, lib } = loadBackground();
     bg.defineBackgroundSync(jest.fn(async () => true));
@@ -182,64 +251,6 @@ describe('Apple Health in the background', () => {
     expect(lib.subscribeToChanges).toHaveBeenCalledTimes(2 * HK_BACKGROUND_TYPES.length);
   });
 
-  it("stops a background run well inside iOS's 30 seconds", async () => {
-    hk.isHealthDataAvailableAsync.mockResolvedValue(true);
-    hk.getRequestStatusForAuthorization.mockResolvedValue(2);
-    const NOW = Date.UTC(2026, 11, 8, 12, 0);
-    const clock = { now: NOW };
-    const steps = Array.from({ length: 2500 }, (_, i) => ({
-      startTime: new Date(NOW - (i + 1) * 60_000).toISOString(),
-      endTime: new Date(NOW - i * 60_000).toISOString(),
-      count: 5,
-      metadata: { id: `s${i}` },
-    }));
-    const reader: HealthConnectReader = {
-      readRecords: async (type) => ({ records: type === 'Steps' ? steps : [] }),
-      getChanges: async () => ({
-        upserted: [],
-        deleted: 0,
-        nextToken: 'tok',
-        expired: false,
-        hasMore: false,
-      }),
-      workoutTotals: async () => ({}),
-    };
-    // Each batch takes 21 seconds: past the iPhone limit, far inside Android's 8 minutes.
-    const POST = jest.fn(async (_p: string, init: { body: { samples: unknown[] } }) => {
-      clock.now += 21_000;
-      return {
-        data: {
-          platform: 'apple_health',
-          received: init.body.samples.length,
-          stored: init.body.samples.length,
-          duplicates: 0,
-          rejected: [],
-          stored_by_type: {},
-          glucose_readings_added: 0,
-          blood_pressure_added: 0,
-        },
-        response: new Response('{}', { status: 200 }),
-      };
-    });
-    const storage = new HealthConnectStorage(memoryBackend());
-    await storage.setEnabled(true);
-    setHealthConnectDeps({
-      native: { ...healthConnect, reader },
-      storage,
-      api: () => ({ POST }) as never,
-      signedIn: async () => true,
-      appVersion: '0.2.0',
-      registerBackground: async () => undefined,
-      backgroundEvery: async () => null,
-      unregisterBackground: async () => undefined,
-      now: () => clock.now,
-    });
-
-    const { report } = await syncHealthConnect('background');
-    expect(report).toMatchObject({ ok: true, more: true, batches: 1 });
-    expect(POST).toHaveBeenCalledTimes(1);
-  });
-
   it('skips a run quietly while the phone is locked', async () => {
     hk.isHealthDataAvailableAsync.mockResolvedValue(true);
     hk.isProtectedDataAvailableAsync.mockResolvedValue(false);
@@ -255,6 +266,7 @@ describe('Apple Health in the background', () => {
       registerBackground: async () => undefined,
       backgroundEvery: async () => null,
       unregisterBackground: async () => undefined,
+      runsInBackground: () => true,
       now: Date.now,
     });
     const { report, skipped } = await syncHealthConnect('background');
@@ -263,4 +275,107 @@ describe('Apple Health in the background', () => {
     expect(await storage.lastReport()).toBeNull();
     expect(POST).not.toHaveBeenCalled();
   });
+
+  it("stops a background run well inside iOS's 30 seconds", async () => {
+    const { clock, POST } = await iphoneSync({ steps: 2500, background: true });
+    const { report } = await syncHealthConnect('background');
+    expect(report).toMatchObject({ ok: true, more: true, batches: 1 });
+    expect(POST).toHaveBeenCalledTimes(1);
+    expect(clock.now).toBeGreaterThan(NOW);
+  });
+
+  it('a sync that starts on a change while the app is open runs and retries like Sync now', async () => {
+    const { POST, ok } = await iphoneSync({ steps: 2500, background: false });
+    let offline = true;
+    POST.mockImplementation(async (path, init) => {
+      if (offline) {
+        offline = false;
+        throw new ApiError('Offline', 0, 'offline');
+      }
+      return ok(path, init);
+    });
+    const observed = syncHealthConnect('background');
+    while (POST.mock.calls.length < 1) await flush();
+    await flush();
+    // Sync now joins the run under way and ends its pause before the retry.
+    const tapped = syncHealthConnect('manual');
+    const { report } = await tapped;
+    expect(await observed).toEqual({ report, skipped: null });
+    // Three batches of 1000, 63 seconds in all, after one failed try.
+    expect(report).toMatchObject({ ok: true, batches: 3, sent: 2500 });
+    expect(report?.more).toBeFalsy();
+    expect(POST).toHaveBeenCalledTimes(4);
+  });
+
+  it('a sync in the open app stops in time once the app goes to the background', async () => {
+    const { POST, ok, app } = await iphoneSync({ steps: 5000, background: false });
+    POST.mockImplementation(async (path, init) => {
+      app.background = true; // the person leaves the app during the first batch
+      return ok(path, init);
+    });
+    const { report } = await syncHealthConnect('manual');
+    expect(report).toMatchObject({ ok: true, more: true, batches: 2 });
+  });
 });
+
+const NOW = Date.UTC(2026, 11, 8, 12, 0);
+
+/**
+ * The service on the iPhone native, with a fake reader that has `steps` Steps records and a
+ * server where each batch takes 21 seconds: past the iPhone limit, far inside Android's 8 minutes.
+ */
+async function iphoneSync(opts: { steps: number; background: boolean }) {
+  hk.isHealthDataAvailableAsync.mockResolvedValue(true);
+  hk.getRequestStatusForAuthorization.mockResolvedValue(2);
+  const clock = { now: NOW };
+  const app = { background: opts.background };
+  const steps = Array.from({ length: opts.steps }, (_, i) => ({
+    startTime: new Date(NOW - (i + 1) * 60_000).toISOString(),
+    endTime: new Date(NOW - i * 60_000).toISOString(),
+    count: 5,
+    metadata: { id: `s${i}` },
+  }));
+  const reader: HealthConnectReader = {
+    readRecords: async (type) => ({ records: type === 'Steps' ? steps : [] }),
+    getChanges: async () => ({
+      upserted: [],
+      deleted: 0,
+      nextToken: 'tok',
+      expired: false,
+      hasMore: false,
+    }),
+    workoutTotals: async () => ({}),
+  };
+  const ok = async (_p: string, init: { body: { samples: unknown[] } }) => {
+    clock.now += 21_000;
+    return {
+      data: {
+        platform: 'apple_health',
+        received: init.body.samples.length,
+        stored: init.body.samples.length,
+        duplicates: 0,
+        rejected: [],
+        stored_by_type: {},
+        glucose_readings_added: 0,
+        blood_pressure_added: 0,
+      },
+      response: new Response('{}', { status: 200 }),
+    };
+  };
+  const POST = jest.fn(ok);
+  const storage = new HealthConnectStorage(memoryBackend());
+  await storage.setEnabled(true);
+  setHealthConnectDeps({
+    native: { ...healthConnect, reader },
+    storage,
+    api: () => ({ POST }) as never,
+    signedIn: async () => true,
+    appVersion: '0.2.0',
+    registerBackground: async () => undefined,
+    backgroundEvery: async () => null,
+    unregisterBackground: async () => undefined,
+    runsInBackground: () => app.background,
+    now: () => clock.now,
+  });
+  return { clock, POST, ok, app };
+}

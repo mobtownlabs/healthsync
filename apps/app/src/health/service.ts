@@ -11,10 +11,17 @@ import {
   backgroundSyncEvery,
   CATCH_UP_INTERVAL_MINUTES,
   registerBackgroundSync,
+  runsInBackground,
   unregisterBackgroundSync,
 } from './background';
 import type { HcRecordType } from './catalog';
-import { BACKFILL_DAYS, BACKFILL_DAYS_WITH_HISTORY, runSync, type SyncReport } from './engine';
+import {
+  BACKFILL_DAYS,
+  BACKFILL_DAYS_WITH_HISTORY,
+  RETRY_WAITS_MS,
+  runSync,
+  type SyncReport,
+} from './engine';
 import type { Sample } from './mapping';
 import { healthConnect } from './native';
 import type { HcAvailability, HcGrants, HealthConnectNative, PhonePlatform } from './native.types';
@@ -51,6 +58,11 @@ export type HealthConnectDeps = {
   /** How often it is registered to run, null when it is not. */
   backgroundEvery: () => Promise<number | null>;
   unregisterBackground: () => Promise<void>;
+  /**
+   * Whether a run for this reason is held to BACKGROUND_RUN_MS, without retry pauses, right now.
+   * Android: when it started in the background. iPhone: while the app is in the background.
+   */
+  runsInBackground: (reason: SyncReason) => boolean;
   now: () => number;
 };
 
@@ -64,6 +76,7 @@ function defaultDeps(): HealthConnectDeps {
     registerBackground: registerBackgroundSync,
     backgroundEvery: backgroundSyncEvery,
     unregisterBackground: unregisterBackgroundSync,
+    runsInBackground,
     now: Date.now,
   };
 }
@@ -203,8 +216,9 @@ async function doSync(reason: SyncReason): Promise<SyncOutcome> {
       return skip('Synced less than 3 hours ago.');
     }
   }
+  const inBackground = () => d.runsInBackground(reason);
   const setPace = async (types: HcRecordType[]) => {
-    if (reason === 'background' || !grants.background) return;
+    if (inBackground() || !grants.background) return;
     const minutes = types.length ? CATCH_UP_INTERVAL_MINUTES : BACKGROUND_INTERVAL_MINUTES;
     await d.registerBackground(minutes).catch(() => undefined);
   };
@@ -212,7 +226,17 @@ async function doSync(reason: SyncReason): Promise<SyncOutcome> {
   await setPace(unfinished);
 
   const api = d.api();
-  const startedAt = d.now();
+  // When the run was first seen in the background, held to BACKGROUND_RUN_MS from then.
+  let limitedSince: number | null = null;
+  const outOfTime = () => {
+    if (!inBackground()) {
+      limitedSince = null;
+      return false;
+    }
+    limitedSince ??= d.now();
+    return d.now() - limitedSince > BACKGROUND_RUN_MS;
+  };
+  outOfTime();
   let shownAt = 0;
   const report = await runSync({
     reader: d.native.reader,
@@ -230,9 +254,8 @@ async function doSync(reason: SyncReason): Promise<SyncOutcome> {
     wait: pause,
     // React Native runs no timers while the app is in the background, so a pause there would
     // never end. The next run tries again instead.
-    ...(reason === 'background'
-      ? { retryWaits: [], shouldStop: () => d.now() - startedAt > BACKGROUND_RUN_MS }
-      : {}),
+    retryWaits: () => (inBackground() ? [] : RETRY_WAITS_MS),
+    shouldStop: outOfTime,
     post: async (samples: Sample[]) => {
       const limit = new AbortController();
       const timer = setTimeout(() => limit.abort(), REQUEST_LIMIT_MS);

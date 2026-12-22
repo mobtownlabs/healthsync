@@ -123,8 +123,8 @@ export type SyncOptions = {
   onProgress?: (sent: number, type: HcRecordType) => void;
   /** Pause between tries. */
   wait?: (ms: number) => Promise<void>;
-  /** The pauses before a failed batch is tried again. None means it is not. */
-  retryWaits?: readonly number[];
+  /** The pauses before a failed batch is tried again. None means it is not. A function is asked at each failure. */
+  retryWaits?: readonly number[] | (() => readonly number[]);
   /** Asked before each batch. True ends the run there, and the next one carries on. */
   shouldStop?: () => boolean;
 };
@@ -313,7 +313,9 @@ async function syncType(
  */
 export async function runSync(opts: SyncOptions): Promise<SyncReport> {
   const now = opts.now ?? Date.now;
-  const retryWaits = opts.retryWaits ?? RETRY_WAITS_MS;
+  // A run may move to the background, so a function is asked again at each failure.
+  const retryWaits = () =>
+    (typeof opts.retryWaits === 'function' ? opts.retryWaits() : opts.retryWaits) ?? RETRY_WAITS_MS;
   const report: SyncReport = {
     startedAt: now(),
     finishedAt: 0,
@@ -337,7 +339,7 @@ export async function runSync(opts: SyncOptions): Promise<SyncReport> {
       try {
         result = await opts.post(samples);
       } catch (err) {
-        const ms = worthRetrying(err) ? retryWaits[tries] : undefined;
+        const ms = worthRetrying(err) ? retryWaits()[tries] : undefined;
         if (ms === undefined) {
           const dropped = err instanceof ApiError && err.status === 0 && report.sent > 0;
           throw new RunFailed(dropped ? DROPPED_MESSAGE : message(err));

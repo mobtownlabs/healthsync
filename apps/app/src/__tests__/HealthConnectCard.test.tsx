@@ -84,6 +84,7 @@ async function setUp() {
     registerBackground: async () => undefined,
     backgroundEvery: async () => 180,
     unregisterBackground: async () => undefined,
+    runsInBackground: (reason: string) => reason === 'background',
     now: Date.now,
   } as HealthConnectDeps);
   await render(<HealthConnectCard data={DATA} onChange={async () => undefined} />);
