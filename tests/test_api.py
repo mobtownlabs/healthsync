@@ -14,13 +14,14 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-from healthsync import accounts, meal_tags, tenancy
+from healthsync import accounts, meal_tags, tenancy, timefmt
 from healthsync.db.models import (
     GlucoseReading,
     HealthEvent,
     LabResult,
     MedicationDose,
     OAuthGrant,
+    SyncState,
     Upload,
     session_scope,
 )
@@ -306,6 +307,51 @@ def test_profile_password_api_key_and_delete(web, two_users, monkeypatch):
     assert web.post("/api/v1/me/delete", headers=h, json={"email": OTHER_EMAIL, "password": new}).status_code == 200
     assert accounts.find(OTHER_EMAIL) is None
     assert web.get("/api/v1/me", headers=h).status_code == 401
+
+
+def test_recent_endpoint(web, two_users):
+    h = _h(_token(1)["access"])
+    r = web.get("/api/v1/recent?window=3d", headers=h)
+    assert r.status_code == 200 and r.json["window"] == "3d"
+    assert [c["key"] for c in r.json["cards"]] == ["glucose", "sleep", "activity", "meals"]
+    assert {c["headline"] for c in r.json["cards"]} == {1}
+    assert web.get("/api/v1/recent", headers=h).json["window"] == "today"
+    assert web.get("/api/v1/recent?window=month", headers=h).status_code == 400
+    with session_scope() as s:
+        s.add(SyncState(source="oura", last_success=datetime(2020, 1, 1)))
+    assert web.get("/api/v1/recent", headers=h).json["warning"] is None  # Oura is not connected
+    tenancy.user_token_store(1).save("oura", {"access_token": "made-up"})
+    warning = web.get("/api/v1/recent", headers=h).json["warning"]
+    assert warning["source"] == "oura" and warning["text"].startswith("Oura has not synced since Jan 1")
+
+
+def test_recent_is_per_user(web, two_users, monkeypatch):
+    frozen = datetime(2026, 6, 15, 13, 40, tzinfo=timefmt.tz())
+    monkeypatch.setattr(timefmt, "now_local", lambda: frozen)
+    with tenancy.as_user(1), session_scope() as s:
+        for i in range(12):
+            s.add(GlucoseReading(ts=datetime(2026, 6, 15, 8) + timedelta(minutes=5 * i), mg_dl=100, device="t", source="test"))
+    mine, theirs = (web.get("/api/v1/recent", headers=_h(_token(u)["access"])).json["cards"][0] for u in (1, two_users))
+    assert mine["cells"][0]["value"] == 100.0 and len(mine["series"]) == 12
+    assert theirs["cells"][0]["value"] is None and theirs["series"] == []
+
+
+def test_timeline_endpoint(web, two_users):
+    h = _h(_token(1)["access"])
+    r = web.get("/api/v1/timeline?start=2026-12-21T08:00&end=2026-12-21T14:00", headers=h)
+    assert r.status_code == 200 and r.json["resolution"] == "raw" and r.json["start"] == "2026-12-21T08:00"
+    for query in ("start=2026-11-01T00:00&end=2026-12-21T00:00", "start=2026-12-21T14:00&end=2026-12-21T08:00", "start=2026-12-21T08:00"):
+        assert web.get(f"/api/v1/timeline?{query}", headers=h).status_code == 400, query
+    assert web.get("/api/v1/timeline?start=2026-12-21T08:00&end=2026-12-21T14:00").status_code == 401
+
+
+def test_timeline_is_per_user(web, two_users):
+    with tenancy.as_user(1), session_scope() as s:
+        for i in range(12):
+            s.add(GlucoseReading(ts=datetime(2026, 6, 15, 8) + timedelta(minutes=5 * i), mg_dl=100, device="t", source="test"))
+    ask = "/api/v1/timeline?start=2026-06-15T07:00&end=2026-06-15T12:00"
+    mine, theirs = (web.get(ask, headers=_h(_token(u)["access"])).json for u in (1, two_users))
+    assert len(mine["glucose"]) == 12 and theirs["glucose"] == []
 
 
 def test_home_charts_and_health_data(web, two_users):

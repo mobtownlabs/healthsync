@@ -39,17 +39,8 @@ def overview(session) -> dict:
     store = user_token_store()
     status = {r["source"]: r for r in queries.sync_status(session)}
     key = store.load(GARMIN_KEY_NAME) or {}
-    connected = {
-        "oura": bool(store.load("oura")),
-        "garmin": bool(key.get("key")),
-        "garmin_bp": bool((store.load(garmin_bp.TOKEN_NAME) or {}).get("tokens")),
-    }
     strava_ok = strava_available()
-    # A person with a Strava token always sees it, so they can always disconnect and delete their data.
-    if strava_ok or store.load("strava"):
-        connected["strava"] = bool(store.load("strava"))
-    # Apple Health and Health Connect appear once the app has sent something from them.
-    connected.update({p: True for p in queries.PHONE if p in status})
+    connected = connected_sources(status, strava_ok)
     health = {src: queries.connection_health(status.get(src), connected[src]) for src in connected}
     # A Strava that was never connected is an option, not a fault, so it stays out of the overall light.
     lights = [h["level"] for src, h in health.items() if src != "strava" or connected["strava"]]
@@ -66,6 +57,26 @@ def overview(session) -> dict:
         "next_sync": timefmt.next_sync(),
         "mcp_url": get_settings().public_url.rstrip("/") + "/mcp",
     }
+
+
+def connected_sources(status: dict, strava_ok: bool | None = None) -> dict[str, bool]:
+    """Whether each source is connected, from the saved credentials. `status` is sync_status by
+    source; Apple Health and Health Connect count as connected once the app has sent something.
+    Strava is listed only when it is available to this person or they still hold its token."""
+    from healthsync.collectors import garmin_bp
+
+    store = user_token_store()
+    connected = {
+        "oura": bool(store.load("oura")),
+        "garmin": bool((store.load(GARMIN_KEY_NAME) or {}).get("key")),
+        "garmin_bp": bool((store.load(garmin_bp.TOKEN_NAME) or {}).get("tokens")),
+    }
+    strava_token = store.load("strava")
+    # A person with a Strava token always sees it, so they can always disconnect and delete their data.
+    if strava_token or (strava_available() if strava_ok is None else strava_ok):
+        connected["strava"] = bool(strava_token)
+    connected.update({p: True for p in queries.PHONE if p in status})
+    return connected
 
 
 def clear_error(source: str) -> None:

@@ -5,13 +5,18 @@ import { useTheme } from '@/theme';
 
 type Point = [string, number | null];
 
+/** Vertical position of a value. A flat series sits in the middle, not along the bottom edge. */
+function yFor(v: number, min: number, max: number, height: number, pad: number): number {
+  const ratio = max === min ? 0.5 : (v - min) / (max - min);
+  return pad + (height - pad * 2) * (1 - ratio);
+}
+
 /** SVG path data for the points, with a gap wherever a value is missing. Exported for tests. */
 export function sparkPath(points: Point[], width: number, height: number, pad = 2): string {
   const values = points.map((p) => p[1]).filter((v): v is number => typeof v === 'number');
   if (values.length === 0) return '';
   const min = Math.min(...values);
   const max = Math.max(...values);
-  const span = max - min || 1;
   const step = points.length > 1 ? (width - pad * 2) / (points.length - 1) : 0;
   let d = '';
   let pen = false;
@@ -21,7 +26,7 @@ export function sparkPath(points: Point[], width: number, height: number, pad = 
       return;
     }
     const x = pad + i * step;
-    const y = pad + (height - pad * 2) * (1 - (v - min) / span);
+    const y = yFor(v, min, max, height, pad);
     d += `${pen ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`;
     pen = true;
   });
@@ -48,7 +53,7 @@ export function Sparkline({
   const last = points[lastIndex]?.[1];
   const values = points.map((p) => p[1]).filter((v): v is number => typeof v === 'number');
   const min = Math.min(...values);
-  const span = Math.max(...values) - min || 1;
+  const max = Math.max(...values);
   const step = points.length > 1 ? (width - 4) / (points.length - 1) : 0;
   return (
     // Hidden on the View, not the Svg: on the web an Svg passes native props on to the DOM.
@@ -65,7 +70,7 @@ export function Sparkline({
         {typeof last === 'number' ? (
           <Circle
             cx={2 + lastIndex * step}
-            cy={2 + (height - 4) * (1 - (last - min) / span)}
+            cy={yFor(last, min, max, height, 2)}
             r={2.5}
             fill={theme.series}
           />

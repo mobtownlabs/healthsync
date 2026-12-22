@@ -1,11 +1,12 @@
-import { router } from 'expo-router';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { unwrap } from '@/api/client';
-import type { DashboardWithHighlights, Highlights, NextDose } from '@/api/types';
+import type { DashboardWithHighlights, NextDose, RecentView, RecentWindow } from '@/api/types';
 import { useApi } from '@/api/useApi';
 import { useAuth } from '@/auth/AuthProvider';
-import { DoseList, SyncCards, UploadList } from '@/components/lists';
+import { DoseList } from '@/components/lists';
 import {
   AppText,
   Button,
@@ -15,73 +16,176 @@ import {
   Screen,
   SectionHeader,
   StatusLight,
-  Tile,
 } from '@/components/ui';
+import { useHealthConnectLive } from '@/health/hooks';
 import { STATE_LEVEL, STATE_WORDS } from '@/lib/countdown';
-import { formatDateTime, formatNumber } from '@/lib/format';
+import { WIDE_BREAKPOINT } from '@/navigation/tabs';
 import { space, useTheme } from '@/theme';
+import { toLocalIso } from '@/timeline/window';
 
 import { HighlightTile } from './HighlightTile';
+import { RecentCard } from './RecentCard';
+import { WindowSwitch } from './WindowSwitch';
+
+/** Highlights the recent cards now cover. */
+const MOVED = ['tir', 'sleep', 'steps'];
+
+/** Coming back to Home or to the app reloads, unless the last answer is younger than this. */
+const FRESH_MS = 60_000;
 
 export function loadDashboard(api: ReturnType<typeof useAuth>['api']) {
   return unwrap(api.GET('/api/v1/dashboard')) as Promise<DashboardWithHighlights>;
 }
 
+export function loadRecent(api: ReturnType<typeof useAuth>['api'], window: RecentWindow) {
+  return unwrap(
+    api.GET('/api/v1/recent', { params: { query: { window } } }),
+  ) as Promise<RecentView>;
+}
+
+/** "Today, 1:40 pm." for Today, otherwise the span. */
+function captionFor(view: RecentView): string {
+  const [, time = ''] = view.as_of.split('T');
+  const [h = '0', m = '00'] = time.split(':');
+  const hour = Number(h);
+  const clock = `${hour % 12 || 12}:${m} ${hour < 12 ? 'am' : 'pm'}`;
+  const span = { today: 'Today', '3d': 'Last 3 days', '7d': 'Last 7 days' }[view.window];
+  return `${span}, as of ${clock}. Arrows compare with your last 30 days.`;
+}
+
 export default function HomeScreen() {
   const { me } = useAuth();
+  const { width } = useWindowDimensions();
+  const wide = width >= WIDE_BREAKPOINT;
+  const [windowKey, setWindowKey] = useState<RecentWindow>('today');
   const { data, error, loading, refreshing, reload } = useApi(loadDashboard);
+  const recent = useApi((api) => loadRecent(api, windowKey), windowKey);
+  // Keep the last answer on screen while another window loads.
+  const [lastRecent, setLastRecent] = useState<RecentView | undefined>(undefined);
+  if (recent.data && recent.data !== lastRecent) setLastRecent(recent.data);
+  // While another window loads, the last cards stay dimmed. If it fails, show the error instead.
+  const view = recent.data ?? (recent.error ? undefined : lastRecent);
+  const switching = !recent.data && !!view;
   const greeting = me?.name ? `Hello, ${me.name.split(' ')[0]}` : 'Home';
+
+  // When the recent view last arrived, by the device clock, to skip a reload that would repeat it
+  // and to move the server's as_of on by the time since.
+  const arrived = useRef<{ asOf: string; at: number } | null>(null);
+  useEffect(() => {
+    if (recent.data) arrived.current = { asOf: recent.data.as_of, at: Date.now() };
+  }, [recent.data]);
+  const reloads = useRef({ dashboard: reload, recent: recent.reload });
+  useEffect(() => {
+    reloads.current = { dashboard: reload, recent: recent.reload };
+  });
+  /** Reload both, unless they arrived under a minute ago and `always` is not set. */
+  const refresh = useCallback((always: boolean) => {
+    const last = arrived.current?.at;
+    if (!always && last !== undefined && Date.now() - last < FRESH_MS) return;
+    void reloads.current.dashboard();
+    void reloads.current.recent();
+  }, []);
+
+  // Home stays mounted behind the other tabs, so reload when it comes back into view (not on the
+  // first focus, which the mount already loads), when the app comes back to the foreground, and
+  // when a Health Connect sync has just sent new data.
+  const focused = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (focused.current) refresh(false);
+      focused.current = true;
+    }, [refresh]),
+  );
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') refresh(false);
+    });
+    return () => sub.remove();
+  }, [refresh]);
+  const { running: syncing } = useHealthConnectLive();
+  const wasSyncing = useRef(syncing);
+  useEffect(() => {
+    if (wasSyncing.current && !syncing) refresh(true);
+    wasSyncing.current = syncing;
+  }, [syncing, refresh]);
+
+  /** The server's local now: as_of moved on by the minutes since it arrived. */
+  const serverNow = useCallback((asOf: string) => {
+    const got = arrived.current;
+    const since = got && got.asOf === asOf ? Math.max(0, Date.now() - got.at) : 0;
+    return toLocalIso(Date.parse(`${asOf}Z`) + Math.floor(since / 60_000) * 60_000);
+  }, []);
+  const others = (data?.highlights?.metrics ?? []).filter((m) => !MOVED.includes(m.key));
 
   return (
     <Screen
       title={greeting}
-      loading={loading && !data}
-      refreshing={refreshing}
-      onRefresh={() => reload({ refreshing: true })}
+      loading={loading && !data && recent.loading && !view}
+      refreshing={refreshing || recent.refreshing}
+      onRefresh={() => {
+        void reload({ refreshing: true });
+        void recent.reload({ refreshing: true });
+      }}
     >
-      {error ? <ErrorBanner message={error} onRetry={() => reload()} /> : null}
+      {error && recent.error ? (
+        <ErrorBanner
+          message={error}
+          onRetry={() => {
+            void reload();
+            void recent.reload();
+          }}
+        />
+      ) : (
+        <>
+          {error ? <ErrorBanner message={error} onRetry={() => reload()} /> : null}
+          {recent.error ? (
+            <ErrorBanner message={recent.error} onRetry={() => recent.reload()} />
+          ) : null}
+        </>
+      )}
+
+      <WindowSwitch value={windowKey} onChange={setWindowKey} />
+      {view ? (
+        <View style={[styles.section, switching && styles.dim]} testID="recent">
+          <AppText>{view.summary}</AppText>
+          <AppText variant="caption" tone="secondary">
+            {captionFor(view)}
+          </AppText>
+          <View style={styles.cards}>
+            {view.cards.map((c) => (
+              <RecentCard
+                key={c.key}
+                card={c}
+                window={view.window}
+                wide={wide}
+                now={() => serverNow(view.as_of)}
+              />
+            ))}
+          </View>
+          {view.warning ? (
+            <StatusLight level="warning" label={view.warning.text} prefix={view.warning.source} />
+          ) : null}
+        </View>
+      ) : null}
+
       {data ? (
         <>
-          {data.highlights && data.highlights.metrics.length > 0 ? (
-            <HighlightsSection highlights={data.highlights} />
-          ) : (
-            <GlucoseFallback glucose={data.glucose} />
-          )}
-
           {data.next_dose ? <NextDoseLine dose={data.next_dose} /> : null}
 
-          <View style={styles.actions}>
-            <Button
-              title="Upload a file"
-              variant="secondary"
-              onPress={() => router.push('/upload')}
-            />
-            <Button
-              title="Visit readout"
-              variant="secondary"
-              onPress={() => router.push('/readout')}
-            />
-          </View>
-
-          <SectionHeader title="Connections" href="/connections" />
-          {data.sync.length ? (
-            <SyncCards sources={data.sync} />
-          ) : (
-            <EmptyState
-              title="Nothing connected yet"
-              message="Connect Oura or Garmin to start syncing."
-            />
-          )}
-          <AppText variant="caption" tone="secondary">
-            Syncs daily at {data.schedule}. Next sync {formatDateTime(data.next_sync)}.
-          </AppText>
-
-          <SectionHeader title="Recent uploads" href="/upload" />
-          {data.recent_uploads.length ? (
-            <UploadList uploads={data.recent_uploads.slice(0, 5)} />
-          ) : (
-            <EmptyState title="No uploads yet" message="Upload a Clarity export or lab results." />
-          )}
+          {others.length ? (
+            <View style={styles.section} testID="highlights">
+              <SectionHeader title="Other measures" />
+              <AppText variant="caption" tone="secondary">
+                Last {data.highlights!.window.recent_days} days against the{' '}
+                {data.highlights!.window.baseline_days} days before.
+              </AppText>
+              <View style={styles.grid}>
+                {others.map((m) => (
+                  <HighlightTile key={m.key} metric={m} />
+                ))}
+              </View>
+            </View>
+          ) : null}
 
           <SectionHeader title="Recent doses" href="/doses" />
           {data.recent_doses.length ? (
@@ -132,54 +236,10 @@ function NextDoseLine({ dose }: { dose: NextDose }) {
   );
 }
 
-function HighlightsSection({ highlights }: { highlights: Highlights }) {
-  return (
-    <View style={styles.section} testID="highlights">
-      <AppText>{highlights.summary.text}</AppText>
-      <AppText variant="caption" tone="secondary">
-        Last {highlights.window.recent_days} days against the {highlights.window.baseline_days} days
-        before.
-      </AppText>
-      <View style={styles.grid}>
-        {highlights.metrics.map((m) => (
-          <HighlightTile key={m.key} metric={m} />
-        ))}
-      </View>
-    </View>
-  );
-}
-
-/** Without highlights the home screen still shows glucose freshness and the last 7 days. */
-function GlucoseFallback({ glucose }: { glucose: DashboardWithHighlights['glucose'] }) {
-  const week = glucose.last_7_days;
-  return (
-    <View style={styles.section} testID="glucose-fallback">
-      <SectionHeader title="Glucose" href="/charts" linkLabel="Charts" />
-      {glucose.latest_reading ? (
-        <StatusLight
-          level={glucose.stale ? 'stale' : 'ok'}
-          label={
-            glucose.stale
-              ? `Last reading ${formatDateTime(glucose.latest_reading)}. Upload a new export.`
-              : `Up to date through ${formatDateTime(glucose.latest_reading)}`
-          }
-        />
-      ) : (
-        <AppText tone="secondary">No glucose readings yet. Upload a Clarity export.</AppText>
-      )}
-      {week && week.readings ? (
-        <View style={styles.grid}>
-          <Tile label="Mean, last 7 days" value={`${formatNumber(week.mean_mg_dl)} mg/dL`} />
-          <Tile label="Time 70 to 140" value={`${formatNumber(week.time_70_140_pct)}%`} />
-          <Tile label="GMI" value={`${formatNumber(week.gmi_pct)}%`} />
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
+  dim: { opacity: 0.5 },
   section: { gap: space.sm },
+  cards: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
   nextDose: {
     flexDirection: 'row',
@@ -192,5 +252,4 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   grow: { flexShrink: 1 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },
 });

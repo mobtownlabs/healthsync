@@ -882,6 +882,143 @@
         }
       }
     },
+    "/api/v1/recent": {
+      "get": {
+        "operationId": "recent_cards",
+        "summary": "Today, 3 days or the week against the usual",
+        "tags": [
+          "Home"
+        ],
+        "description": "Glucose, sleep, activity and meals cards, each a ladder of today, 3, 7 and 30 days (the usual), with a one sentence summary and a warning when a source has failed or gone quiet.",
+        "parameters": [
+          {
+            "name": "window",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "today",
+              "enum": [
+                "today",
+                "3d",
+                "7d"
+              ],
+              "type": "string"
+            },
+            "description": "Which cell of each card leads"
+          }
+        ],
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecentView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid; message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/timeline": {
+      "get": {
+        "operationId": "timeline",
+        "summary": "Readings and events between two times, for the zoomable chart",
+        "tags": [
+          "Home"
+        ],
+        "description": "Glucose, heart rate, steps, meals, workouts and sleep between `start` and `end` (local time, at most 31 calendar days). Up to 3 days gives every reading, longer spans hourly figures.",
+        "parameters": [
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "description": "First moment, local time, YYYY-MM-DDTHH:MM"
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "description": "Last moment, local time, after start and at most 31 calendar days later"
+          }
+        ],
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Timeline"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid; message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/readout": {
       "get": {
         "operationId": "readout",
@@ -10164,6 +10301,191 @@
         "title": "ReadoutWeight",
         "type": "object"
       },
+      "RecentCard": {
+        "properties": {
+          "key": {
+            "enum": [
+              "glucose",
+              "sleep",
+              "activity",
+              "meals"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "cells": {
+            "description": "Four cells, from the shortest span to the usual (30 days)",
+            "items": {
+              "$ref": "#/components/schemas/RecentCell"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "headline": {
+            "description": "Index of the cell the window puts first",
+            "title": "Headline",
+            "type": "integer"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "better",
+                  "worse",
+                  "usual",
+                  "more",
+                  "less"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          },
+          "verdict_text": {
+            "description": "The verdict as words, empty when there is none",
+            "title": "Verdict Text",
+            "type": "string"
+          },
+          "footnote": {
+            "title": "Footnote",
+            "type": "string"
+          },
+          "series": {
+            "description": "Points of [time or day, value] for the sparkline",
+            "items": {
+              "items": {},
+              "type": "array"
+            },
+            "title": "Series",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "cells",
+          "headline",
+          "verdict",
+          "verdict_text",
+          "footnote",
+          "series"
+        ],
+        "title": "RecentCard",
+        "type": "object"
+      },
+      "RecentCell": {
+        "properties": {
+          "label": {
+            "description": "Today, 3 days, 7 days and 30 days (Last night and nights for sleep)",
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The measure, or null without enough data",
+            "title": "Value"
+          },
+          "display": {
+            "description": "The value ready to show, an en dash when there is none",
+            "title": "Display",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "display",
+          "note"
+        ],
+        "title": "RecentCell",
+        "type": "object"
+      },
+      "RecentView": {
+        "properties": {
+          "window": {
+            "enum": [
+              "today",
+              "3d",
+              "7d"
+            ],
+            "title": "Window",
+            "type": "string"
+          },
+          "as_of": {
+            "description": "Local time the view was made for, YYYY-MM-DDTHH:MM",
+            "title": "As Of",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecentWarning"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when a source has failed or gone quiet"
+          },
+          "cards": {
+            "description": "Glucose, sleep, activity and meals, in that order",
+            "items": {
+              "$ref": "#/components/schemas/RecentCard"
+            },
+            "title": "Cards",
+            "type": "array"
+          }
+        },
+        "required": [
+          "window",
+          "as_of",
+          "summary",
+          "warning",
+          "cards"
+        ],
+        "title": "RecentView",
+        "type": "object"
+      },
+      "RecentWarning": {
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "text"
+        ],
+        "title": "RecentWarning",
+        "type": "object"
+      },
       "Rejected": {
         "properties": {
           "row": {
@@ -11858,6 +12180,329 @@
           "all"
         ],
         "title": "TimeZones",
+        "type": "object"
+      },
+      "Timeline": {
+        "properties": {
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "resolution": {
+            "description": "raw for spans up to 3 days, hour beyond",
+            "enum": [
+              "raw",
+              "hour"
+            ],
+            "title": "Resolution",
+            "type": "string"
+          },
+          "glucose": {
+            "items": {
+              "$ref": "#/components/schemas/TimelinePoint"
+            },
+            "title": "Glucose",
+            "type": "array"
+          },
+          "heart_rate": {
+            "description": "From the phone only",
+            "items": {
+              "$ref": "#/components/schemas/TimelinePoint"
+            },
+            "title": "Heart Rate",
+            "type": "array"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineSteps"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "meals": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineMeal"
+            },
+            "title": "Meals",
+            "type": "array"
+          },
+          "workouts": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineWorkout"
+            },
+            "title": "Workouts",
+            "type": "array"
+          },
+          "sleep": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineNight"
+            },
+            "title": "Sleep",
+            "type": "array"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "resolution",
+          "glucose",
+          "heart_rate",
+          "steps",
+          "meals",
+          "workouts",
+          "sleep"
+        ],
+        "title": "Timeline",
+        "type": "object"
+      },
+      "TimelineMeal": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "t": {
+            "title": "T",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "kcal": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kcal"
+          },
+          "pre_mg_dl": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pre Mg Dl"
+          },
+          "peak_mg_dl": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peak Mg Dl"
+          },
+          "rise_mg_dl": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rise Mg Dl"
+          }
+        },
+        "required": [
+          "id",
+          "t",
+          "description",
+          "kcal",
+          "pre_mg_dl",
+          "peak_mg_dl",
+          "rise_mg_dl"
+        ],
+        "title": "TimelineMeal",
+        "type": "object"
+      },
+      "TimelineNight": {
+        "properties": {
+          "day": {
+            "description": "The day the night ends, YYYY-MM-DD",
+            "title": "Day",
+            "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bedtime, local time",
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Wake time, local time",
+            "title": "End"
+          },
+          "hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "start",
+          "end",
+          "hours",
+          "source"
+        ],
+        "title": "TimelineNight",
+        "type": "object"
+      },
+      "TimelinePoint": {
+        "properties": {
+          "t": {
+            "description": "Local time, YYYY-MM-DDTHH:MM (the start of the hour at hour resolution)",
+            "title": "T",
+            "type": "string"
+          },
+          "v": {
+            "title": "V",
+            "type": "number"
+          },
+          "lo": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lowest in the hour, null at raw resolution",
+            "title": "Lo"
+          },
+          "hi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Highest in the hour, null at raw resolution",
+            "title": "Hi"
+          }
+        },
+        "required": [
+          "t",
+          "v",
+          "lo",
+          "hi"
+        ],
+        "title": "TimelinePoint",
+        "type": "object"
+      },
+      "TimelineSteps": {
+        "properties": {
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "steps": {
+            "description": "Steps in the hour (raw) or the day (hour resolution)",
+            "title": "Steps",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "steps"
+        ],
+        "title": "TimelineSteps",
+        "type": "object"
+      },
+      "TimelineWorkout": {
+        "properties": {
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "activity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "activity",
+          "source"
+        ],
+        "title": "TimelineWorkout",
         "type": "object"
       },
       "UploadRecord": {

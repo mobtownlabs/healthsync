@@ -42,6 +42,7 @@ from healthsync import (
     meal_tags,
     meal_text,
     queries,
+    recent,
     schedules,
     tenancy,
     timefmt,
@@ -68,7 +69,9 @@ from healthsync.web.api_models import (
     MealTrends,
     NoGlucose,
     Readout,
+    RecentView,
     SleepNight,
+    Timeline,
     Workout,
 )
 
@@ -523,6 +526,15 @@ class ChartsPage(BaseModel):
 class ReadoutQuery(Strict):
     days: int = Field(90, ge=queries.READOUT_MIN_DAYS, le=queries.READOUT_MAX_DAYS)
     end: date | None = None
+
+
+class RecentQuery(Strict):
+    window: Literal["today", "3d", "7d"] = Field("today", description="Which cell of each card leads")
+
+
+class TimelineQuery(Strict):
+    start: datetime = Field(description="First moment, local time, YYYY-MM-DDTHH:MM")
+    end: datetime = Field(description="Last moment, local time, after start and at most 31 calendar days later")
 
 
 class DayQuery(Strict):
@@ -1145,6 +1157,27 @@ def chart_tab(tab: str, uid, session):
         raise ApiError(404, "not_found", f"No chart tab {tab}. Use one of {', '.join(charts.TABS)}.")
     with session_scope() as s:
         return charts.page(s, tab)
+
+
+@endpoint("GET", "/recent", summary="Today, 3 days or the week against the usual", tag="Home", query=RecentQuery,
+          response=RecentView)
+def recent_cards(uid, session, q: RecentQuery):
+    """Glucose, sleep, activity and meals cards, each a ladder of today, 3, 7 and 30 days (the usual), with a
+    one sentence summary and a warning when a source has failed or gone quiet."""
+    with session_scope() as s:
+        return recent.recent_view(s, q.window, timefmt.now_local().replace(tzinfo=None))
+
+
+@endpoint("GET", "/timeline", summary="Readings and events between two times, for the zoomable chart", tag="Home",
+          query=TimelineQuery, response=Timeline)
+def timeline(uid, session, q: TimelineQuery):
+    """Glucose, heart rate, steps, meals, workouts and sleep between `start` and `end` (local time, at most 31
+    calendar days). Up to 3 days gives every reading, longer spans hourly figures."""
+    try:
+        with session_scope() as s:
+            return recent.timeline(s, q.start.replace(tzinfo=None), q.end.replace(tzinfo=None))
+    except ValueError as exc:
+        raise ApiError(400, "invalid_request", str(exc)) from None
 
 
 @endpoint("GET", "/readout", summary="Visit readout for a clinician", tag="Home", query=ReadoutQuery, response=Readout)

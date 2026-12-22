@@ -18,6 +18,14 @@ export type ChartPalette = {
   band: string;
   span: string;
   border: string;
+  /**
+   * Timeline layers beside the main series: categorical slots 2, 3 and 7 of the dataviz reference
+   * palette, validated with slot 1 (the series) in each mode. Meals and workouts sit under 3 to 1
+   * on the light card, so they always carry direct labels and the table view.
+   */
+  meal: string;
+  workout: string;
+  sleep: string;
   zones: Record<string, ZoneFill>;
 };
 
@@ -30,6 +38,9 @@ const LIGHT = {
   band: 'rgba(37, 125, 224, 0.16)',
   span: 'rgba(25, 25, 25, 0.06)',
   border: '#e3e3e3',
+  meal: '#f47230',
+  workout: '#00b894',
+  sleep: '#6a4ce2',
 };
 
 const DARK = {
@@ -41,6 +52,9 @@ const DARK = {
   band: 'rgba(51, 140, 237, 0.22)',
   span: 'rgba(239, 239, 239, 0.07)',
   border: '#333333',
+  meal: '#e76624',
+  workout: '#00a888',
+  sleep: '#9887ef',
 };
 
 type ZoneFill = { color: string; opacity: number };

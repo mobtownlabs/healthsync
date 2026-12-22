@@ -88,6 +88,15 @@ export default function TabLayout() {
           }}
         />
       ))}
+      {/* The chart behind each Home card. Never in the tab bar or the sidebar. */}
+      <Tabs.Screen
+        name="timeline/[card]"
+        options={{
+          title: 'Timeline',
+          tabBarButton: () => null,
+          tabBarItemStyle: { display: 'none' },
+        }}
+      />
     </Tabs>
   );
 }

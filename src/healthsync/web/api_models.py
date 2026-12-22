@@ -543,3 +543,90 @@ class Readout(BaseModel):
     labs: ReadoutLabs
     data_gaps: list[ReadoutGap]
     notes: list[str]
+
+
+# ---------------------------------------------------------------- recent view
+
+
+class RecentCell(BaseModel):
+    label: str = Field(description="Today, 3 days, 7 days and 30 days (Last night and nights for sleep)")
+    value: float | None = Field(description="The measure, or null without enough data")
+    display: str = Field(description="The value ready to show, an en dash when there is none")
+    note: str
+
+
+class RecentCard(BaseModel):
+    key: Literal["glucose", "sleep", "activity", "meals"]
+    title: str
+    cells: list[RecentCell] = Field(description="Four cells, from the shortest span to the usual (30 days)")
+    headline: int = Field(description="Index of the cell the window puts first")
+    verdict: Literal["better", "worse", "usual", "more", "less"] | None
+    verdict_text: str = Field(description="The verdict as words, empty when there is none")
+    footnote: str
+    series: list[list[Any]] = Field(description="Points of [time or day, value] for the sparkline")
+
+
+class RecentWarning(BaseModel):
+    source: str
+    text: str
+
+
+class RecentView(BaseModel):
+    window: Literal["today", "3d", "7d"]
+    as_of: str = Field(description="Local time the view was made for, YYYY-MM-DDTHH:MM")
+    summary: str
+    warning: RecentWarning | None = Field(description="Set when a source has failed or gone quiet")
+    cards: list[RecentCard] = Field(description="Glucose, sleep, activity and meals, in that order")
+
+
+# ---------------------------------------------------------------- timeline
+
+
+class TimelinePoint(BaseModel):
+    t: str = Field(description="Local time, YYYY-MM-DDTHH:MM (the start of the hour at hour resolution)")
+    v: float
+    lo: float | None = Field(description="Lowest in the hour, null at raw resolution")
+    hi: float | None = Field(description="Highest in the hour, null at raw resolution")
+
+
+class TimelineSteps(BaseModel):
+    start: str
+    end: str
+    steps: int = Field(description="Steps in the hour (raw) or the day (hour resolution)")
+
+
+class TimelineMeal(BaseModel):
+    id: int
+    t: str
+    description: str | None
+    kcal: float | None
+    pre_mg_dl: float | None
+    peak_mg_dl: float | None
+    rise_mg_dl: float | None
+
+
+class TimelineWorkout(BaseModel):
+    start: str
+    end: str | None
+    activity: str | None
+    source: str
+
+
+class TimelineNight(BaseModel):
+    day: str = Field(description="The day the night ends, YYYY-MM-DD")
+    start: str | None = Field(description="Bedtime, local time")
+    end: str | None = Field(description="Wake time, local time")
+    hours: float | None
+    source: str
+
+
+class Timeline(BaseModel):
+    start: str
+    end: str
+    resolution: Literal["raw", "hour"] = Field(description="raw for spans up to 3 days, hour beyond")
+    glucose: list[TimelinePoint]
+    heart_rate: list[TimelinePoint] = Field(description="From the phone only")
+    steps: list[TimelineSteps]
+    meals: list[TimelineMeal]
+    workouts: list[TimelineWorkout]
+    sleep: list[TimelineNight]

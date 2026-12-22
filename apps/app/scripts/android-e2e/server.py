@@ -58,6 +58,7 @@ def seed() -> None:
         HealthEvent,
         LabResult,
         MedicationDose,
+        PhoneSample,
         session_scope,
     )
     from healthsync.db.upsert import upsert_raw
@@ -76,6 +77,14 @@ def seed() -> None:
         for d in range(1, 15):
             s.add(HealthEvent(ts=midnight - timedelta(days=d) + timedelta(hours=8), kind="meal",
                               detail=f"Test breakfast {d}", carbs_g=20.0 + d, source="clarity_csv"))
+        # An hour of steps for each hour so far today and for the 30 days before, so Activity has a day to compare.
+        hour = midnight - timedelta(days=30)
+        while hour <= now:
+            s.add(PhoneSample(platform="health_connect", external_id=f"seed-steps-{hour:%Y%m%d%H}", type="steps", start_ts=hour,
+                              end_ts=hour + timedelta(hours=1), day=hour.date(), value=400.0, unit="count",
+                              source_app="test", device="test"))
+            hour += timedelta(hours=1)
+        s.add(HealthEvent(ts=midnight, kind="meal", detail="Test seeded lunch", carbs_g=30.0, source="clarity_csv"))
         for d in range(1, 6):
             s.add(BloodPressure(ts=midnight - timedelta(days=7 * d) + timedelta(hours=7), systolic=118 + d, diastolic=76,
                                 pulse=60, source="manual"))
