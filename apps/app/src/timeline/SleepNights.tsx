@@ -5,7 +5,7 @@ import { G, Line, Rect, Text as SvgText } from 'react-native-svg';
 
 import type { Timeline } from '@/api/types';
 import { Legend } from '@/charts/Legend';
-import { TEXT_SIZE, useChartPalette, useChartTextSize } from '@/charts/palette';
+import { TEXT_SIZE, useChartPalette, useChartTextSize, type ChartPalette } from '@/charts/palette';
 import { Plot, type Pointer, type Tip } from '@/charts/Plot';
 import { DAY_MS, dayLabel, thinTicks, toBaseline } from '@/charts/scale';
 import { space } from '@/theme';
@@ -28,8 +28,91 @@ const SOURCES: Record<string, string> = {
 export const sourceName = (s: string) => SOURCES[s] ?? s.replace(/_/g, ' ');
 
 /**
- * One bar per night, hours asleep, at the day the night ends, with 7 to 9 hours shaded. Holding a
- * bar shows bedtime, wake time, hours and the source.
+ * The stage colours: categorical slots 1, 2 and 3 in order (validated as adjacent pairs in both
+ * modes), and the context grey for a night whose source recorded no stages.
+ */
+function stageColors(palette: ChartPalette) {
+  return {
+    deep: palette.series,
+    rem: palette.meal,
+    light: palette.workout,
+    total: palette.context,
+  };
+}
+
+type Night = Timeline['sleep'][number] & { hours: number };
+type StageColors = ReturnType<typeof stageColors>;
+
+const GAP = 2;
+
+/**
+ * One night's bar, its height the hours asleep. Deep sleep sits at the bottom, then REM, then the
+ * rest (light), with a 2 px gap between them. A night with no stages is one grey bar.
+ */
+function NightBar({
+  night,
+  x,
+  width,
+  bottom,
+  sy,
+  colors,
+}: {
+  night: Night;
+  x: number;
+  width: number;
+  bottom: number;
+  sy: (h: number) => number;
+  colors: StageColors;
+}) {
+  const top = sy(night.hours);
+  const r = Math.min(4, width / 2, bottom - top);
+  if (night.deep_hours === null || night.rem_hours === null) {
+    return (
+      <G>
+        <Rect
+          x={x}
+          y={top}
+          width={width}
+          height={bottom - top}
+          rx={r}
+          fill={colors.total}
+          testID={`sleep-total-${night.day}`}
+        />
+        <Rect x={x} y={bottom - r} width={width} height={r} fill={colors.total} />
+      </G>
+    );
+  }
+  const deep = Math.min(night.deep_hours, night.hours);
+  const rem = Math.min(night.rem_hours, night.hours - deep);
+  const parts = [
+    { key: 'deep', from: 0, to: deep, color: colors.deep },
+    { key: 'rem', from: deep, to: deep + rem, color: colors.rem },
+    { key: 'light', from: deep + rem, to: night.hours, color: colors.light },
+  ];
+  return (
+    <G>
+      {parts.map((p, i) => {
+        const y0 = sy(p.to);
+        const y1 = sy(p.from) - (i > 0 ? GAP / 2 : 0);
+        const yTop = y0 + (i < parts.length - 1 ? GAP / 2 : 0);
+        const h = Math.max(0, y1 - yTop);
+        if (p.to <= p.from) return null;
+        const last = i === parts.length - 1;
+        const rr = last ? Math.min(r, h) : 0;
+        return (
+          <G key={p.key} testID={`sleep-${p.key}-${night.day}`}>
+            <Rect x={x} y={yTop} width={width} height={h} rx={rr} fill={p.color} />
+            {rr ? <Rect x={x} y={y1 - rr} width={width} height={rr} fill={p.color} /> : null}
+          </G>
+        );
+      })}
+    </G>
+  );
+}
+
+/**
+ * One bar per night, hours asleep, at the day the night ends, split into deep, REM and light sleep,
+ * with 7 to 9 hours shaded. Holding a bar shows bedtime, wake time, hours, the stages and the source.
  */
 export function SleepNights({
   data,
@@ -68,6 +151,7 @@ export function SleepNights({
   const days = (win.end - win.start) / DAY_MS;
   const barW = Math.max(2, Math.min(24, (plotW / Math.max(days, 1)) * 0.6));
   const zone = palette.zones.good!;
+  const colors = stageColors(palette);
   const yticks = [0, 3, 6, 9, 12].filter((t) => t <= hi);
   const xticks = thinTicks(timeTicks(win.start, win.end, plotW, 70 * (size / TEXT_SIZE)), sx, size);
 
@@ -82,6 +166,9 @@ export function SleepNights({
       lines: [
         `Night to ${dayLabel(parseLocal(n.day), true)}`,
         `Asleep ${hoursText(n.hours)}`,
+        n.deep_hours !== null && n.rem_hours !== null
+          ? `Deep ${hoursText(n.deep_hours)}, REM ${hoursText(n.rem_hours)}`
+          : 'No stages recorded',
         n.start && n.end
           ? `Bed ${clock(parseLocal(n.start))}, up ${clock(parseLocal(n.end))}`
           : 'No bedtime recorded',
@@ -152,29 +239,17 @@ export function SleepNights({
             >
               7 to 9 h
             </SvgText>
-            {nights.map((n) => {
-              const h = bottom - sy(n.hours);
-              const r = Math.min(4, barW / 2, h);
-              return (
-                <G key={n.day}>
-                  <Rect
-                    x={sx(n.at) - barW / 2}
-                    y={sy(n.hours)}
-                    width={barW}
-                    height={h}
-                    rx={r}
-                    fill={palette.series}
-                  />
-                  <Rect
-                    x={sx(n.at) - barW / 2}
-                    y={bottom - r}
-                    width={barW}
-                    height={r}
-                    fill={palette.series}
-                  />
-                </G>
-              );
-            })}
+            {nights.map((n) => (
+              <NightBar
+                key={n.day}
+                night={n}
+                x={sx(n.at) - barW / 2}
+                width={barW}
+                bottom={bottom}
+                sy={sy}
+                colors={colors}
+              />
+            ))}
             {xticks.map((t) => (
               <SvgText
                 key={t.t}
@@ -193,7 +268,19 @@ export function SleepNights({
       <Legend
         testID="timeline-legend"
         items={[
-          { name: 'Hours asleep', color: palette.series, kind: 'area', opacity: 1 },
+          { name: 'Deep', color: colors.deep, kind: 'area', opacity: 1 },
+          { name: 'REM', color: colors.rem, kind: 'area', opacity: 1 },
+          { name: 'Light', color: colors.light, kind: 'area', opacity: 1 },
+          ...(nights.some((n) => n.deep_hours === null)
+            ? [
+                {
+                  name: 'No stages recorded',
+                  color: colors.total,
+                  kind: 'area' as const,
+                  opacity: 1,
+                },
+              ]
+            : []),
           { name: '7 to 9 h', color: zone.color, kind: 'area', opacity: zone.opacity * 3 },
         ]}
       />
