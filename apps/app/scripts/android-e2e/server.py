@@ -20,7 +20,7 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -54,6 +54,7 @@ def seed() -> None:
     from healthsync import accounts, tenancy
     from healthsync.db.models import (
         BloodPressure,
+        User,
         GlucoseReading,
         HealthEvent,
         LabResult,
@@ -65,6 +66,9 @@ def seed() -> None:
 
     user = accounts.create(EMAIL, PASSWORD, name=NAME, role="owner", timezone="UTC", sex="female",
                            birth_date="1980-01-01", height_cm=170.0, medications=f"{SCHEDULED_DRUG}, {LOGGED_DRUG}")
+    # The account is one that has already been through setup, so signing in lands on Home. The walkthrough has its own step.
+    with tenancy.unscoped(), session_scope() as s:
+        s.get(User, user.id).setup_done_at = datetime.now(timezone.utc)
     now = datetime.now().replace(second=0, microsecond=0)
     midnight = now.replace(hour=0, minute=0)
     today = date.today()

@@ -137,6 +137,29 @@ def every_screen(p: Phone) -> None:
     p.wait("More again", lambda ns: first(ns, "Read the disclaimer", pkg=APP))
 
 
+def setup_walkthrough(p: Phone) -> None:
+    """Set up healthsync from More, walked with Skip and Next to the end, which returns Home."""
+    p.go_to_tab("More")
+    p.tap_on("Set up healthsync", "More")
+    p.wait("the welcome screen", lambda ns: first(ns, "Welcome to healthsync", pkg=APP))
+    p.save("setup-1-welcome")
+    p.tap(p.wait("Next", lambda ns: first(ns, "Next", pkg=APP)))
+    p.wait("the About you screen", lambda ns: first(ns, "About you", pkg=APP))
+    p.save("setup-2-about-you")
+    p.tap(p.wait("Skip", lambda ns: first(ns, "Skip", pkg=APP)))
+    p.wait("the Connect your data screen", lambda ns: first(ns, "Connect your data", pkg=APP))
+    p.no_error_banner("Connect your data")
+    p.save("setup-3-connect-your-data")
+    p.tap(p.wait("Skip", lambda ns: first(ns, "Skip", pkg=APP)))
+    p.wait("the Use it in Claude screen", lambda ns: first(ns, "Use it in Claude", pkg=APP))
+    p.no_error_banner("Use it in Claude")
+    p.save("setup-4-use-it-in-claude")
+    p.tap(p.wait("Skip", lambda ns: first(ns, "Skip", pkg=APP)))
+    p.wait("Home after setup", lambda ns: first(ns, "Hello, Testy", pkg=APP))
+    p.save("setup-5-home")
+    p.no_error_banner("Home after setup")
+
+
 def glucose_timeline(p: Phone) -> None:
     """The Glucose card opens its zoomable timeline, and its back link returns to Home."""
     p.to_top("Hello, Testy")
@@ -469,7 +492,7 @@ def stay_signed_in_then_sign_out(p: Phone) -> None:
     p.wait("the welcome screen", lambda ns: first(ns, "Sign in", pkg=APP))
 
 
-STEPS = [sign_in, every_screen, log_a_dose, keyboard_leaves_room, reminders, health_connect, log_a_meal, say_two_meals, share_readout, visit_report,
+STEPS = [sign_in, every_screen, setup_walkthrough, log_a_dose, keyboard_leaves_room, reminders, health_connect, log_a_meal, say_two_meals, share_readout, visit_report,
          stay_signed_in_then_sign_out]
 
 
