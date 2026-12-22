@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { createApiClient, unwrap, type ApiClient } from '@/api/client';
 import type { Me } from '@/api/types';
@@ -14,7 +22,11 @@ type AuthContextValue = {
   api: ApiClient;
   /** The signed-in account from GET /api/v1/me, or null while it loads or when signed out. */
   me: Me | null;
+  /** Whether GET /api/v1/me has answered, or failed, since this sign-in. */
+  meLoaded: boolean;
   reloadMe: () => Promise<void>;
+  /** Records locally that setup is done, once the server has it, even if GET /me then fails. */
+  noteSetupDone: () => void;
   signIn: () => Promise<SignInResult>;
   signOut: () => Promise<void>;
 };
@@ -42,9 +54,20 @@ export function AuthProvider({
   );
   const [state, setState] = useState<SessionState>(session.getState());
   const [me, setMe] = useState<Me | null>(null);
+  const [meLoaded, setMeLoaded] = useState(false);
+  // Counts session changes, so an answer from GET /me for an earlier session is dropped.
+  const generation = useRef(0);
 
   useEffect(() => {
-    const unsubscribe = session.subscribe(setState);
+    const unsubscribe = session.subscribe((next) => {
+      generation.current += 1;
+      setState(next);
+      if (next !== 'signedIn') {
+        // The next sign-in may be another account, so it starts over.
+        setMe(null);
+        setMeLoaded(false);
+      }
+    });
     if (session.getState() === 'loading') {
       void session.init();
     }
@@ -52,13 +75,26 @@ export function AuthProvider({
   }, [session]);
 
   // A 401 has already signed the person out. Other failures keep the last value.
-  const fetchMe = useCallback(
-    () => unwrap(api.GET('/api/v1/me')).then(setMe, () => undefined),
-    [api],
-  );
+  const fetchMe = useCallback(() => {
+    const asked = generation.current;
+    const current = () => generation.current === asked;
+    return unwrap(api.GET('/api/v1/me'))
+      .then(
+        (next) => {
+          if (current()) setMe(next);
+        },
+        () => undefined,
+      )
+      .finally(() => {
+        if (current()) setMeLoaded(true);
+      });
+  }, [api]);
   const reloadMe = useCallback(async () => {
     await fetchMe();
   }, [fetchMe]);
+  const noteSetupDone = useCallback(() => {
+    setMe((m) => (m && !m.setup_done ? { ...m, setup_done: true } : m));
+  }, []);
 
   useEffect(() => {
     if (state === 'signedIn') void fetchMe();
@@ -66,6 +102,7 @@ export function AuthProvider({
 
   // Never show the last account after signing out.
   const currentMe = state === 'signedIn' ? me : null;
+  const currentMeLoaded = state === 'signedIn' && meLoaded;
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -73,11 +110,13 @@ export function AuthProvider({
       session,
       api,
       me: currentMe,
+      meLoaded: currentMeLoaded,
       reloadMe,
+      noteSetupDone,
       signIn: () => runSignIn(session),
       signOut: () => session.signOut(),
     }),
-    [state, session, api, currentMe, reloadMe],
+    [state, session, api, currentMe, currentMeLoaded, reloadMe, noteSetupDone],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -215,6 +215,102 @@
         }
       }
     },
+    "/api/v1/setup": {
+      "get": {
+        "operationId": "setup_status",
+        "summary": "The first sign-in checklist",
+        "tags": [
+          "Account"
+        ],
+        "description": "Four steps (about you, a data source, phone health data, Claude), each done from what is stored.",
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "setup_update",
+        "summary": "Finish or skip the walkthrough, or hide its Home card",
+        "tags": [
+          "Account"
+        ],
+        "description": "Only sets, never clears: send `done` or `card_hidden` as true.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupUpdate"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid; message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/timezones": {
       "get": {
         "operationId": "timezones",
@@ -7917,6 +8013,11 @@
               }
             ],
             "title": "Terms Version"
+          },
+          "setup_done": {
+            "description": "Whether the first sign-in walkthrough was finished or skipped",
+            "title": "Setup Done",
+            "type": "boolean"
           }
         },
         "required": [
@@ -7934,7 +8035,8 @@
           "medication_list",
           "age",
           "has_api_key",
-          "terms_version"
+          "terms_version",
+          "setup_done"
         ],
         "title": "Me",
         "type": "object"
@@ -11715,6 +11817,103 @@
           "scheduled"
         ],
         "title": "ScheduleSuggestion",
+        "type": "object"
+      },
+      "SetupItem": {
+        "properties": {
+          "key": {
+            "enum": [
+              "profile",
+              "source",
+              "phone",
+              "claude"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "done": {
+            "title": "Done",
+            "type": "boolean"
+          },
+          "link": {
+            "description": "Where in the walkthrough this step is, e.g. setup/profile",
+            "title": "Link",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "done",
+          "link"
+        ],
+        "title": "SetupItem",
+        "type": "object"
+      },
+      "SetupStatus": {
+        "properties": {
+          "done": {
+            "description": "The walkthrough was finished or skipped",
+            "title": "Done",
+            "type": "boolean"
+          },
+          "card_hidden": {
+            "description": "The Home checklist card was dismissed",
+            "title": "Card Hidden",
+            "type": "boolean"
+          },
+          "items": {
+            "description": "The four steps in order, each done from what is already stored",
+            "items": {
+              "$ref": "#/components/schemas/SetupItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "done",
+          "card_hidden",
+          "items"
+        ],
+        "title": "SetupStatus",
+        "type": "object"
+      },
+      "SetupUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "done": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "true records the walkthrough as finished or skipped. It cannot be undone",
+            "title": "Done"
+          },
+          "card_hidden": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "true hides the Home checklist card. It cannot be undone",
+            "title": "Card Hidden"
+          }
+        },
+        "title": "SetupUpdate",
         "type": "object"
       },
       "SignUp": {

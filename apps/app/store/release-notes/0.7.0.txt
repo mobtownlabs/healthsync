@@ -1,1 +1,1 @@
-Home now opens on Today, 3 days and Week, with glucose, sleep, activity and meals each compared with your last 30 days. Tap a card to zoom into the hours and days behind it. Connections and uploads are under More.
+Home now opens on Today, 3 days and Week, with glucose, sleep, activity and meals each compared with your last 30 days. Tap a card to zoom into the hours and days behind it. Connections and uploads are under More. New accounts get a short setup that connects their data and Claude.

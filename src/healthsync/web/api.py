@@ -44,6 +44,7 @@ from healthsync import (
     queries,
     recent,
     schedules,
+    setup,
     tenancy,
     timefmt,
     uploads,
@@ -303,6 +304,7 @@ class Me(BaseModel):
     age: int | None
     has_api_key: bool = Field(description="Whether an Anthropic API key is saved (it is never sent back)")
     terms_version: str | None
+    setup_done: bool = Field(description="Whether the first sign-in walkthrough was finished or skipped")
 
 
 def _me(uid: int) -> dict:
@@ -312,7 +314,25 @@ def _me(uid: int) -> dict:
             "sex": user.sex or "", "birth_date": user.birth_date or "", "height_cm": user.height_cm or 0.0,
             "timezone": user.timezone or "UTC", "medications": user.medications or "", "drug_aliases": user.drug_aliases or "",
             "medication_list": prof.medication_list, "age": prof.age, "has_api_key": accounts.has_api_key(uid),
-            "terms_version": user.terms_version}
+            "terms_version": user.terms_version, "setup_done": user.setup_done_at is not None}
+
+
+class SetupItem(BaseModel):
+    key: Literal["profile", "source", "phone", "claude"]
+    title: str
+    done: bool
+    link: str = Field(description="Where in the walkthrough this step is, e.g. setup/profile")
+
+
+class SetupStatus(BaseModel):
+    done: bool = Field(description="The walkthrough was finished or skipped")
+    card_hidden: bool = Field(description="The Home checklist card was dismissed")
+    items: list[SetupItem] = Field(description="The four steps in order, each done from what is already stored")
+
+
+class SetupUpdate(Strict):
+    done: bool | None = Field(None, description="true records the walkthrough as finished or skipped. It cannot be undone")
+    card_hidden: bool | None = Field(None, description="true hides the Home checklist card. It cannot be undone")
 
 
 class ProfilePatch(Strict):
@@ -1004,6 +1024,22 @@ def revoke(uid, session):
 @endpoint("GET", "/me", summary="The signed-in account and profile", tag="Account", response=Me)
 def me(uid, session):
     return _me(uid)
+
+
+@endpoint("GET", "/setup", summary="The first sign-in checklist", tag="Account", response=SetupStatus)
+def setup_status(uid, session):
+    """Four steps (about you, a data source, phone health data, Claude), each done from what is stored."""
+    with session_scope() as s:
+        return setup.status(s, uid)
+
+
+@endpoint("POST", "/setup", summary="Finish or skip the walkthrough, or hide its Home card", tag="Account",
+          body=SetupUpdate, response=SetupStatus)
+def setup_update(uid, session, body: SetupUpdate):
+    """Only sets, never clears: send `done` or `card_hidden` as true."""
+    setup.mark(uid, done=bool(body.done), card_hidden=bool(body.card_hidden))
+    with session_scope() as s:
+        return setup.status(s, uid)
 
 
 @endpoint("GET", "/timezones", summary="Time zones the profile accepts", tag="Account", response=TimeZones)

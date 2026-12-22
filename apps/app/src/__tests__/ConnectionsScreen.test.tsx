@@ -7,7 +7,8 @@ import { AuthProvider } from '@/auth/AuthProvider';
 import { Session } from '@/auth/session';
 import { memoryBackend, TokenStore } from '@/auth/tokenStore';
 import { confirmAction } from '@/lib/confirm';
-import ConnectionsScreen, { stravaParams } from '@/screens/ConnectionsScreen';
+import { stravaParams } from '@/components/connections';
+import ConnectionsScreen from '@/screens/ConnectionsScreen';
 
 jest.mock('expo-router', () => ({
   router: { push: jest.fn() },

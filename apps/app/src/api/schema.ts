@@ -65,6 +65,30 @@ export interface paths {
         patch: operations["update_me"];
         trace?: never;
     };
+    "/api/v1/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The first sign-in checklist
+         * @description Four steps (about you, a data source, phone health data, Claude), each done from what is stored.
+         */
+        get: operations["setup_status"];
+        put?: never;
+        /**
+         * Finish or skip the walkthrough, or hide its Home card
+         * @description Only sets, never clears: send `done` or `card_hidden` as true.
+         */
+        post: operations["setup_update"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/timezones": {
         parameters: {
             query?: never;
@@ -2488,6 +2512,11 @@ export interface components {
             has_api_key: boolean;
             /** Terms Version */
             terms_version: string | null;
+            /**
+             * Setup Done
+             * @description Whether the first sign-in walkthrough was finished or skipped
+             */
+            setup_done: boolean;
         };
         /**
          * MealDay
@@ -3957,6 +3986,56 @@ export interface components {
              */
             scheduled: boolean;
         };
+        /** SetupItem */
+        SetupItem: {
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "profile" | "source" | "phone" | "claude";
+            /** Title */
+            title: string;
+            /** Done */
+            done: boolean;
+            /**
+             * Link
+             * @description Where in the walkthrough this step is, e.g. setup/profile
+             */
+            link: string;
+        };
+        /** SetupStatus */
+        SetupStatus: {
+            /**
+             * Done
+             * @description The walkthrough was finished or skipped
+             */
+            done: boolean;
+            /**
+             * Card Hidden
+             * @description The Home checklist card was dismissed
+             */
+            card_hidden: boolean;
+            /**
+             * Items
+             * @description The four steps in order, each done from what is already stored
+             */
+            items: components["schemas"]["SetupItem"][];
+        };
+        /** SetupUpdate */
+        SetupUpdate: {
+            /**
+             * Done
+             * @description true records the walkthrough as finished or skipped. It cannot be undone
+             * @default null
+             */
+            done: boolean | null;
+            /**
+             * Card Hidden
+             * @description true hides the Home checklist card. It cannot be undone
+             * @default null
+             */
+            card_hidden: boolean | null;
+        };
         /** SignUp */
         SignUp: {
             /**
@@ -4713,6 +4792,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description The request is not valid; message says why */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    setup_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupStatus"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    setup_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupStatus"];
                 };
             };
             /** @description The request is not valid; message says why */

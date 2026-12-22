@@ -1,9 +1,15 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { AppState, Dimensions, type AppStateStatus } from 'react-native';
+import { AppState, Dimensions, Platform, type AppStateStatus } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createApiClient } from '@/api/client';
-import type { DashboardWithHighlights, Highlights, RecentCard, RecentView } from '@/api/types';
+import type {
+  DashboardWithHighlights,
+  Highlights,
+  RecentCard,
+  RecentView,
+  SetupStatus,
+} from '@/api/types';
 import { AuthProvider } from '@/auth/AuthProvider';
 import { Session } from '@/auth/session';
 import { memoryBackend, TokenStore } from '@/auth/tokenStore';
@@ -243,6 +249,44 @@ const RECENT: Record<string, RecentView> = {
 
 let requested: string[] = [];
 
+type Tree = { props: Record<string, any>; children?: Tree[] };
+function findProp(node: Tree, prop: string): Tree | undefined {
+  if (node.props?.[prop]) return node;
+  for (const c of node.children ?? []) {
+    if (typeof c === 'object') {
+      const hit = findProp(c, prop);
+      if (hit) return hit;
+    }
+  }
+  return undefined;
+}
+function find(node: Tree, id: string): Tree | undefined {
+  if (node.props?.testID === id) return node;
+  for (const c of node.children ?? []) {
+    if (typeof c === 'object') {
+      const hit = find(c, id);
+      if (hit) return hit;
+    }
+  }
+  return undefined;
+}
+
+const SETUP: SetupStatus = {
+  done: true,
+  card_hidden: false,
+  items: [
+    { key: 'profile', title: 'Fill in your profile', done: true, link: 'setup/profile' },
+    { key: 'source', title: 'Connect a source', done: false, link: 'setup/source' },
+    { key: 'phone', title: 'Connect your phone', done: true, link: 'setup/source' },
+    { key: 'claude', title: 'Add healthsync to Claude', done: false, link: 'setup/claude' },
+  ],
+};
+/** What GET /api/v1/setup answers in a test, and the bodies posted to it. */
+let setupStatus: SetupStatus = SETUP;
+let setupPosts: unknown[] = [];
+let failSetupPost = false;
+let failSetupGet = false;
+
 function renderHome(
   body: unknown,
   recent: Record<string, RecentView> = RECENT,
@@ -254,6 +298,19 @@ function renderHome(
   const fetchFn = jest.fn(async (req: Request) => {
     const url = req.url;
     requested.push(url);
+    if (url.endsWith('/api/v1/setup')) {
+      if ((req.method === 'POST' && failSetupPost) || (req.method === 'GET' && failSetupGet)) {
+        return new Response(
+          JSON.stringify({ error: { code: 'invalid', message: 'Could not hide it.' } }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (req.method === 'POST') setupPosts.push(await req.json());
+      return new Response(JSON.stringify(setupStatus), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
     const win = new URL(url).searchParams.get('window') ?? '';
     if (url.includes('/api/v1/recent') && trouble.hang?.includes(win)) {
       return new Promise<Response>(() => {});
@@ -294,7 +351,137 @@ function renderHome(
 describe('HomeScreen', () => {
   beforeEach(() => {
     requested = [];
+    setupStatus = SETUP;
+    setupPosts = [];
+    failSetupPost = false;
+    failSetupGet = false;
     jest.requireMock('expo-router').router.push.mockClear();
+  });
+
+  describe('the setup card', () => {
+    const android = Platform.OS;
+    afterEach(() => {
+      Platform.OS = android;
+    });
+
+    it('is one line, "2 of 4 done", with a link to the first open item', async () => {
+      Platform.OS = 'android';
+      await renderHome(DASHBOARD);
+      expect(await screen.findByText('Finish setting up, 2 of 4 done')).toBeTruthy();
+      // Not a list of items.
+      expect(screen.queryByText('Add healthsync to Claude')).toBeNull();
+      await fireEvent.press(screen.getByText('Next, Connect a source'));
+      const { router } = jest.requireMock('expo-router');
+      expect(router.push).toHaveBeenCalledWith({
+        pathname: '/setup',
+        params: { step: 'source' },
+      });
+    });
+
+    it('says Continue when nothing is done yet, and leads to the first item', async () => {
+      setupStatus = { ...SETUP, items: SETUP.items.map((i) => ({ ...i, done: false })) };
+      await renderHome(DASHBOARD);
+      await fireEvent.press(await screen.findByText('Continue'));
+      const { router } = jest.requireMock('expo-router');
+      expect(router.push).toHaveBeenCalledWith({
+        pathname: '/setup',
+        params: { step: 'profile' },
+      });
+    });
+
+    it('sits below the summary and above the recent cards, and shows when done is true', async () => {
+      expect(SETUP.done).toBe(true);
+      await renderHome(DASHBOARD);
+      await screen.findByTestId('setup-card');
+      // The recent block reads summary, caption, setup card, then the cards.
+      const block = screen.toJSON() as unknown as Tree;
+      const recent = find(block, 'recent')!;
+      expect(recent.children![2]!.props.testID).toBe('setup-card');
+      expect(JSON.stringify(recent.children![0])).toContain('A calm start to the day.');
+      expect(JSON.stringify(recent.children![3])).toContain('recent-glucose');
+    });
+
+    it('skips the phone item off Android, and counts out of 3', async () => {
+      Platform.OS = 'ios';
+      setupStatus = {
+        ...SETUP,
+        items: SETUP.items.map((i) =>
+          i.key === 'phone' || i.key === 'source' ? { ...i, done: i.key === 'source' } : i,
+        ),
+      };
+      await renderHome(DASHBOARD);
+      expect(await screen.findByText('Finish setting up, 2 of 3 done')).toBeTruthy();
+      // The phone item is open but not shown, so the first open one is Claude.
+      expect(screen.getByText('Next, Add healthsync to Claude')).toBeTruthy();
+    });
+
+    it('stays with an error when Hide fails', async () => {
+      Platform.OS = 'android';
+      await renderHome(DASHBOARD);
+      failSetupPost = true;
+      await fireEvent.press(await screen.findByTestId('setup-hide'));
+      await flush();
+      expect(await screen.findByText('Could not hide it.')).toBeTruthy();
+      expect(screen.getByText('Finish setting up, 2 of 4 done')).toBeTruthy();
+    });
+
+    it('shows no card when /setup fails, and Home still works', async () => {
+      failSetupGet = true;
+      await renderHome(DASHBOARD);
+      expect(await screen.findByText('A calm start to the day.')).toBeTruthy();
+      expect(screen.queryByTestId('setup-card')).toBeNull();
+    });
+
+    it('reloads on pull to refresh', async () => {
+      await renderHome(DASHBOARD);
+      await screen.findByText('A calm start to the day.');
+      const before = requested.filter((u) => u.endsWith('/api/v1/setup')).length;
+      const scroll = findProp(screen.toJSON() as unknown as Tree, 'refreshControl')!;
+      await act(async () => {
+        await scroll.props.refreshControl.props.onRefresh();
+      });
+      await flush();
+      expect(requested.filter((u) => u.endsWith('/api/v1/setup')).length).toBe(before + 1);
+    });
+
+    it('hides for good: posts card_hidden and the card goes', async () => {
+      await renderHome(DASHBOARD);
+      await fireEvent.press(await screen.findByTestId('setup-hide'));
+      await flush();
+      expect(setupPosts).toEqual([{ card_hidden: true }]);
+      expect(screen.queryByText('Finish setting up')).toBeNull();
+    });
+
+    it('is absent when it was hidden', async () => {
+      setupStatus = { ...SETUP, card_hidden: true };
+      await renderHome(DASHBOARD);
+      await screen.findByText('A calm start to the day.');
+      expect(screen.queryByText('Finish setting up')).toBeNull();
+    });
+
+    it('is absent when every shown item is done', async () => {
+      Platform.OS = 'ios';
+      setupStatus = {
+        ...SETUP,
+        items: SETUP.items.map((i) => ({ ...i, done: i.key !== 'phone' })),
+      };
+      await renderHome(DASHBOARD);
+      await screen.findByText('A calm start to the day.');
+      expect(screen.queryByText('Finish setting up')).toBeNull();
+    });
+
+    it('reloads when Home comes back into view, even under a minute after loading', async () => {
+      Platform.OS = 'android';
+      await renderHome(DASHBOARD);
+      await screen.findByText('Finish setting up, 2 of 4 done');
+      setupStatus = {
+        ...SETUP,
+        items: SETUP.items.map((i) => (i.key === 'source' ? { ...i, done: true } : i)),
+      };
+      await refocus();
+      await flush();
+      expect(await screen.findByText('Finish setting up, 3 of 4 done')).toBeTruthy();
+    });
   });
 
   it('opens on Today with the four cards and the summary', async () => {

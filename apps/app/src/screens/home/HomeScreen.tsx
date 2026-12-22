@@ -3,7 +3,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { unwrap } from '@/api/client';
-import type { DashboardWithHighlights, NextDose, RecentView, RecentWindow } from '@/api/types';
+import type {
+  DashboardWithHighlights,
+  NextDose,
+  RecentView,
+  RecentWindow,
+  SetupStatus,
+} from '@/api/types';
 import { useApi } from '@/api/useApi';
 import { useAuth } from '@/auth/AuthProvider';
 import { DoseList } from '@/components/lists';
@@ -25,6 +31,7 @@ import { toLocalIso } from '@/timeline/window';
 
 import { HighlightTile } from './HighlightTile';
 import { RecentCard } from './RecentCard';
+import { cardVisible, SetupCard } from './SetupCard';
 import { WindowSwitch } from './WindowSwitch';
 
 /** Highlights the recent cards now cover. */
@@ -43,6 +50,10 @@ export function loadRecent(api: ReturnType<typeof useAuth>['api'], window: Recen
   ) as Promise<RecentView>;
 }
 
+export function loadSetup(api: ReturnType<typeof useAuth>['api']) {
+  return unwrap(api.GET('/api/v1/setup')) as Promise<SetupStatus>;
+}
+
 /** "Today, 1:40 pm." for Today, otherwise the span. */
 function captionFor(view: RecentView): string {
   const [, time = ''] = view.as_of.split('T');
@@ -59,6 +70,9 @@ export default function HomeScreen() {
   const wide = width >= WIDE_BREAKPOINT;
   const [windowKey, setWindowKey] = useState<RecentWindow>('today');
   const { data, error, loading, refreshing, reload } = useApi(loadDashboard);
+  const setup = useApi(loadSetup);
+  // Hiding the card hides it at once, before the next load says so.
+  const [hidden, setHidden] = useState(false);
   const recent = useApi((api) => loadRecent(api, windowKey), windowKey);
   // Keep the last answer on screen while another window loads.
   const [lastRecent, setLastRecent] = useState<RecentView | undefined>(undefined);
@@ -74,12 +88,16 @@ export default function HomeScreen() {
   useEffect(() => {
     if (recent.data) arrived.current = { asOf: recent.data.as_of, at: Date.now() };
   }, [recent.data]);
-  const reloads = useRef({ dashboard: reload, recent: recent.reload });
+  const reloads = useRef({ dashboard: reload, recent: recent.reload, setup: setup.reload });
   useEffect(() => {
-    reloads.current = { dashboard: reload, recent: recent.reload };
+    reloads.current = { dashboard: reload, recent: recent.reload, setup: setup.reload };
   });
-  /** Reload both, unless they arrived under a minute ago and `always` is not set. */
+  /**
+   * Reload the checklist every time, since it changes when someone connects something and comes
+   * back. Reload the other two unless they arrived under a minute ago and `always` is not set.
+   */
   const refresh = useCallback((always: boolean) => {
+    void reloads.current.setup();
     const last = arrived.current?.at;
     if (!always && last !== undefined && Date.now() - last < FRESH_MS) return;
     void reloads.current.dashboard();
@@ -124,6 +142,7 @@ export default function HomeScreen() {
       refreshing={refreshing || recent.refreshing}
       onRefresh={() => {
         void reload({ refreshing: true });
+        void setup.reload();
         void recent.reload({ refreshing: true });
       }}
     >
@@ -151,6 +170,9 @@ export default function HomeScreen() {
           <AppText variant="caption" tone="secondary">
             {captionFor(view)}
           </AppText>
+          {!hidden && cardVisible(setup.data) ? (
+            <SetupCard status={setup.data} onHidden={() => setHidden(true)} />
+          ) : null}
           <View style={styles.cards}>
             {view.cards.map((c) => (
               <RecentCard

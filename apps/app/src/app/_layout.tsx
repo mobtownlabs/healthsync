@@ -32,12 +32,15 @@ export default function RootLayout() {
 }
 
 function Navigation() {
-  const { state } = useAuth();
+  const { state, me, meLoaded } = useAuth();
   const theme = useTheme();
+  const signedIn = state === 'signedIn';
+  // Signed in, the account decides between Home and setup, so wait for it rather than flash Home.
+  const waiting = state === 'loading' || (signedIn && !meLoaded);
 
   useEffect(() => {
-    if (state !== 'loading') void SplashScreen.hideAsync().catch(() => undefined);
-  }, [state]);
+    if (!waiting) void SplashScreen.hideAsync().catch(() => undefined);
+  }, [waiting]);
 
   useHealthConnectAutoSync(state === 'signedIn');
 
@@ -54,15 +57,23 @@ function Navigation() {
     },
   };
 
-  if (state === 'loading') return null;
-  const signedIn = state === 'signedIn';
+  if (waiting) return null;
+  // A new account goes through setup first. When the account could not be read, Home it is.
+  const needsSetup = me?.setup_done === false;
 
   return (
     <ThemeProvider value={navTheme}>
       <StatusBar style={theme.scheme === 'dark' ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Protected guard={signedIn}>
+        <Stack.Protected guard={signedIn && !needsSetup}>
           <Stack.Screen name="(tabs)" />
+        </Stack.Protected>
+        <Stack.Protected guard={signedIn}>
+          <Stack.Screen name="setup" />
+          <Stack.Screen
+            name="setup-upload"
+            options={{ headerShown: true, title: 'Set up healthsync', headerBackTitle: 'Back' }}
+          />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="welcome" />
