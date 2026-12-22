@@ -239,6 +239,17 @@ decided.
 - **Local time throughout.** Timeline `start` and `end` are naive local wall-clock times, as
   readings are stored. The 31-day limit is counted in local calendar days. On a DST day the
   stored wall-clock times are drawn as stored.
+- **The timeline ends at the person's now, not the phone's.** Home passes its `as_of` (moved on by
+  the minutes since it arrived) as the `now` route param. The timeline keeps its gap from the device
+  clock for later visits, so a phone in another time zone still ends at the profile zone's now.
+  Without the param it uses the device clock.
+- **Home refreshes by itself.** It reloads the recent view and the dashboard when it comes back
+  into view, when the app returns to the foreground (both skipped if the last answer is under a
+  minute old) and as soon as a Health Connect sync finishes.
+- **Empty panels say why.** Hourly steps with none: "No hourly steps here. Garmin sends a daily
+  total, choose 7 days." Glucose with none: "No glucose readings in this period."
+- **Home warns only about connected sources**, using the Connections page's own test
+  (`connections.connected_sources`), read only when a source looks wrong.
 - **Speed.** `/recent` must answer within 1 second on the owner's production data, measured on the
   server before merge. No caching; if the phone step query is too slow, add an index on
   `phone_samples (user_id, type, day)` through Alembic if one is missing.

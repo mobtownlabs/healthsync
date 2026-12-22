@@ -1,5 +1,5 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -27,6 +27,7 @@ import {
   resolutionFor,
   startRange,
   toLocalIso,
+  zoneGap,
   type Card as CardKey,
   type Range,
   type Win,
@@ -70,9 +71,12 @@ type Loaded = { win: Win; data: Timeline };
  * is pressed, never ticking, or every check against what is loaded would ask again.
  */
 export default function TimelineScreen(props: { now?: number; chartWidth?: number }) {
-  const params = useLocalSearchParams<{ card?: string; window?: string }>();
+  const params = useLocalSearchParams<{ card?: string; window?: string; now?: string }>();
   const card = asCard(params.card);
   const from = asWindow(params.window);
+  // Home sends the server's local now, in the person's profile zone. Its gap from the device clock
+  // stays for later visits with the same param, so a phone in another zone still ends at their now.
+  const gap = useMemo(() => zoneGap(params.now, nowLocal()), [params.now]);
   // A tab screen stays mounted when Home opens it again, with other params or the same. Each visit
   // starts afresh: a new card or window, or coming back after leaving, gives a new key.
   const [visit, setVisit] = useState(0);
@@ -88,18 +92,29 @@ export default function TimelineScreen(props: { now?: number; chartWidth?: numbe
       };
     }, []),
   );
-  return <TimelineView key={`${card}/${from}/${visit}`} card={card} from={from} {...props} />;
+  return (
+    <TimelineView
+      key={`${card}/${from}/${params.now ?? ''}/${visit}`}
+      card={card}
+      from={from}
+      gap={gap}
+      {...props}
+    />
+  );
 }
 
 function TimelineView({
   card,
   from,
+  gap,
   now: fixedNow,
   chartWidth,
 }: {
   card: CardKey;
   /** The Home window the card was opened from. */
   from: 'today' | '3d' | '7d';
+  /** The server's local clock less the device's, in milliseconds. */
+  gap: number;
   now?: number;
   chartWidth?: number;
 }) {
@@ -107,7 +122,7 @@ function TimelineView({
   const api = useApiClient();
   const theme = useTheme();
 
-  const [now, setNow] = useState(() => fixedNow ?? nowLocal());
+  const [now, setNow] = useState(() => fixedNow ?? nowLocal() + gap);
   const [range, setRange] = useState<Range | null>(() => startRange(card, from));
   const [win, setWin] = useState<Win>(() => rangeWindow(range ?? '24h', now));
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -151,7 +166,7 @@ function TimelineView({
   }, [win, now, loaded, load]);
 
   const pick = (r: Range) => {
-    const at = fixedNow ?? nowLocal();
+    const at = fixedNow ?? nowLocal() + gap;
     setNow(at);
     setRange(r);
     setWin(rangeWindow(r, at));

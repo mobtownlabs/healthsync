@@ -486,6 +486,9 @@ function GlucosePanel({
         })}
         <XAxis f={f} y={H - 4} palette={palette} />
       </Plot>
+      {pts.length ? null : (
+        <EmptyNote f={f} top={PAD_TOP} bottom={bottom} text="No glucose readings in this period." />
+      )}
       {meals.map((m) => (
         <Pressable
           key={m.id}
@@ -572,50 +575,84 @@ function StepsPanel({
     }
   }
   return (
-    <Plot
-      width={f.left + f.plotW + f.right}
-      height={H}
-      label={`Steps each ${daily ? 'day' : 'hour'}, ${bars.length} shown`}
-      tip={tip}
-      onPointer={setPointer}
-      overlay={overlay}
-      testID="timeline-steps"
+    <View>
+      <Plot
+        width={f.left + f.plotW + f.right}
+        height={H}
+        label={`Steps each ${daily ? 'day' : 'hour'}, ${bars.length} shown`}
+        tip={tip}
+        onPointer={setPointer}
+        overlay={overlay}
+        testID="timeline-steps"
+      >
+        <SpanBands
+          f={f}
+          top={top}
+          bottom={bottom}
+          items={workouts}
+          color={palette.workout}
+          opacity={0.2}
+          prefix="workout-steps"
+          labels={axis}
+          palette={palette}
+        />
+        <YGrid f={f} ticks={[max]} sy={sy} palette={palette} format={compact} />
+        {bars.map((b) => {
+          const x0 = Math.max(sx(b.start), f.left) + 1;
+          const x1 = Math.min(sx(b.end), f.left + f.plotW) - 1;
+          if (x1 <= x0 || b.n <= 0) return null;
+          const h = bottom - sy(b.n);
+          const r = Math.min(4, (x1 - x0) / 2, h);
+          return (
+            <G key={b.start}>
+              <Rect x={x0} y={sy(b.n)} width={x1 - x0} height={h} rx={r} fill={palette.series} />
+              {/* Square at the baseline: only the top corners are rounded. */}
+              <Rect
+                x={x0}
+                y={bottom - Math.min(r, h)}
+                width={x1 - x0}
+                height={Math.min(r, h)}
+                fill={palette.series}
+              />
+            </G>
+          );
+        })}
+        <Line x1={f.left} x2={f.left + f.plotW} y1={bottom} y2={bottom} stroke={palette.grid} />
+        {axis ? <XAxis f={f} y={H - 4} palette={palette} /> : null}
+      </Plot>
+      {bars.length || daily ? null : (
+        <EmptyNote
+          f={f}
+          top={top}
+          bottom={bottom}
+          text="No hourly steps here. Garmin sends a daily total, choose 7 days."
+        />
+      )}
+    </View>
+  );
+}
+
+/** Says why a panel is empty, so a blank never reads as zero. Over the plot, never in the way of a touch. */
+function EmptyNote({
+  f,
+  top,
+  bottom,
+  text,
+}: {
+  f: Frame;
+  top: number;
+  bottom: number;
+  text: string;
+}) {
+  return (
+    <View
+      pointerEvents="none"
+      style={[styles.empty, { left: f.left, width: f.plotW, top, height: bottom - top }]}
     >
-      <SpanBands
-        f={f}
-        top={top}
-        bottom={bottom}
-        items={workouts}
-        color={palette.workout}
-        opacity={0.2}
-        prefix="workout-steps"
-        labels={axis}
-        palette={palette}
-      />
-      <YGrid f={f} ticks={[max]} sy={sy} palette={palette} format={compact} />
-      {bars.map((b) => {
-        const x0 = Math.max(sx(b.start), f.left) + 1;
-        const x1 = Math.min(sx(b.end), f.left + f.plotW) - 1;
-        if (x1 <= x0 || b.n <= 0) return null;
-        const h = bottom - sy(b.n);
-        const r = Math.min(4, (x1 - x0) / 2, h);
-        return (
-          <G key={b.start}>
-            <Rect x={x0} y={sy(b.n)} width={x1 - x0} height={h} rx={r} fill={palette.series} />
-            {/* Square at the baseline: only the top corners are rounded. */}
-            <Rect
-              x={x0}
-              y={bottom - Math.min(r, h)}
-              width={x1 - x0}
-              height={Math.min(r, h)}
-              fill={palette.series}
-            />
-          </G>
-        );
-      })}
-      <Line x1={f.left} x2={f.left + f.plotW} y1={bottom} y2={bottom} stroke={palette.grid} />
-      {axis ? <XAxis f={f} y={H - 4} palette={palette} /> : null}
-    </Plot>
+      <AppText variant="small" tone="secondary" style={styles.emptyText}>
+        {text}
+      </AppText>
+    </View>
   );
 }
 
@@ -892,4 +929,11 @@ const styles = StyleSheet.create({
   chart: { gap: space.xs },
   panels: { gap: space.xs },
   mealHit: { position: 'absolute', width: 32, height: 32 },
+  empty: {
+    position: 'absolute',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: space.sm,
+  },
+  emptyText: { textAlign: 'center' },
 });

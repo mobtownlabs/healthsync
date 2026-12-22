@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { AppState, type AppStateStatus } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createApiClient } from '@/api/client';
@@ -8,13 +9,61 @@ import { Session } from '@/auth/session';
 import { memoryBackend, TokenStore } from '@/auth/tokenStore';
 import HomeScreen from '@/screens/home/HomeScreen';
 
+/** The screen's latest focus effect and its cleanup, to play leaving and coming back. */
+const mockFocus: { effect?: () => void | (() => void); cleanup?: void | (() => void) } = {};
+
 jest.mock('expo-router', () => {
   const { Text } = jest.requireActual('react-native');
+  const { useEffect } = jest.requireActual('react');
   return {
     Link: ({ children }: { children: React.ReactNode }) => <Text>{children}</Text>,
     router: { push: jest.fn() },
+    useFocusEffect: (effect: () => void | (() => void)) => {
+      useEffect(() => {
+        mockFocus.effect = effect;
+        mockFocus.cleanup = effect();
+        return () => {
+          if (typeof mockFocus.cleanup === 'function') mockFocus.cleanup();
+        };
+      }, [effect]);
+    },
   };
 });
+
+/** Health Connect's live state, which a test can move from running to finished. */
+const mockLive = {
+  state: { running: false, sent: 0, sending: null, version: 0 },
+  listeners: new Set<() => void>(),
+  set(running: boolean) {
+    this.state = { ...this.state, running, version: this.state.version + 1 };
+    for (const l of this.listeners) l();
+  },
+};
+
+jest.mock('@/health/hooks', () => {
+  const { useSyncExternalStore } = jest.requireActual('react');
+  return {
+    useHealthConnectLive: () =>
+      useSyncExternalStore(
+        (l: () => void) => {
+          mockLive.listeners.add(l);
+          return () => mockLive.listeners.delete(l);
+        },
+        () => mockLive.state,
+      ),
+  };
+});
+
+/** Leave Home (another tab) and come back to it. */
+const refocus = () =>
+  act(() => {
+    if (typeof mockFocus.cleanup === 'function') mockFocus.cleanup();
+    mockFocus.cleanup = mockFocus.effect?.();
+  });
+
+const recentCalls = () => requested.filter((u) => u.includes('/recent')).length;
+const dashboardCalls = () => requested.filter((u) => u.endsWith('/dashboard')).length;
+const flush = () => act(() => new Promise((r) => setTimeout(r, 0)));
 
 // All made-up data.
 const DASHBOARD: DashboardWithHighlights = {
@@ -292,8 +341,93 @@ describe('HomeScreen', () => {
     const { router } = jest.requireMock('expo-router');
     expect(router.push).toHaveBeenCalledWith({
       pathname: '/timeline/[card]',
-      params: { card: 'glucose', window: 'today' },
+      params: { card: 'glucose', window: 'today', now: '2026-12-05T13:40' },
     });
+  });
+
+  it("sends the server's now moved on by the time since it loaded", async () => {
+    const clock = jest.spyOn(Date, 'now');
+    const t0 = Date.UTC(2026, 11, 5, 18, 40);
+    clock.mockReturnValue(t0);
+    try {
+      await renderHome(DASHBOARD);
+      const card = await screen.findByTestId('recent-glucose');
+      clock.mockReturnValue(t0 + 5 * 60_000 + 20_000);
+      await fireEvent.press(card);
+      const { router } = jest.requireMock('expo-router');
+      expect(router.push).toHaveBeenLastCalledWith({
+        pathname: '/timeline/[card]',
+        params: { card: 'glucose', window: 'today', now: '2026-12-05T13:45' },
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('reloads when Home comes back into view, unless it loaded under a minute ago', async () => {
+    const clock = jest.spyOn(Date, 'now');
+    const t0 = Date.UTC(2026, 11, 5, 18, 40);
+    clock.mockReturnValue(t0);
+    try {
+      await renderHome(DASHBOARD);
+      await screen.findByText('A calm start to the day.');
+      await flush();
+      const [recent, dash] = [recentCalls(), dashboardCalls()];
+      expect(recent).toBe(1); // the first focus does not load twice
+      clock.mockReturnValue(t0 + 30_000);
+      await refocus();
+      await flush();
+      expect(recentCalls()).toBe(recent);
+      clock.mockReturnValue(t0 + 61_000);
+      await refocus();
+      await flush();
+      expect(recentCalls()).toBe(recent + 1);
+      expect(dashboardCalls()).toBe(dash + 1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('reloads when the app comes back to the foreground', async () => {
+    const handlers: ((s: AppStateStatus) => void)[] = [];
+    const original = AppState.addEventListener;
+    AppState.addEventListener = ((_: string, h: (s: AppStateStatus) => void) => {
+      handlers.push(h);
+      return { remove: () => {} };
+    }) as never;
+    const clock = jest.spyOn(Date, 'now');
+    const t0 = Date.UTC(2026, 11, 5, 18, 40);
+    clock.mockReturnValue(t0);
+    try {
+      await renderHome(DASHBOARD);
+      await screen.findByText('A calm start to the day.');
+      await flush();
+      const before = recentCalls();
+      clock.mockReturnValue(t0 + 10 * 60_000);
+      await act(() => handlers.forEach((h) => h('background')));
+      await flush();
+      expect(recentCalls()).toBe(before);
+      await act(() => handlers.forEach((h) => h('active')));
+      await flush();
+      expect(recentCalls()).toBe(before + 1);
+    } finally {
+      AppState.addEventListener = original;
+      clock.mockRestore();
+    }
+  });
+
+  it('reloads as soon as a Health Connect sync finishes', async () => {
+    await renderHome(DASHBOARD);
+    await screen.findByText('A calm start to the day.');
+    await flush();
+    const before = recentCalls();
+    await act(() => mockLive.set(true));
+    await flush();
+    expect(recentCalls()).toBe(before);
+    await act(() => mockLive.set(false));
+    await flush();
+    expect(recentCalls()).toBe(before + 1);
+    expect(dashboardCalls()).toBeGreaterThan(1);
   });
 
   it('writes each verdict in words with an arrow', async () => {
@@ -402,7 +536,7 @@ describe('HomeScreen', () => {
     const { router } = jest.requireMock('expo-router');
     expect(router.push).toHaveBeenCalledWith({
       pathname: '/timeline/[card]',
-      params: { card: 'glucose', window: 'today' },
+      params: { card: 'glucose', window: 'today', now: '2026-12-05T13:40' },
     });
   });
 

@@ -95,6 +95,16 @@ export function toLocalIso(ms: number): string {
   return new Date(ms).toISOString().slice(0, 16);
 }
 
+/**
+ * How far the server's local clock is from the device's, from Home's `as_of` ("2026-12-21T10:40")
+ * and the device's local time then. When travelling, the phone's zone and the profile's differ.
+ * 0 when Home sent no time.
+ */
+export function zoneGap(asOf: string | undefined, deviceNow: number): number {
+  const at = asOf ? Date.parse(`${asOf.slice(0, 16)}Z`) : NaN;
+  return Number.isNaN(at) ? 0 : at - deviceNow;
+}
+
 /** The device's local wall time to the minute, as epoch milliseconds read as UTC. */
 export function nowLocal(): number {
   const local = Date.now() - new Date().getTimezoneOffset() * 60_000;

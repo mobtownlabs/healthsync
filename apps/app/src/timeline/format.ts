@@ -62,8 +62,8 @@ export function timeTicks(lo: number, hi: number, width: number, room = 70): Tic
   return ticks;
 }
 
-/** "7 h 24 m". */
+/** "7 h 24 m" or "7 h 4 m", as the server writes it. */
 export function hoursText(hours: number): string {
   const total = Math.round(hours * 60);
-  return `${Math.floor(total / 60)} h ${String(total % 60).padStart(2, '0')} m`;
+  return `${Math.floor(total / 60)} h ${total % 60} m`;
 }

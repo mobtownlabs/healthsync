@@ -1,6 +1,6 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
-import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { unwrap } from '@/api/client';
 import type { DashboardWithHighlights, NextDose, RecentView, RecentWindow } from '@/api/types';
@@ -17,9 +17,11 @@ import {
   SectionHeader,
   StatusLight,
 } from '@/components/ui';
+import { useHealthConnectLive } from '@/health/hooks';
 import { STATE_LEVEL, STATE_WORDS } from '@/lib/countdown';
 import { WIDE_BREAKPOINT } from '@/navigation/tabs';
 import { space, useTheme } from '@/theme';
+import { toLocalIso } from '@/timeline/window';
 
 import { HighlightTile } from './HighlightTile';
 import { RecentCard } from './RecentCard';
@@ -27,6 +29,9 @@ import { WindowSwitch } from './WindowSwitch';
 
 /** Highlights the recent cards now cover. */
 const MOVED = ['tir', 'sleep', 'steps'];
+
+/** Coming back to Home or to the app reloads, unless the last answer is younger than this. */
+const FRESH_MS = 60_000;
 
 export function loadDashboard(api: ReturnType<typeof useAuth>['api']) {
   return unwrap(api.GET('/api/v1/dashboard')) as Promise<DashboardWithHighlights>;
@@ -62,6 +67,54 @@ export default function HomeScreen() {
   const view = recent.data ?? (recent.error ? undefined : lastRecent);
   const switching = !recent.data && !!view;
   const greeting = me?.name ? `Hello, ${me.name.split(' ')[0]}` : 'Home';
+
+  // When the recent view last arrived, by the device clock, to skip a reload that would repeat it
+  // and to move the server's as_of on by the time since.
+  const arrived = useRef<{ asOf: string; at: number } | null>(null);
+  useEffect(() => {
+    if (recent.data) arrived.current = { asOf: recent.data.as_of, at: Date.now() };
+  }, [recent.data]);
+  const reloads = useRef({ dashboard: reload, recent: recent.reload });
+  useEffect(() => {
+    reloads.current = { dashboard: reload, recent: recent.reload };
+  });
+  /** Reload both, unless they arrived under a minute ago and `always` is not set. */
+  const refresh = useCallback((always: boolean) => {
+    const last = arrived.current?.at;
+    if (!always && last !== undefined && Date.now() - last < FRESH_MS) return;
+    void reloads.current.dashboard();
+    void reloads.current.recent();
+  }, []);
+
+  // Home stays mounted behind the other tabs, so reload when it comes back into view (not on the
+  // first focus, which the mount already loads), when the app comes back to the foreground, and
+  // when a Health Connect sync has just sent new data.
+  const focused = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (focused.current) refresh(false);
+      focused.current = true;
+    }, [refresh]),
+  );
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') refresh(false);
+    });
+    return () => sub.remove();
+  }, [refresh]);
+  const { running: syncing } = useHealthConnectLive();
+  const wasSyncing = useRef(syncing);
+  useEffect(() => {
+    if (wasSyncing.current && !syncing) refresh(true);
+    wasSyncing.current = syncing;
+  }, [syncing, refresh]);
+
+  /** The server's local now: as_of moved on by the minutes since it arrived. */
+  const serverNow = useCallback((asOf: string) => {
+    const got = arrived.current;
+    const since = got && got.asOf === asOf ? Math.max(0, Date.now() - got.at) : 0;
+    return toLocalIso(Date.parse(`${asOf}Z`) + Math.floor(since / 60_000) * 60_000);
+  }, []);
   const others = (data?.highlights?.metrics ?? []).filter((m) => !MOVED.includes(m.key));
 
   return (
@@ -100,7 +153,13 @@ export default function HomeScreen() {
           </AppText>
           <View style={styles.cards}>
             {view.cards.map((c) => (
-              <RecentCard key={c.key} card={c} window={view.window} wide={wide} />
+              <RecentCard
+                key={c.key}
+                card={c}
+                window={view.window}
+                wide={wide}
+                now={() => serverNow(view.as_of)}
+              />
             ))}
           </View>
           {view.warning ? (

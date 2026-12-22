@@ -1,4 +1,5 @@
 import { parseDay, DAY_MS } from '@/charts/scale';
+import { hoursText } from '@/timeline/format';
 import {
   RANGE_MS,
   clampWindow,
@@ -13,6 +14,13 @@ import {
 
 const HOUR = 36e5;
 const NOW = Date.UTC(2026, 11, 21, 13, 40);
+
+describe('hours text', () => {
+  it('writes minutes as the server does, without a leading zero', () => {
+    expect(hoursText(7 + 4 / 60)).toBe('7 h 4 m');
+    expect(hoursText(6.5)).toBe('6 h 30 m');
+  });
+});
 
 describe('timeline window', () => {
   it('writes local ISO minutes that round trip with parseDay', () => {

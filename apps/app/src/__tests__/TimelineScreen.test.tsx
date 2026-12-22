@@ -13,7 +13,7 @@ import { chartTextSize } from '@/charts/palette';
 import TimelineScreen from '@/screens/TimelineScreen';
 import { chartFrame } from '@/timeline/TimeChart';
 
-let mockParams: { card?: string; window?: string } = {};
+let mockParams: { card?: string; window?: string; now?: string } = {};
 /** The screen's latest focus effect and its cleanup, to play leaving and coming back. */
 const mockFocus: { effect?: () => void | (() => void); cleanup?: void | (() => void) } = {};
 
@@ -105,8 +105,13 @@ let requested: URL[] = [];
 let extraLayers: Partial<Timeline> = {};
 let now = NOW;
 
-async function renderTimeline(card: string, window = 'today') {
-  mockParams = { card, window };
+async function renderTimeline(
+  card: string,
+  window = 'today',
+  /** Home's now, the server's local time, as a route param. Without it the test fixes `now`. */
+  homeNow?: string,
+) {
+  mockParams = homeNow ? { card, window, now: homeNow } : { card, window };
   const store = new TokenStore(memoryBackend());
   const session = new Session(store, 'http://test.invalid');
   const fetchFn = jest.fn(async (req: Request) => {
@@ -135,7 +140,7 @@ async function renderTimeline(card: string, window = 'today') {
         }}
       >
         <AuthProvider session={session} api={api}>
-          <TimelineScreen now={now} chartWidth={WIDTH} />
+          <TimelineScreen now={homeNow ? undefined : now} chartWidth={WIDTH} />
         </AuthProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
@@ -143,8 +148,10 @@ async function renderTimeline(card: string, window = 'today') {
   await render(tree());
   /** Render again, as the router does when the same screen gets new params. */
   return {
-    rerender: (card2: string, window2 = 'today') => {
-      mockParams = { card: card2, window: window2 };
+    rerender: (card2: string, window2 = 'today', homeNow2?: string) => {
+      mockParams = homeNow2
+        ? { card: card2, window: window2, now: homeNow2 }
+        : { card: card2, window: window2 };
       return screen.rerender(tree());
     },
   };
@@ -411,6 +418,53 @@ describe('TimelineScreen', () => {
     expect(
       within(screen.getByTestId('timeline-steps')).queryByTestId('time-axis', axis),
     ).toBeNull();
+  });
+
+  it("ends at the server's now from Home, not the device clock", async () => {
+    // The phone reads 1:40 pm, the person's home zone 10:40 am.
+    const device = jest
+      .spyOn(Date, 'now')
+      .mockReturnValue(NOW + new Date().getTimezoneOffset() * MIN);
+    try {
+      const view = await renderTimeline('glucose', 'today', '2026-12-21T10:40');
+      await screen.findByTestId('timeline-glucose');
+      expect(requested[0]!.searchParams.get('end')).toBe('2026-12-21T10:40');
+      // An hour later the person comes back to the screen: the same gap, an hour on.
+      device.mockReturnValue(NOW + HOUR + new Date().getTimezoneOffset() * MIN);
+      await refocus();
+      await settle();
+      expect(requested[requested.length - 1]!.searchParams.get('end')).toBe('2026-12-21T11:40');
+      // Opened again from Home with a fresh now.
+      await view.rerender('glucose', 'today', '2026-12-21T12:05');
+      await settle();
+      expect(requested[requested.length - 1]!.searchParams.get('end')).toBe('2026-12-21T12:05');
+    } finally {
+      device.mockRestore();
+    }
+  });
+
+  it('says why the steps panel is empty at hourly detail', async () => {
+    extraLayers = { steps: [] };
+    await renderTimeline('activity', 'today');
+    await screen.findByTestId('timeline-steps');
+    expect(
+      screen.getByText('No hourly steps here. Garmin sends a daily total, choose 7 days.'),
+    ).toBeTruthy();
+  });
+
+  it('says when there is no glucose in the window', async () => {
+    extraLayers = { glucose: [] };
+    await renderTimeline('glucose', 'today');
+    await screen.findByTestId('timeline-glucose');
+    expect(screen.getByText('No glucose readings in this period.')).toBeTruthy();
+    expect(screen.queryByText(/No hourly steps here/)).toBeNull();
+  });
+
+  it('has no empty notes when there is data', async () => {
+    await renderTimeline('glucose', 'today');
+    await screen.findByTestId('timeline-glucose');
+    expect(screen.queryByText('No glucose readings in this period.')).toBeNull();
+    expect(screen.queryByText(/No hourly steps here/)).toBeNull();
   });
 
   it('back goes Home', async () => {

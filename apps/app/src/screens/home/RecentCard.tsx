@@ -31,9 +31,12 @@ export function RecentCard({
   card,
   window,
   wide,
+  now,
 }: {
   card: Card;
   window: RecentWindow;
+  /** The server's local now ("2026-12-21T13:40") when the card is opened, for the timeline. */
+  now: () => string;
   /** Two cards to a row. */
   wide?: boolean;
 }) {
@@ -51,7 +54,7 @@ export function RecentCard({
     .filter(Boolean)
     .join(', ');
   const open = () =>
-    router.push({ pathname: '/timeline/[card]', params: { card: card.key, window } });
+    router.push({ pathname: '/timeline/[card]', params: { card: card.key, window, now: now() } });
   return (
     <Pressable
       testID={`recent-${card.key}`}
