@@ -10,7 +10,7 @@ healthsync holds health data, so signing in should not rest on a password that c
 - A Passkeys page on the server where a person adds, names, lists and removes passkeys. The app's Profile opens it in the same secure browser session it uses for sign-in; the website's Profile links to it.
 - After a password sign-in with no passkey yet, an offer to add one, which can be skipped.
 - A per-person switch to turn off password sign-in once they have at least one passkey.
-- Email when a passkey is added or removed.
+- Email when a passkey is added or removed, when a reset link is used, and when an admin changes someone's sign-in.
 - Recovery by the existing emailed reset link, tightened: one use (already true), a shorter life, it ends every other sign-in (already true), and after a reset the person can add a new passkey.
 
 ## Non-goals
@@ -50,6 +50,11 @@ healthsync holds health data, so signing in should not rest on a password that c
 - **App.** Profile gets a Passkeys row that opens the Passkeys page through the app's existing browser sign-in session, then returns to Profile. Nothing else in the app changes.
 - **Reset.** The reset page, after a new password is set (or with password sign-in off, after confirming), offers to add a passkey.
 
+## Owner decisions
+
+- **A reset keeps the person's passkeys.** Using the emailed reset link signs out every other browser and app sign-in (as today) and leaves passkeys in place, so a real lost-phone recovery costs nothing. When a reset is used, an email says so, so a reset the person did not ask for is noticed.
+- **Admins can help someone who is locked out (for now; may change later).** On the Admin page an owner or admin can remove a person's passkeys and turn that person's password sign-in back on. Each action is written to the account log with who did it, and the person gets an email. An admin never sees or adds a passkey for someone else, and the person still signs in themselves (by password or reset link).
+
 ## Builder calls (settled in review, marked as my calls)
 
 - **Opening the Passkeys page from the app.** The app holds a bearer token, but its browser sheet has no web session. The app asks `POST /api/v1/passkeys/session` for a single-use link valid for 2 minutes and bound to the user, and opens it in the sheet. The link starts a short web session for the Passkeys page only.
@@ -64,7 +69,7 @@ healthsync holds health data, so signing in should not rest on a password that c
 
 ## Testing
 
-- Server tests with a software authenticator: registration and sign-in on both pages, a wrong origin or relying party refused, a replayed challenge refused, a sign count going backwards refused, another user's credential refused, throttling counts passkey failures, password refused when switched off, the reset link still recovers, emails sent on add and remove, `run_sql` cannot read `passkeys`, and the migration matches the models.
+- Server tests with a software authenticator: registration and sign-in on both pages, a reset keeping passkeys and sending its notice, an admin removing passkeys and turning password sign-in back on (logged and emailed, members refused), a wrong origin or relying party refused, a replayed challenge refused, a sign count going backwards refused, another user's credential refused, throttling counts passkey failures, password refused when switched off, the reset link still recovers, emails sent on add and remove, `run_sql` cannot read `passkeys`, and the migration matches the models.
 - The Android emulator and iPhone simulator tests add a passkey and sign in with it (both simulators support passkeys with an enrolled test biometric).
 - The owner adds a passkey on their own phones through TestFlight and Play internal testing.
 
