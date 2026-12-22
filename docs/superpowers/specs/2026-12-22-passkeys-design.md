@@ -50,6 +50,18 @@ healthsync holds health data, so signing in should not rest on a password that c
 - **App.** Profile gets a Passkeys row that opens the Passkeys page through the app's existing browser sign-in session, then returns to Profile. Nothing else in the app changes.
 - **Reset.** The reset page, after a new password is set (or with password sign-in off, after confirming), offers to add a passkey.
 
+## Builder calls (settled in review, marked as my calls)
+
+- **Opening the Passkeys page from the app.** The app holds a bearer token, but its browser sheet has no web session. The app asks `POST /api/v1/passkeys/session` for a single-use link valid for 2 minutes and bound to the user, and opens it in the sheet. The link starts a short web session for the Passkeys page only.
+- **`/mcp-login`.** Passkey challenges are bound to the OAuth `request` id, and success completes the authorization as a password sign-in does. With no email typed, failures are throttled per IP and per credential id.
+- **WebAuthn settings.** User verification required, no attestation, synced and device-bound passkeys both allowed, relying party ID from `PUBLIC_URL` (`localhost` in development and the emulator and simulator tests).
+- **Sign count.** Refused as a replay only when the stored count is non-zero and the new one is not higher, because synced passkeys report 0.
+- **Not now.** Stored on `users` (`passkey_offer_hidden_at`), not a cookie, because the app's sheet keeps no cookies.
+- **No email sender configured.** The add and remove emails are skipped and the page says so.
+- **Website session.** A passkey sign-in on the website lasts as long as a password one; changing the password sign-in switch bumps `password_version`, which signs out other browsers.
+- **Export and deletion.** Account export lists passkeys (names and dates, not keys) and account deletion removes them.
+- **Claude's connector.** `/mcp-login` offers the passkey and, unless switched off, the password, the same as the website.
+
 ## Testing
 
 - Server tests with a software authenticator: registration and sign-in on both pages, a wrong origin or relying party refused, a replayed challenge refused, a sign count going backwards refused, another user's credential refused, throttling counts passkey failures, password refused when switched off, the reset link still recovers, emails sent on add and remove, `run_sql` cannot read `passkeys`, and the migration matches the models.
