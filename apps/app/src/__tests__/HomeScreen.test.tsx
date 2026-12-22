@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, Dimensions, type AppStateStatus } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { createApiClient } from '@/api/client';
@@ -318,11 +318,31 @@ describe('HomeScreen', () => {
     expect(screen.getAllByTestId('sparkline', { includeHiddenElements: true })).toHaveLength(1);
   });
 
-  it('keeps every value on one line and stretches the sparkline to the card', async () => {
+  it('lays the cells in one row when they fit and two columns when they do not', async () => {
+    const window = Dimensions.get('window');
+    Dimensions.set({ window: { ...window, fontScale: 1 }, screen: Dimensions.get('screen') });
     await renderHome(DASHBOARD);
     await screen.findByText('96%');
-    expect(screen.getByText('96%').props.numberOfLines).toBe(1);
-    expect(screen.getByText('96%').props.adjustsFontSizeToFit).toBe(true);
+    const layout = (width: number) => ({
+      nativeEvent: { layout: { width, height: 80, x: 0, y: 0 } },
+    });
+    const widthOf = () =>
+      Math.round(
+        (
+          screen.getByTestId('recent-glucose-cell-0').props.style.flat(2) as { width?: number }[]
+        ).find((x) => x && x.width !== undefined)!.width!,
+      );
+    await fireEvent(screen.getByTestId('recent-glucose-cells'), 'layout', layout(600));
+    expect(widthOf()).toBe(Math.round((600 - 8 * 3) / 4));
+    await fireEvent(screen.getByTestId('recent-glucose-cells'), 'layout', layout(240));
+    expect(widthOf()).toBe(116);
+    expect(screen.getByText('96%').props.numberOfLines).toBeUndefined();
+    Dimensions.set({ window, screen: Dimensions.get('screen') });
+  });
+
+  it('stretches the sparkline to the card', async () => {
+    await renderHome(DASHBOARD);
+    await screen.findByText('96%');
     expect(screen.queryByTestId('sparkline', { includeHiddenElements: true })).toBeNull();
     await fireEvent(screen.getByTestId('recent-glucose-spark'), 'layout', {
       nativeEvent: { layout: { width: 301.6, height: 36, x: 0, y: 0 } },

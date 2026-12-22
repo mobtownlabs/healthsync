@@ -1,10 +1,10 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import type { RecentCard as Card, RecentWindow } from '@/api/types';
 import { AppText, Sparkline } from '@/components/ui';
-import { radius, space, status, useTheme } from '@/theme';
+import { radius, space, status, type, useTheme } from '@/theme';
 
 const ARROWS: Record<NonNullable<Card['verdict']>, string> = {
   better: '▲',
@@ -21,6 +21,31 @@ const COLORS: Record<NonNullable<Card['verdict']>, string | null> = {
   more: null,
   less: null,
 };
+
+/** Average glyph width as a share of the font size, with room to spare (bold digits and letters). */
+const GLYPH = 0.62;
+const CELL_PAD = (space.sm + 1) * 2;
+
+/**
+ * One row when every cell is wide enough for its longest value and label at the current text size,
+ * otherwise two columns. Values are never cut short.
+ */
+export function cellColumns(
+  width: number,
+  cells: Pick<Card['cells'][number], 'label' | 'display'>[],
+  fontScale: number,
+): number {
+  const n = cells.length;
+  if (n <= 2 || width <= 0) return Math.min(n, 2) || 1;
+  const widest = Math.max(
+    ...cells.map(
+      (c) =>
+        Math.max(c.display.length * type.body, c.label.length * type.caption) * GLYPH * fontScale,
+    ),
+  );
+  const each = (width - space.sm * (n - 1)) / n - CELL_PAD;
+  return each >= widest ? n : 2;
+}
 
 /** "▲ better", "▼ less than usual". The words always show, so colour is never the only signal. */
 export function verdictLabel(card: Pick<Card, 'verdict' | 'verdict_text'>): string | null {
@@ -43,6 +68,10 @@ export function RecentCard({
 }) {
   const theme = useTheme();
   const [sparkWidth, setSparkWidth] = useState(0);
+  const [cellsWidth, setCellsWidth] = useState(0);
+  const { fontScale } = useWindowDimensions();
+  const cols = cellColumns(cellsWidth, card.cells, fontScale);
+  const cellWidth = cellsWidth > 0 ? (cellsWidth - space.sm * (cols - 1)) / cols : undefined;
   const badge = verdictLabel(card);
   const color = card.verdict ? COLORS[card.verdict] : null;
   const label = [
@@ -85,7 +114,11 @@ export function RecentCard({
           </View>
         ) : null}
       </View>
-      <View style={styles.cells}>
+      <View
+        style={styles.cells}
+        testID={`recent-${card.key}-cells`}
+        onLayout={(e) => setCellsWidth(Math.floor(e.nativeEvent.layout.width))}
+      >
         {card.cells.map((c, i) => {
           const headline = i === card.headline;
           return (
@@ -93,22 +126,16 @@ export function RecentCard({
               key={c.label}
               style={[
                 styles.cell,
+                { width: cellWidth, flexBasis: cellWidth ?? 70 },
                 headline && { backgroundColor: theme.surfaceAlt, borderColor: theme.series },
               ]}
               accessibilityState={{ selected: headline }}
               testID={`recent-${card.key}-cell-${i}`}
             >
-              <AppText variant="caption" tone="secondary" numberOfLines={1}>
+              <AppText variant="caption" tone="secondary">
                 {c.label}
               </AppText>
-              <AppText
-                bold={headline}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.7}
-              >
-                {c.display}
-              </AppText>
+              <AppText bold={headline}>{c.display}</AppText>
               {c.note ? (
                 <AppText variant="caption" tone="secondary">
                   {c.note}
@@ -163,8 +190,6 @@ const styles = StyleSheet.create({
   },
   cells: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   cell: {
-    flexGrow: 1,
-    flexBasis: 70,
     borderWidth: 1,
     borderColor: 'transparent',
     borderRadius: radius.sm,
