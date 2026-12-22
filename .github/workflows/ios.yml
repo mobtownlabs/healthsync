@@ -99,7 +99,9 @@ jobs:
           key: ${{ steps.built.outputs.cache-primary-key }}
       # HealthKit refuses an app without its entitlement, so a missing one fails here, not later.
       - name: Check the app carries the HealthKit entitlement
-        run: python -I scripts/ios-e2e/entitlements.py "$APP" | tee ios-test/entitlements.txt
+        run: |
+          set -o pipefail
+          python -I scripts/ios-e2e/entitlements.py "$APP" | tee ios-test/entitlements.txt
       - name: Use the app on a simulator
         run: scripts/ios-e2e/run.sh "$APP"
       - uses: actions/upload-artifact@v7

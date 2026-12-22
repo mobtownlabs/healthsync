@@ -25,25 +25,27 @@ appId: ai.greenmountainsystems.healthsync
     timeout: 60000
 - takeScreenshot: home
 
-# The Apple Health card, and no Health Connect on an iPhone.
+# The Apple Health card, and no Health Connect on an iPhone. iOS reads a pressable row or tab as
+# one label made of all its text ("More, tab, 10 of 11", "Connections, Oura, Garmin and Claude"),
+# so those are matched by their start.
 - tapOn: 'More(, tab.*)?'
-- tapOn: 'Connections'
+- tapOn: 'Connections(, .*)?'
 - scrollUntilVisible:
-    element: 'Apple Health'
+    element: 'Apple Health(, .*)?' # the heading, or its light ("Apple Health, Not connected")
     centerElement: true
     timeout: 30000
-- assertVisible: 'Connect Apple Health'
-- assertNotVisible: 'Connect Health Connect'
+- assertVisible: 'Connect Apple Health.*'
+- assertNotVisible: 'Connect Health Connect.*'
 - takeScreenshot: connections
 
 # Connect. Apple's sheet asks which types healthsync may read.
-- tapOn: 'Connect Apple Health'
+- tapOn: 'Connect Apple Health.*'
 - tapOn: 'Continue'
 - extendedWaitUntil:
-    visible: 'Turn On All'
+    visible: 'Turn On All.*'
     timeout: 30000
 - takeScreenshot: health-sheet
-- tapOn: 'Turn On All'
+- tapOn: 'Turn On All.*'
 - tapOn: 'Allow'
 # The simulator's Health store is empty, so the first sync sends one empty batch and reports it.
 - extendedWaitUntil:

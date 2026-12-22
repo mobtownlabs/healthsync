@@ -57,7 +57,8 @@ if not found:
     sys.exit("No available iPhone simulator for iOS " + sys.argv[2] + " or earlier.")
 best = max(found)
 print(best[2], best[3])
-' "$OUT/devices.json" "$SDK")
+' "$OUT/devices.json" "$SDK") || true # an empty answer is caught below
+[[ -n $UDID ]] || { echo "No iPhone simulator was chosen, see $OUT/devices.json."; exit 1; }
 echo "Simulator: $DEVICE ($UDID), SDK $SDK"
 
 xcrun simctl boot "$UDID" 2>/dev/null || true # already booted is fine
