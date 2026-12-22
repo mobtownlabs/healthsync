@@ -2088,9 +2088,14 @@ export interface components {
             unit: string;
             /**
              * Link
-             * @description Where the tile leads, a tab and the id of its chart there, for example charts/body#hrv
+             * @description Where the tile leads, for example charts/glucose or charts/body
              */
             link: string;
+            /**
+             * Chart
+             * @description The id of the tile's chart on that tab, to scroll to
+             */
+            chart: string;
             /**
              * Value
              * @description Average over the recent window, or null with no recent data

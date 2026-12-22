@@ -7016,8 +7016,13 @@
             "type": "string"
           },
           "link": {
-            "description": "Where the tile leads, a tab and the id of its chart there, for example charts/body#hrv",
+            "description": "Where the tile leads, for example charts/glucose or charts/body",
             "title": "Link",
+            "type": "string"
+          },
+          "chart": {
+            "description": "The id of the tile's chart on that tab, to scroll to",
+            "title": "Chart",
             "type": "string"
           },
           "value": {
@@ -7128,6 +7133,7 @@
           "label",
           "unit",
           "link",
+          "chart",
           "value",
           "baseline",
           "change",
