@@ -5,11 +5,14 @@ import { ApiError } from '@/api/client';
 import type { Connections } from '@/api/types';
 import { memoryBackend } from '@/auth/tokenStore';
 import type { SyncReport } from '@/health/engine';
+import { HC_DATA_TYPES } from '@/health/catalog';
 import { setHealthConnectDeps, syncHealthConnect, type HealthConnectDeps } from '@/health/service';
 import { HealthConnectStorage } from '@/health/storage';
+import { confirmAction } from '@/lib/confirm';
 import { describeProgress, describeReport, HealthConnectCard } from '@/screens/HealthConnectCard';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
+jest.mock('@/lib/confirm', () => ({ confirmAction: jest.fn(async () => true) }));
 
 const OLD_ERROR = 'The connection dropped partway.';
 const FAILED: SyncReport = {
@@ -27,10 +30,13 @@ const FAILED: SyncReport = {
 const DATA = { health: {}, status: {} } as unknown as Connections;
 
 /** A phone with 3 step records to send, and a server that answers when the test says so. */
-async function setUp() {
+async function setUp(opts: { iphone?: boolean; enabled?: boolean; data?: Connections } = {}) {
+  const { iphone = false, enabled = true, data = DATA } = opts;
   const storage = new HealthConnectStorage(memoryBackend());
-  await storage.setEnabled(true);
-  await storage.saveReport(FAILED);
+  if (enabled) {
+    await storage.setEnabled(true);
+    await storage.saveReport(FAILED);
+  }
   const answers: { ok: () => void; fail: (e: Error) => void }[] = [];
   const post = jest.fn(
     (_path: string, init: { body: { samples: unknown[] } }) =>
@@ -46,15 +52,22 @@ async function setUp() {
         });
       }),
   );
-  const grants = { types: ['Steps' as const], background: true, history: true };
+  const grants = iphone
+    ? {
+        types: HC_DATA_TYPES.map((t) => t.recordType),
+        background: true,
+        history: null,
+      }
+    : { types: ['Steps' as const], background: true, history: true };
+  const requestPermissions = jest.fn(async () => grants);
   setHealthConnectDeps({
     native: {
       supported: true,
-      platform: 'health_connect',
-      name: 'Health Connect',
+      platform: iphone ? 'apple_health' : 'health_connect',
+      name: iphone ? 'Apple Health' : 'Health Connect',
       availability: async () => 'available',
       initialize: async () => true,
-      requestPermissions: async () => grants,
+      requestPermissions,
       grants: async () => grants,
       openSettings: () => undefined,
       reader: {
@@ -87,8 +100,8 @@ async function setUp() {
     runsInBackground: (reason: string) => reason === 'background',
     now: Date.now,
   } as HealthConnectDeps);
-  await render(<HealthConnectCard data={DATA} onChange={async () => undefined} />);
-  return { answers, post };
+  await render(<HealthConnectCard data={data} onChange={async () => undefined} />);
+  return { answers, post, requestPermissions };
 }
 
 const os = Platform.OS;
@@ -148,4 +161,88 @@ it('says what is happening in plain words', () => {
   expect(describeReport({ ...FAILED, ok: true, error: undefined, more: true })).toMatch(
     /There is more to send, and the next sync carries on\.$/,
   );
+});
+
+describe('on an iPhone', () => {
+  beforeEach(() => {
+    Platform.OS = 'ios';
+  });
+
+  it('the iPhone card names no allowed types and says where to change access', async () => {
+    await setUp({ iphone: true });
+    expect(await screen.findByText('Apple Health')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Apple Health does not tell apps what you allowed. To change it, open Settings, then Health, then Data Access and Devices, then healthsync.',
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Syncs when you open the app, and in the background when Apple Health has new data. iOS decides how often.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Allowed to read/)).toBeNull();
+    expect(screen.queryByText(/Not allowed to read/)).toBeNull();
+    expect(screen.queryByText(/Health Connect/)).toBeNull();
+    expect(screen.queryByText('Change permissions')).toBeNull();
+  });
+
+  it('connects Apple Health after the explanation', async () => {
+    const { requestPermissions, post } = await setUp({ iphone: true, enabled: false });
+    await fireEvent.press(await screen.findByText('Connect Apple Health'));
+    expect(
+      screen.getByText(/^Apple Health will ask which types healthsync may read\./),
+    ).toBeTruthy();
+    expect(screen.getByText(/starting with the last 90 days, and after that only/)).toBeTruthy();
+    await fireEvent.press(screen.getByText('Continue'));
+    expect(
+      await screen.findByText(
+        'Connected. The first sync reads the last 90 days, which can take several minutes.',
+      ),
+    ).toBeTruthy();
+    expect(requestPermissions).toHaveBeenCalled();
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls[0]![1].body).toMatchObject({ platform: 'apple_health' });
+  });
+
+  it('disconnect asks about Apple Health and points to Settings', async () => {
+    await setUp({ iphone: true });
+    await fireEvent.press(await screen.findByText('Disconnect'));
+    expect(confirmAction).toHaveBeenCalledWith(
+      'Disconnect Apple Health?',
+      'healthsync stops reading Apple Health on this iPhone. Data already sent stays on your server.',
+      'Disconnect',
+    );
+    expect(
+      await screen.findByText(
+        'Disconnected. healthsync no longer reads Apple Health. To take back its access too, open Settings, then Health, then Data Access and Devices, then healthsync.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it("shows an Android phone's data on an iPhone as information only", async () => {
+    const data = {
+      health: { health_connect: { level: 'ok', label: 'Connected' } },
+      status: { health_connect: { last_success: '2026-12-08T12:00:00+00:00' } },
+    } as unknown as Connections;
+    await setUp({ iphone: true, enabled: false, data });
+    expect(
+      await screen.findByText(/Sent by the healthsync app on an Android phone\. Health Connect is/),
+    ).toBeTruthy();
+    expect(screen.getAllByText('Connect Apple Health')).toHaveLength(1);
+    expect(screen.queryByText('Connect Health Connect')).toBeNull();
+  });
+});
+
+it("shows an iPhone's data on Android as information only", async () => {
+  const data = {
+    health: { apple_health: { level: 'ok', label: 'Connected' } },
+    status: {},
+  } as unknown as Connections;
+  await setUp({ data });
+  expect(
+    await screen.findByText(
+      /^Sent by the healthsync app on an iPhone\. Apple Health is not on this/,
+    ),
+  ).toBeTruthy();
 });

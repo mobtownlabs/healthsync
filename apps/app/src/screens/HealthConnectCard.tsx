@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import type { Connections, Light } from '@/api/types';
 import {
@@ -21,27 +21,75 @@ import {
   type HcRecordType,
 } from '@/health/catalog';
 import type { SyncReport } from '@/health/engine';
+import type { PhonePlatform } from '@/health/native.types';
 import { useHealthConnectState } from '@/health/hooks';
 import {
   connectHealthConnect,
   disconnectHealthConnect,
   openHealthConnectSettings,
+  phoneHealth,
   syncHealthConnect,
 } from '@/health/service';
 import { confirmAction } from '@/lib/confirm';
 import { formatDateTime, localNowIso } from '@/lib/format';
 import { space } from '@/theme';
 
-const SOURCE = 'health_connect';
+const PLATFORMS: PhonePlatform[] = ['apple_health', 'health_connect'];
 
-function serverLight(data: Connections): Light | undefined {
-  return (data.health as Record<string, Light | undefined>)[SOURCE];
+function serverLight(data: Connections, source: PhonePlatform): Light | undefined {
+  return (data.health as Record<string, Light | undefined>)[source];
 }
 
-function serverLastSync(data: Connections): string | null {
-  const s = (data.status as Record<string, { last_success?: string | null } | undefined>)[SOURCE];
+function serverLastSync(data: Connections, source: PhonePlatform): string | null {
+  const s = (data.status as Record<string, { last_success?: string | null } | undefined>)[source];
   return s?.last_success ?? null;
 }
+
+const SETTINGS_PATH = 'open Settings, then Health, then Data Access and Devices, then healthsync';
+
+/** Words that differ between the two phone stores. The Android values are the original text. */
+const COPY = {
+  health_connect: {
+    name: 'Health Connect',
+    intro:
+      'Steps, heart rate, HRV, sleep, workouts, weight, blood pressure, glucose and more, from the apps and devices that share with Health Connect on this phone.',
+    connect: 'Connect Health Connect',
+    explain:
+      'Health Connect will ask which types healthsync may read. Every one is optional. healthsync only reads; it never writes or deletes. New records go to your own healthsync server, starting with the last 30 days (90 if you allow past data), and after that only what is new.',
+    connected:
+      'Connected. The first sync reads the last 30 days or more, which can take several minutes.',
+    nothingAllowed: 'Nothing was allowed, so healthsync is not reading Health Connect.',
+    background: (background: boolean) =>
+      background
+        ? 'Syncs when you open the app and about every 3 hours in the background.'
+        : 'Syncs when you open the app. Allow background access in Health Connect to sync every 3 hours too.',
+    confirmTitle: 'Disconnect Health Connect?',
+    confirmBody:
+      'healthsync stops reading Health Connect on this phone. Data already sent stays on your server.',
+    disconnected:
+      "Disconnected. healthsync no longer reads Health Connect. To take back its permissions too, remove healthsync in Health Connect's settings.",
+    other:
+      'Sent by the healthsync app on an Android phone. Health Connect is not on this device, so connect or disconnect it in the app on that phone.',
+  },
+  apple_health: {
+    name: 'Apple Health',
+    intro:
+      'Steps, heart rate, HRV, sleep, workouts, weight, blood pressure, glucose and more, from the apps and devices that share with Apple Health on this iPhone.',
+    connect: 'Connect Apple Health',
+    explain:
+      'Apple Health will ask which types healthsync may read. Every one is optional. healthsync only reads; it never writes or deletes. New records go to your own healthsync server, starting with the last 90 days, and after that only what is new.',
+    connected: 'Connected. The first sync reads the last 90 days, which can take several minutes.',
+    nothingAllowed: 'Apple Health was not connected.',
+    background: () =>
+      'Syncs when you open the app, and in the background when Apple Health has new data. iOS decides how often.',
+    confirmTitle: 'Disconnect Apple Health?',
+    confirmBody:
+      'healthsync stops reading Apple Health on this iPhone. Data already sent stays on your server.',
+    disconnected: `Disconnected. healthsync no longer reads Apple Health. To take back its access too, ${SETTINGS_PATH}.`,
+    other:
+      'Sent by the healthsync app on an iPhone. Apple Health is not on this device, so connect or disconnect it in the app on that iPhone.',
+  },
+} as const;
 
 /** "Last sync Dec 5, 2026, 07:30. 412 new, 3 already sent." */
 export function describeReport(report: SyncReport | null): string {
@@ -87,9 +135,10 @@ async function openStore() {
 }
 
 /**
- * Health Connect on the Connections screen. On Android it connects, shows what is allowed, syncs
- * and disconnects. Elsewhere it appears only once an Android phone has sent data, with its light
- * and a note that connecting happens on the phone.
+ * The phone's own health store on the Connections screen, Apple Health on an iPhone and Health
+ * Connect on Android. It connects, syncs and disconnects there. The other store appears only once
+ * a phone of that kind has sent data, with its light and a note that connecting happens on that
+ * phone. Where there is no store (the web), only those notes show.
  */
 export function HealthConnectCard({
   data,
@@ -98,33 +147,52 @@ export function HealthConnectCard({
   data: Connections;
   onChange: () => Promise<void>;
 }) {
-  if (Platform.OS !== 'android') {
-    if (!serverLight(data)) return null;
-    return (
-      <Card>
-        <Header data={data} />
-        <AppText variant="small" tone="secondary">
-          Sent by the healthsync app on an Android phone. Health Connect is not on this device, so
-          connect or disconnect it in the app on that phone.
-          {serverLastSync(data) ? ` Last sync ${formatDateTime(serverLastSync(data))}.` : ''}
-        </AppText>
-      </Card>
-    );
-  }
-  return <AndroidCard data={data} onChange={onChange} />;
+  const here = phoneHealth();
+  const others = PLATFORMS.filter((p) => !(here.supported && p === here.platform)).filter((p) =>
+    serverLight(data, p),
+  );
+  return (
+    <>
+      {here.supported ? (
+        <PhoneCard platform={here.platform} data={data} onChange={onChange} />
+      ) : null}
+      {others.map((p) => (
+        <Card key={p}>
+          <Header data={data} platform={p} />
+          <AppText variant="small" tone="secondary">
+            {COPY[p].other}
+            {serverLastSync(data, p)
+              ? ` Last sync ${formatDateTime(serverLastSync(data, p))}.`
+              : ''}
+          </AppText>
+        </Card>
+      ))}
+    </>
+  );
 }
 
-function Header({ data }: { data: Connections }) {
-  const light = serverLight(data) ?? { level: 'off', label: 'Not connected' };
+function Header({ data, platform }: { data: Connections; platform: PhonePlatform }) {
+  const light = serverLight(data, platform) ?? { level: 'off', label: 'Not connected' };
+  const name = COPY[platform].name;
   return (
     <View style={styles.head}>
-      <AppText variant="subheading">Health Connect</AppText>
-      <StatusLight {...light} prefix="Health Connect" />
+      <AppText variant="subheading">{name}</AppText>
+      <StatusLight {...light} prefix={name} />
     </View>
   );
 }
 
-function AndroidCard({ data, onChange }: { data: Connections; onChange: () => Promise<void> }) {
+function PhoneCard({
+  platform,
+  data,
+  onChange,
+}: {
+  platform: PhonePlatform;
+  data: Connections;
+  onChange: () => Promise<void>;
+}) {
+  const copy = COPY[platform];
+  const iphone = platform === 'apple_health';
   const { state, running, sent, sending } = useHealthConnectState();
   const [explaining, setExplaining] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -133,25 +201,33 @@ function AndroidCard({ data, onChange }: { data: Connections; onChange: () => Pr
 
   const intro = (
     <AppText variant="small" tone="secondary">
-      Steps, heart rate, HRV, sleep, workouts, weight, blood pressure, glucose and more, from the
-      apps and devices that share with Health Connect on this phone.
+      {copy.intro}
     </AppText>
   );
 
   if (!state) {
     return (
       <Card>
-        <Header data={data} />
+        <Header data={data} platform={platform} />
         {intro}
       </Card>
     );
   }
 
   if (state.availability !== 'available') {
+    if (iphone) {
+      return (
+        <Card>
+          <Header data={data} platform={platform} />
+          {intro}
+          <AppText variant="small">Apple Health is not available on this device.</AppText>
+        </Card>
+      );
+    }
     const needsUpdate = state.availability === 'needs_update';
     return (
       <Card>
-        <Header data={data} />
+        <Header data={data} platform={platform} />
         {intro}
         <AppText variant="small">
           {needsUpdate
@@ -174,17 +250,10 @@ function AndroidCard({ data, onChange }: { data: Connections; onChange: () => Pr
       const grants = await connectHealthConnect();
       setExplaining(false);
       if (!grants.types.length) {
-        setFeedback({
-          ok: false,
-          message: 'Nothing was allowed, so healthsync is not reading Health Connect.',
-        });
+        setFeedback({ ok: false, message: copy.nothingAllowed });
         return;
       }
-      setFeedback({
-        ok: true,
-        message:
-          'Connected. The first sync reads the last 30 days or more, which can take several minutes.',
-      });
+      setFeedback({ ok: true, message: copy.connected });
       const { report } = await syncHealthConnect('connect');
       if (report && !report.ok && report.error) {
         setFeedback({ ok: false, message: report.error });
@@ -193,7 +262,7 @@ function AndroidCard({ data, onChange }: { data: Connections; onChange: () => Pr
     } catch (err) {
       setFeedback({
         ok: false,
-        message: err instanceof Error ? err.message : 'Health Connect did not answer.',
+        message: err instanceof Error ? err.message : `${copy.name} did not answer.`,
       });
     } finally {
       setBusy(false);
@@ -210,11 +279,7 @@ function AndroidCard({ data, onChange }: { data: Connections; onChange: () => Pr
   }
 
   async function disconnect() {
-    const ok = await confirmAction(
-      'Disconnect Health Connect?',
-      'healthsync stops reading Health Connect on this phone. Data already sent stays on your server.',
-      'Disconnect',
-    );
+    const ok = await confirmAction(copy.confirmTitle, copy.confirmBody, 'Disconnect');
     if (!ok) return;
     setFeedback(null);
     await disconnectHealthConnect();
@@ -227,36 +292,45 @@ function AndroidCard({ data, onChange }: { data: Connections; onChange: () => Pr
 
   return (
     <Card>
-      <Header data={data} />
+      <Header data={data} platform={platform} />
       {intro}
       {disconnected ? (
         <>
-          <Notice message="Disconnected. healthsync no longer reads Health Connect. To take back its permissions too, remove healthsync in Health Connect's settings." />
-          <Button
-            title="Open Health Connect settings"
-            variant="secondary"
-            onPress={openHealthConnectSettings}
-          />
+          <Notice message={copy.disconnected} />
+          {iphone ? null : (
+            <Button
+              title="Open Health Connect settings"
+              variant="secondary"
+              onPress={openHealthConnectSettings}
+            />
+          )}
         </>
       ) : null}
       {/* The last result means nothing while a new sync is running. */}
       {running && feedback && !feedback.ok ? null : <FeedbackBanner value={feedback} />}
       {state.enabled ? (
         <>
-          <AppText variant="small">
-            {allowedLabels.length
-              ? `Allowed to read ${listText(allowedLabels)}.`
-              : 'No types are allowed. Connect again or allow them in Health Connect.'}
-          </AppText>
-          {missing.length && allowedLabels.length ? (
-            <AppText variant="small" tone="secondary">
-              Not allowed to read {listText(missing)}.
+          {iphone ? (
+            // Apple hides which types were allowed, so the card never says.
+            <AppText variant="small">
+              {`Apple Health does not tell apps what you allowed. To change it, ${SETTINGS_PATH}.`}
             </AppText>
-          ) : null}
+          ) : (
+            <>
+              <AppText variant="small">
+                {allowedLabels.length
+                  ? `Allowed to read ${listText(allowedLabels)}.`
+                  : 'No types are allowed. Connect again or allow them in Health Connect.'}
+              </AppText>
+              {missing.length && allowedLabels.length ? (
+                <AppText variant="small" tone="secondary">
+                  Not allowed to read {listText(missing)}.
+                </AppText>
+              ) : null}
+            </>
+          )}
           <AppText variant="small" tone="secondary">
-            {state.grants.background
-              ? 'Syncs when you open the app and about every 3 hours in the background.'
-              : 'Syncs when you open the app. Allow background access in Health Connect to sync every 3 hours too.'}
+            {copy.background(state.grants.background)}
           </AppText>
           <AppText variant="small" tone="secondary">
             {running ? describeProgress(sent, sending) : describeReport(state.lastReport)}
@@ -273,12 +347,14 @@ function AndroidCard({ data, onChange }: { data: Connections; onChange: () => Pr
               loading={running}
               loadingTitle="Syncing"
             />
-            <Button
-              title="Change permissions"
-              variant="secondary"
-              onPress={() => void connect()}
-              disabled={running || busy}
-            />
+            {iphone ? null : (
+              <Button
+                title="Change permissions"
+                variant="secondary"
+                onPress={() => void connect()}
+                disabled={running || busy}
+              />
+            )}
             <Button
               title="Disconnect"
               variant="secondary"
@@ -289,12 +365,7 @@ function AndroidCard({ data, onChange }: { data: Connections; onChange: () => Pr
         </>
       ) : explaining ? (
         <>
-          <AppText variant="small">
-            Health Connect will ask which types healthsync may read. Every one is optional.
-            healthsync only reads; it never writes or deletes. New records go to your own healthsync
-            server, starting with the last 30 days (90 if you allow past data), and after that only
-            what is new.
-          </AppText>
+          <AppText variant="small">{copy.explain}</AppText>
           <Button
             title="Why each type is read"
             variant="link"
@@ -311,7 +382,7 @@ function AndroidCard({ data, onChange }: { data: Connections; onChange: () => Pr
           </View>
         </>
       ) : (
-        <Button title="Connect Health Connect" onPress={() => setExplaining(true)} />
+        <Button title={copy.connect} onPress={() => setExplaining(true)} />
       )}
     </Card>
   );

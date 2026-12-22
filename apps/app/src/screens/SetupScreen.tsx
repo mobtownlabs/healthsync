@@ -1,7 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { unwrap } from '@/api/client';
 import type { Me, ProfilePatch, SetupUpdate } from '@/api/types';
@@ -22,6 +22,7 @@ import {
   type Feedback,
   useScrollToTop,
 } from '@/components/ui';
+import { phoneHealth } from '@/health/service';
 import { useIncomingFile } from '@/lib/incomingFile';
 import { HealthConnectCard } from '@/screens/HealthConnectCard';
 import { space } from '@/theme';
@@ -253,8 +254,8 @@ function ConnectData({ onNext }: { onNext: () => void }) {
       {error ? <ErrorBanner message={error} onRetry={() => reload()} /> : null}
       {data ? (
         <>
-          {/* Health Connect reads this phone, so it is offered only on Android. */}
-          {Platform.OS === 'android' ? <HealthConnectCard data={data} onChange={reload} /> : null}
+          {/* Apple Health or Health Connect read this phone, so they are offered only on one. */}
+          {phoneHealth().supported ? <HealthConnectCard data={data} onChange={reload} /> : null}
           <OuraCard data={data} api={api} onChange={reload} />
           <GarminCard data={data} api={api} onChange={reload} />
           <StravaCard data={data} api={api} onChange={reload} />
