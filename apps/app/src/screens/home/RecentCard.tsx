@@ -53,10 +53,10 @@ export function RecentCard({
 }) {
   const theme = useTheme();
   const [sparkWidth, setSparkWidth] = useState(0);
-  const [cellsWidth, setCellsWidth] = useState(0);
-  const { fontScale } = useWindowDimensions();
-  const cols = cellColumns(cellsWidth, card.cells.length, fontScale);
-  const cellWidth = cellsWidth > 0 ? (cellsWidth - space.sm * (cols - 1)) / cols : undefined;
+  const { width, fontScale } = useWindowDimensions();
+  // Two cards to a row (wide) leaves each about half the window.
+  const cols = cellColumns(wide ? width / 2 : width, card.cells.length, fontScale);
+  const basis = cols <= 2 ? '47%' : cols === 3 ? '30%' : '22%';
   const badge = verdictLabel(card);
   const color = card.verdict ? COLORS[card.verdict] : null;
   const label = [
@@ -99,11 +99,7 @@ export function RecentCard({
           </View>
         ) : null}
       </View>
-      <View
-        style={styles.cells}
-        testID={`recent-${card.key}-cells`}
-        onLayout={(e) => setCellsWidth(Math.floor(e.nativeEvent.layout.width))}
-      >
+      <View style={styles.cells} testID={`recent-${card.key}-cells`}>
         {card.cells.map((c, i) => {
           const headline = i === card.headline;
           return (
@@ -111,7 +107,7 @@ export function RecentCard({
               key={c.label}
               style={[
                 styles.cell,
-                { width: cellWidth, flexBasis: cellWidth ?? 70 },
+                { flexBasis: basis, flexGrow: 1 },
                 headline && { backgroundColor: theme.surfaceAlt, borderColor: theme.series },
               ]}
               accessibilityState={{ selected: headline }}
