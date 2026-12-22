@@ -127,14 +127,16 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // and the Android 14 VIEW_PERMISSION_USAGE activity alias, both to MainActivity.
     'react-native-health-connect',
     // Apple Health (HealthKit), read only. The plugin adds the HealthKit and background-delivery
-    // entitlements and NSHealthShareUsageDescription. NSHealthUpdateUsageDescription stays unset
-    // (false), because healthsync never writes to Apple Health.
+    // entitlements and NSHealthShareUsageDescription. App Store Connect also requires
+    // NSHealthUpdateUsageDescription for any HealthKit build (ITMS-90683), so it is set to say
+    // healthsync never writes; the app never asks for write access.
     [
       '@kingstinct/react-native-healthkit',
       {
         NSHealthShareUsageDescription:
           'healthsync reads the health data you allow, such as steps, sleep, heart rate, workouts, weight, blood pressure and glucose, and sends it to your own healthsync server for your charts and your Claude connector.',
-        NSHealthUpdateUsageDescription: false,
+        NSHealthUpdateUsageDescription:
+          'healthsync never writes to Apple Health. It only reads the data you allow.',
         background: true,
       },
     ],
