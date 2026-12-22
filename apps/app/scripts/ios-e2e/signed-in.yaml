@@ -43,9 +43,22 @@ appId: ai.greenmountainsystems.healthsync
 # Connect. Apple's sheet asks which types healthsync may read.
 - tapOn: 'Connect Apple Health.*'
 - tapOn: 'Continue'
+# On a fresh simulator Apple's sheet can take longer to start than HealthKit waits for it (10 s
+# in run 51146523881, where the sheet's process started 14 s after the request), and the card
+# then says Apple Health did not finish asking. By then the sheet's process is running, so once
+# more is enough.
+- extendedWaitUntil:
+    visible: 'Turn On All.*|.*Apple Health did not finish asking.*'
+    timeout: 30000
+- runFlow:
+    when:
+      visible: '.*Apple Health did not finish asking.*'
+    commands:
+      - takeScreenshot: health-sheet-timed-out
+      - tapOn: 'Continue'
 - extendedWaitUntil:
     visible: 'Turn On All.*'
-    timeout: 30000
+    timeout: 60000
 - takeScreenshot: health-sheet
 - tapOn: 'Turn On All.*'
 - tapOn: 'Allow'
