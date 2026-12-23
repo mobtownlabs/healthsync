@@ -3,8 +3,9 @@ name: iOS
 # Builds the app for the iPhone simulator (Release, signed ad hoc, no EAS or Apple account) and uses
 # it on a simulator. The unit tests replace the phone's native parts, so only this finds a build
 # that cannot start, sign in or connect Apple Health. It signs in to a real healthsync server that
-# runs here with made-up data (apps/app/scripts/android-e2e/server.py) and checks the server got a
-# batch from Apple Health (apps/app/scripts/ios-e2e). Artifacts and logs are public.
+# runs here with made-up data (apps/app/scripts/android-e2e/server.py), checks the server got a
+# batch from Apple Health, then tries passkeys with the simulator's Face ID and prints one BRANCH line
+# saying how far it got (apps/app/scripts/ios-e2e). Artifacts and logs are public.
 on:
   pull_request:
     paths: ["apps/app/**", ".github/workflows/ios.yml"]
@@ -21,7 +22,7 @@ jobs:
   simulator:
     # Pinned, so a new macos-latest does not change Xcode or the iOS runtime under the test.
     runs-on: macos-26
-    timeout-minutes: 75
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: apps/app

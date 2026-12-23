@@ -134,8 +134,18 @@ The iOS workflow (`.github/workflows/ios.yml`) builds a Release app for the iPho
 - `scripts/ios-e2e/run.sh` boots the newest iPhone simulator, starts the same test server as the Android test (`scripts/android-e2e/server.py`, made-up data) and runs the Maestro flow `scripts/ios-e2e/signed-in.yaml`.
 - The flow signs in through the system's sign-in sheet, checks Connections shows Apple Health and not Health Connect, connects Apple Health through Apple's sheet and waits for the first sync.
 - `scripts/ios-e2e/check_server.py` then checks the server has the app's sign-in and a batch from Apple Health. The simulator's Health store is empty, so that first batch is empty, which still marks Apple Health synced.
+- Then `run.sh` enrols Face ID and runs `scripts/ios-e2e/passkeys.yaml`, even when the first flow failed. See below.
 
-The run's `ios-test` artifact has the screenshots, Maestro's output, the server's log and the build log, plus the screen and the app's log when a step fails. It is public, so use made-up data only. The flow matches text, so changing a title or a button it uses needs a change in `signed-in.yaml`.
+Both flows put the keyboard away (`keyboard-away.yaml`) before tapping a field or button, because the keyboard's bar covers the middle of the screen and a tap there lands on the bar.
+
+The simulator has no Apple account, and Face ID has no `simctl` command. `run.sh` enrols it with the BiometricKit notification the simulator's Features menu sends, and sends a matching face every 2 seconds while the passkeys flow runs (Maestro cannot call `xcrun`). The flow tries the strongest proof it can, and `check_server.py` says which one it reached, in a line starting `BRANCH`.
+
+- `full`. Profile's Manage passkeys opens the Passkeys page in the app's private sign-in sheet, the flow confirms with the password, adds a passkey through Apple's passkey sheet and Face ID, goes Back to the app, signs out and signs in again with that passkey on `/mcp-login`. The server must then hold one passkey, marked used. This proves the app's sheet, both pages and the server on iPhone Safari's WebAuthn.
+- `fallback`, when the simulator cannot make a passkey. Manage passkeys opens the Passkeys page for the right account, Add a passkey shows (the page shows it only where WebAuthn is available) and leads to Apple's passkey sheet or the page's error, Back to the app returns to Profile, and `/mcp-login` offers Sign in with a passkey. The line says what Add a passkey led to.
+
+The run fails when even the fallback is not proven. Either way, a real passkey in iCloud Keychain, made and used with Face ID, is proven only on the owner's phone, through TestFlight. The app opens the Passkeys page in a private (ephemeral) sheet, so it does not replace the person's Safari sign-in. The flow notes whether iOS treated the sheet as private (it then does not ask to use "localhost"), and a `full` run shows passkeys work in it.
+
+The run's `ios-test` artifact has the screenshots, Maestro's output, the server's log and the build log, plus the screen and the app's log when a step fails. For passkeys it also has `passkeys-outcome.json` (the branch, every `PASSKEY-STEP` line the flow logged and the passkeys on the server), `passkeys-simulator.txt` (the Face ID enrolment commands and their output) and `passkeys-system.log` (what the system logged about passkeys and Face ID). It is public, so use made-up data only. The flows match text, so changing a title or a button they use needs a change in `signed-in.yaml` or `passkeys.yaml`.
 
 On a Mac with Xcode, from this folder, build as the workflow does (`EXPO_PUBLIC_API_URL=http://localhost:8099` and `HEALTHSYNC_ALLOW_HTTP_FOR_TESTS=1`), then
 

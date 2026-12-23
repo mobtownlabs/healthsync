@@ -1,0 +1,207 @@
+# Passkeys on the simulator, after signed-in.yaml, against scripts/android-e2e/server.py. Run by
+# run.sh, which enrols Face ID first and sends a matching face every 2 seconds while this runs
+# (Maestro cannot call xcrun). Text is matched as a regular expression, ignoring case.
+#
+# The strongest proof is tried, and every step that may not work on a simulator is optional:
+# Profile's Manage passkeys opens the Passkeys page in the app's private (ephemeral) sign-in sheet,
+# the page asks for the password, Add a passkey goes through Apple's passkey sheet and Face ID, Back
+# to the app returns to Profile, then after signing out the app's sign-in page signs in with that
+# passkey. What cannot be proven here is left out, and the smaller proof must still hold: the
+# Passkeys page opens for the test account, Add a passkey shows (the page shows it only where
+# WebAuthn works) and leads to Apple's sheet or the page's error, Back to the app returns to Profile,
+# and the sign-in page offers Sign in with a passkey. Each outcome is logged with a line starting
+# PASSKEY-STEP (in commands.json) and a screenshot, and run.sh says which branch was reached.
+appId: ai.greenmountainsystems.healthsync
+---
+- evalScript: ${output.add = ''; output.added = false; output.sheet = 'private'}
+- launchApp # still signed in from signed-in.yaml, the tokens are in the keychain
+- extendedWaitUntil:
+    visible: 'Hello, Testy'
+    timeout: 90000
+
+# Profile, from More.
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn: 'More(, tab.*)?'
+      - extendedWaitUntil:
+          visible: 'Profile(, .*)?'
+          timeout: 15000
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn: 'Profile(, .*)?'
+      - scrollUntilVisible:
+          element: 'Manage passkeys'
+          centerElement: true
+          timeout: 30000
+- takeScreenshot: pk-01-profile
+
+# The Passkeys page in the sheet. A private sheet does not ask whether healthsync may use
+# "localhost" to sign in, a shared one does, so the question is answered if it comes and noted.
+- tapOn: 'Manage passkeys'
+- extendedWaitUntil:
+    visible: '(Continue|Signed in as test\.owner@example\.com, for this page only\.)'
+    timeout: 60000
+- runFlow:
+    when:
+      visible: 'Continue'
+    commands:
+      - takeScreenshot: pk-02-sheet-asked-to-use-localhost
+      - evalScript: ${output.sheet = 'shared'}
+      - evalScript: ${console.log('PASSKEY-STEP sheet=shared (iOS asked to use localhost, so the sheet is not private)')}
+      - tapOn: 'Continue'
+- runFlow:
+    when:
+      true: ${output.sheet == 'private'}
+    commands:
+      - evalScript: ${console.log('PASSKEY-STEP sheet=private (no question about localhost)')}
+- extendedWaitUntil:
+    visible: 'Signed in as test\.owner@example\.com, for this page only\.'
+    timeout: 60000
+- takeScreenshot: pk-03-passkeys-page
+- evalScript: ${console.log('PASSKEY-STEP page=ok (the Passkeys page for the test account)')}
+
+# The app's link never counts as proof of who the person is, so the page asks for the password.
+- retry:
+    maxRetries: 3
+    commands:
+      - runFlow: keyboard-away.yaml
+      - tapOn:
+          text: 'Password' # the field's placeholder
+          below: 'Confirm it is you'
+      - waitForAnimationToEnd
+      - eraseText
+      - inputText: 'made up test passphrase'
+      - assertVisible: '[•●]+'
+- assertNotVisible: 'made up test passphrase'
+- runFlow: keyboard-away.yaml
+- tapOn: 'Confirm with your password'
+- extendedWaitUntil:
+    visible: 'Thanks\. You can change your passkeys for the next 10 minutes\.'
+    timeout: 30000
+
+# Add a passkey. The page shows the button only where WebAuthn works, under the name field. The
+# card's heading says "Add a passkey" too, and is above the field.
+- scrollUntilVisible:
+    element: 'Name, so you can tell your passkeys apart.*'
+    centerElement: true
+    timeout: 30000
+- runFlow:
+    when:
+      notVisible:
+        text: 'Add a passkey'
+        below: 'Name, so you can tell your passkeys apart.*'
+    commands:
+      - takeScreenshot: pk-04-no-add-button
+      - evalScript: ${console.log('PASSKEY-STEP webauthn=no (no Add a passkey button, so the page found no WebAuthn in the sheet)')}
+- assertVisible:
+    text: 'Add a passkey'
+    below: 'Name, so you can tell your passkeys apart.*'
+- takeScreenshot: pk-04-add-button
+- evalScript: ${console.log('PASSKEY-STEP webauthn=yes (Add a passkey shows)')}
+- tapOn:
+    text: 'Add a passkey'
+    below: 'Name, so you can tell your passkeys apart.*'
+
+# Apple's sheet asks to save a passkey (Continue), then Face ID, which run.sh answers. Or the page
+# says why not. The page gives up by itself after 60 seconds.
+- extendedWaitUntil:
+    visible: '(Continue|Passkey added\.|That passkey could not be added\. Try again\.|The passkey request was cancelled or timed out\. Try again\.|Confirm it is you first\.|This page expired\..*)'
+    timeout: 75000
+    optional: true
+- takeScreenshot: pk-05-after-add-tap
+- runFlow:
+    when:
+      visible: 'Continue'
+    commands:
+      - evalScript: ${output.add = 'sheet'}
+      - evalScript: ${console.log('PASSKEY-STEP add=sheet (Apple asked to save a passkey)')}
+      - tapOn: 'Continue'
+      - extendedWaitUntil:
+          visible: '(Passkey added\.|That passkey could not be added\. Try again\.|The passkey request was cancelled or timed out\. Try again\.|Confirm it is you first\.|This page expired\..*)'
+          timeout: 75000
+          optional: true
+      - takeScreenshot: pk-06-after-continue
+- runFlow:
+    when:
+      visible: '(That passkey could not be added\. Try again\.|The passkey request was cancelled or timed out\. Try again\.|Confirm it is you first\.|This page expired\..*)'
+    commands:
+      - evalScript: ${output.add = output.add || 'error'}
+      - copyTextFrom: '(That passkey could not be added\. Try again\.|The passkey request was cancelled or timed out\. Try again\.|Confirm it is you first\.|This page expired\..*)'
+      - evalScript: ${console.log('PASSKEY-STEP add-error=' + maestro.copiedText)}
+      - takeScreenshot: pk-07-page-error
+- runFlow:
+    when:
+      visible: 'Passkey added\.'
+    commands:
+      - evalScript: ${output.added = true; output.add = 'added'}
+      - evalScript: ${console.log('PASSKEY-STEP add=added (Passkey added.)')}
+      - takeScreenshot: pk-07-passkey-added
+- runFlow:
+    when:
+      true: ${output.add == ''}
+    commands:
+      - evalScript: ${console.log('PASSKEY-STEP add=nothing (no passkey sheet, no page error and no passkey within 75 s)')}
+      - takeScreenshot: pk-07-nothing
+# The smaller proof needs Add a passkey to lead somewhere: Apple's sheet, the page's error or a passkey.
+- assertTrue: ${output.add != ''}
+
+# Back to the app closes the sheet on Profile, without a crash.
+- scrollUntilVisible:
+    element: 'Back to the app'
+    direction: UP
+    timeout: 30000
+- tapOn: 'Back to the app'
+- extendedWaitUntil:
+    visible: 'Manage passkeys'
+    timeout: 30000
+- assertNotVisible: 'Back to the app'
+- takeScreenshot: pk-08-profile-again
+- evalScript: ${console.log('PASSKEY-STEP back=ok (Back to the app returns to Profile)')}
+
+# Sign out, then the app's sign-in page (/mcp-login) offers a passkey. That sheet is the shared
+# one, so iOS asks about localhost.
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn: 'More(, tab.*)?'
+      - scrollUntilVisible:
+          element: 'Sign out'
+          timeout: 30000
+- tapOn: 'Sign out'
+- extendedWaitUntil:
+    visible: 'Sign in'
+    timeout: 30000
+- tapOn: 'Sign in'
+- tapOn: 'Continue'
+- extendedWaitUntil:
+    visible: 'Sign in to the healthsync app'
+    timeout: 60000
+- assertVisible: 'Sign in with a passkey'
+- assertVisible: 'Or sign in with your email and password'
+- takeScreenshot: pk-09-sign-in-page
+- evalScript: ${console.log('PASSKEY-STEP signin-offer=ok (the sign-in page offers Sign in with a passkey)')}
+
+# With the passkey made above, sign in with it. Apple's sheet offers the passkey (Continue), then
+# Face ID. Here a failure fails the run, because the passkey exists.
+- runFlow:
+    when:
+      true: ${output.added}
+    commands:
+      - tapOn: 'Sign in with a passkey'
+      - extendedWaitUntil:
+          visible: '(Continue|Hello, Testy|That passkey did not work\..*|The passkey request was cancelled or timed out\. Try again\.)'
+          timeout: 75000
+      - takeScreenshot: pk-10-after-passkey-sign-in-tap
+      - runFlow:
+          when:
+            visible: 'Continue'
+          commands:
+            - evalScript: ${console.log('PASSKEY-STEP signin=sheet (Apple offered the passkey)')}
+            - tapOn: 'Continue'
+      - extendedWaitUntil:
+          visible: 'Hello, Testy'
+          timeout: 180000
+      - takeScreenshot: pk-11-home-after-passkey
+      - evalScript: ${console.log('PASSKEY-STEP signin=ok (signed in with the passkey)')}

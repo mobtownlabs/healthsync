@@ -1,15 +1,35 @@
-"""Check that the app on the simulator reached the test server.
+"""Check what the app on the simulator did on the test server.
 
     python -I check_server.py DIR
+    python -I check_server.py passkeys DIR MAESTRO_OUTPUT FLOW_STATUS OUTCOME_JSON
 
-DIR is the folder given to android-e2e/server.py. Reads its database read only, and exits 1 with a
-sentence unless the app signed in and Apple Health sent at least one batch. The simulator's Health
-store is empty, so the first sync sends one empty batch, and that batch marks Apple Health synced.
+DIR is the folder given to android-e2e/server.py. Its database is read read only.
+
+The first form exits 1 with a sentence unless the app signed in and Apple Health sent at least one
+batch. The simulator's Health store is empty, so the first sync sends one empty batch, and that
+batch marks Apple Health synced.
+
+The second form says how far passkeys.yaml got, in one line starting BRANCH, from the flow's exit
+status, the PASSKEY-STEP lines it logged (found in MAESTRO_OUTPUT, its --test-output-dir) and the
+passkeys on the server. It writes all of it to OUTCOME_JSON, and exits 1 when not even the smaller
+proof holds.
 """
 
+import json
 import sqlite3
 import sys
 from pathlib import Path
+
+PROVES = {
+    "full": "Proves a passkey was added on the Passkeys page that Profile opens in the app's sign-in sheet, "
+            "through Apple's passkey sheet and the simulator's Face ID, and used to sign in again on "
+            "/mcp-login through the app. The server holds it, marked used.",
+    "fallback": "Proves Profile's Manage passkeys opens the Passkeys page in the app's sheet for the right account, "
+                "Add a passkey shows (WebAuthn works there) and leads to Apple's passkey sheet or the page's "
+                "error, Back to the app returns to Profile, and /mcp-login offers Sign in with a passkey. "
+                "Making and using a passkey on an iPhone is not proven here.",
+    "none": "Not even the smaller proof holds, see the flow's output and the PASSKEY-STEP lines.",
+}
 
 
 def problem(folder: Path) -> str | None:
@@ -32,9 +52,72 @@ def problem(folder: Path) -> str | None:
     return None
 
 
+def passkey_rows(folder: Path) -> tuple[int, int]:
+    """How many passkeys the server holds, and how many were used to sign in."""
+    db = sqlite3.connect(f"file:{folder / 'healthsync.sqlite'}?mode=ro", uri=True, timeout=10)
+    try:
+        return db.execute("select count(*), count(last_used_at) from passkeys").fetchone()
+    finally:
+        db.close()
+
+
+def logged_steps(maestro_output: Path) -> list[str]:
+    """The PASSKEY-STEP lines the flow logged, in order, from Maestro's commands.json files."""
+    found: list[str] = []
+
+    def walk(value: object) -> None:
+        if isinstance(value, str) and value.startswith("PASSKEY-STEP ") and value not in found:
+            found.append(value)
+        elif isinstance(value, dict):
+            for v in value.values():
+                walk(v)
+        elif isinstance(value, list):
+            for v in value:
+                walk(v)
+
+    for path in sorted(maestro_output.rglob("commands.json")):
+        walk(json.loads(path.read_text()))
+    return [line.removeprefix("PASSKEY-STEP ") for line in found]
+
+
+def passkeys_branch(flow_status: int, steps: list[str], rows: tuple[int, int]) -> tuple[str, str]:
+    """The branch reached, and why."""
+    total, used = rows
+    said = {line.split("=", 1)[0]: line.split("=", 1)[1] for line in steps if "=" in line}
+    if flow_status != 0:
+        return "none", f"the flow failed (exit {flow_status})"
+    if total == 1 and used == 1 and said.get("signin") == "ok (signed in with the passkey)":
+        return "full", "one passkey, added and used through the app"
+    if total:
+        return "none", f"the server holds {total} passkey(s), {used} used, but the flow did not sign in with one"
+    why = said.get("add", "no outcome logged for Add a passkey")
+    if "add-error" in said:
+        why += f", then the page said {said['add-error']!r}"
+    return "fallback", f"no passkey was made. Add a passkey led to {why}"
+
+
+def passkeys_main(folder: Path, maestro_output: Path, flow_status: int, outcome: Path) -> None:
+    steps = logged_steps(maestro_output)
+    rows = passkey_rows(folder)
+    branch, why = passkeys_branch(flow_status, steps, rows)
+    sheet = next((s.split("=", 1)[1] for s in steps if s.startswith("sheet=")), "not reached")
+    outcome.write_text(json.dumps({"branch": branch, "why": why, "flow_status": flow_status, "steps": steps,
+                                   "passkeys": rows[0], "used": rows[1], "sheet": sheet}, indent=2))
+    print("Passkey steps the flow logged:")
+    for line in steps:
+        print(f"  {line}")
+    print(f"The server holds {rows[0]} passkey(s), {rows[1]} used. The Passkeys page's sheet was {sheet}.")
+    print(f"BRANCH {branch}: {why}. {PROVES[branch]}")
+    if branch == "none":
+        raise SystemExit("Failed, the passkeys flow did not prove even the smaller proof.")
+
+
 def main() -> None:
+    if len(sys.argv) == 6 and sys.argv[1] == "passkeys":
+        passkeys_main(Path(sys.argv[2]), Path(sys.argv[3]), int(sys.argv[4]), Path(sys.argv[5]))
+        return
     if len(sys.argv) != 2:
-        raise SystemExit("usage: check_server.py DIR")
+        raise SystemExit("usage: check_server.py DIR, or check_server.py passkeys DIR MAESTRO_OUTPUT FLOW_STATUS OUTCOME_JSON")
     found = problem(Path(sys.argv[1]))
     if found:
         raise SystemExit(f"Failed, {found}.")
