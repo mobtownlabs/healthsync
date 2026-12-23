@@ -95,6 +95,12 @@ class Phone:
         found = re.search(r"ResumedActivity: ?ActivityRecord\{\S+ \S+ (\S+)", self.shell("dumpsys", "activity", "activities"))
         return found[1] if found else ""
 
+    def devtools(self) -> str:
+        """Chrome's DevTools on this machine. Forwards Chrome's socket on the phone to a free local port
+        (as `adb forward tcp:9222 localabstract:chrome_devtools_remote` would) and returns its address."""
+        port = self.adb("forward", "tcp:0", "localabstract:chrome_devtools_remote").strip()
+        return f"http://127.0.0.1:{int(port)}"
+
     def no_crash(self, when: str) -> None:
         if APP in self.adb("logcat", "-b", "crash", "-d"):
             raise Failed(f"the app crashed {when}")

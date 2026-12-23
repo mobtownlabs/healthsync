@@ -100,14 +100,22 @@ CI runs all of these in the `app` job.
 
 ### On an Android emulator
 
-The unit tests replace the phone's native parts, so the Android workflow (`.github/workflows/android.yml`) builds a release APK on every pull request that changes the app and runs two tests on an Android 15 emulator.
+The unit tests replace the phone's native parts, so the Android workflow (`.github/workflows/android.yml`) builds a release APK on every pull request that changes the app and runs three tests on an Android 15 emulator.
 
 - `scripts/android-launch-test.sh` opens the app, leaves it, reopens it and opens the Health Connect privacy screen.
 - `scripts/android-e2e/signed_in_test.py` signs in through the Chrome tab and uses the app against a real server with made-up data. It reads every screen, logs a dose with the date and time pickers, turns on reminders, connects Health Connect, shares the readout as a PDF, restarts and signs out. `server.py` runs the server, joined on one port like Caddy does. `health-writer/` is a tiny app that puts test records in Health Connect. `phone.py` reads the screen and taps.
+- `scripts/android-e2e/passkeys_test.py` tries passkeys on the same emulator, after the signed-in test. See below.
 
 The test build differs from the one that ships in one way. `HEALTHSYNC_ALLOW_HTTP_FOR_TESTS=1` lets it use plain http to reach the server on the same machine. A normal build never sets it and an EAS build refuses it.
 
 When a step fails the other steps still run. The run's `android-test` artifact has a screenshot and the screen's XML for each step, logcat for each failure, and the server's log. The artifact is public, so use made-up data only. Screens are matched on visible text, so changing a title or a button's text may need a change in `signed_in_test.py`. Every `ErrorBanner` has the testID `error-banner`, and the test fails on any screen that shows one.
+
+The emulator has no Google account and no screen lock, and Chrome on Android saves passkeys through Credential Manager and Google Password Manager, which need both. So the passkeys test tries the strongest proof it can and says which one it reached, in a line starting `BRANCH`.
+
+- `full`. Chrome's DevTools socket is forwarded with adb, and the Custom Tab's page is given Chrome's virtual authenticator, which stands in for Credential Manager and the fingerprint. The test opens the Passkeys page from Profile, confirms with the password, adds a passkey, goes Back to the app, signs out and signs in again with that passkey on `/mcp-login`. The server must then hold one passkey, marked used. This proves the app's browser sheet, both pages and the server on Android Chrome.
+- `fallback`, when DevTools or the virtual authenticator cannot be used there. Manage passkeys opens the Passkeys page in the Custom Tab for the right account, Add a passkey shows (the page shows it only where WebAuthn is available) and reaches Chrome's passkey screen or the page's error without a crash, Back to the app returns to Profile, and `/mcp-login` offers Sign in with a passkey. The line says why the full proof was not possible.
+
+The test fails when even the fallback is not proven. Either way, a real passkey in Google Password Manager, made and used with a fingerprint, is proven only on the owner's phone, through Play internal testing. The `passkeys-test` folder of the artifact has a screenshot and the screen's XML at each step, `outcome.json` (every step and what it found), `cdp.jsonl` (every DevTools message and its answer, with private keys left out), logcat with a passkey excerpt, and the server's log.
 
 With an emulator or a test phone attached, from this folder (it uninstalls healthsync from the phone first):
 
@@ -115,6 +123,7 @@ With an emulator or a test phone attached, from this folder (it uninstalls healt
 pip install -e "../..[dev]" -r scripts/android-e2e/requirements.txt
 scripts/android-e2e/health-writer/build.sh health-writer.apk
 python scripts/android-e2e/signed_in_test.py app-release.apk health-writer.apk
+python scripts/android-e2e/passkeys_test.py app-release.apk
 ```
 
 ### iPhone simulator test
