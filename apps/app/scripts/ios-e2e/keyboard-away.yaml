@@ -2,8 +2,17 @@
 # While the keyboard is up its bar (Previous, Next, Done) covers the middle of the screen, and a tap
 # meant for a field or button under it lands on the bar instead (run 51235241328, where the tap on
 # the password field left the email field focused and the passphrase went into it).
+# The first time the keyboard shows on a new simulator, iOS puts a tip about sliding to type over the
+# lower half of the screen, with Continue, and taps meant for the page land on it instead (run
+# 51408050703, where the passphrase went into the email field). It is put away first.
 appId: ai.greenmountainsystems.healthsync
 ---
+- runFlow:
+    when:
+      visible: 'Speed up your typing.*'
+    commands:
+      - tapOn: 'Continue'
+      - waitForAnimationToEnd
 - runFlow:
     when:
       visible: 'Done'
