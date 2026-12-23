@@ -422,12 +422,19 @@ def create_app() -> Flask:
             if user is None or user.dormant or session.get("pwv") != accounts.password_version(user):
                 session.clear()
                 return redirect(url_for("login", next=request.path))
+            # Forms send the token as a field, the passkey script (static/passkeys.js) as a header.
             expected = session.get("csrf")
-            if request.method == "POST" and (not expected or not secrets.compare_digest(request.form.get("csrf", ""), expected)):
+            sent = request.form.get("csrf") or request.headers.get("X-CSRF-Token", "")
+            if request.method == "POST" and (not expected or not secrets.compare_digest(sent, expected)):
                 abort(400, "Form expired. Reload the page and try again.")
             return view(*args, **kwargs)
 
         return wrapped
+
+    def passkeys_login_required(view):
+        """For the passkey pages. The same as login_required for now; the app's short passkey
+        session (opened from the app's Profile) will be accepted here and nowhere else."""
+        return login_required(view)
 
     @app.before_request
     def bind_user():
@@ -581,32 +588,45 @@ def create_app() -> Flask:
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
+        from healthsync.web.passkeys_pages import safe_next
+
+        nxt = safe_next(request.args.get("next"))
         if request.method == "POST":
             expected = session.get("csrf")
             if not expected or not secrets.compare_digest(request.form.get("csrf", ""), expected):
                 abort(400, "Form expired. Reload the page and try again.")
             email, ip = request.form.get("email", ""), client_ip(request.headers.get("X-Forwarded-For"), request.remote_addr)
             blocked = throttle.blocked(email, ip)
-            user = None if blocked else accounts.authenticate(email, request.form.get("password", ""))
-            if blocked:
-                flash("Too many attempts. Try again in 15 minutes.", "err")
-            elif user:
+            # password_sign_in refuses a switched-off account's right password exactly as a wrong one.
+            user = None if blocked else accounts.password_sign_in(email, request.form.get("password", ""))
+            if user:
                 session.clear()
                 session.permanent = True
                 session.update(user_id=user.id, email=user.email, pwv=accounts.password_version(user))
-                nxt = request.args.get("next", "/")
-                return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else "/")
+                if accounts.passkey_offer_due(user):
+                    return redirect(url_for("passkey_offer", next=nxt))
+                return redirect(nxt)
+            if blocked:
+                flash("Too many attempts. Try again in 15 minutes.", "err")
             else:
                 throttle.fail(email, ip)
-                flash("That email and password do not match, or the account is not active.", "err")
+                flash("That email and password do not match.", "err")
+            flash("If you turned off password sign-in, use your passkey or the reset link.", "err")
         return render(
-            """<h1>healthsync</h1><form method=post><input type=hidden name=csrf value="{{ csrf }}">
+            """<h1>healthsync</h1>
+            <p><button type=button data-passkey="signin" data-options-url="{{ url_for('passkey_signin_options') }}"
+            data-verify-url="{{ url_for('passkey_signin_verify', next=next) }}" data-csrf="{{ csrf }}" hidden>Sign in with a passkey</button></p>
+            <p id="pk-error" class="problem" role="alert" hidden></p>
+            <span id="pk-support" hidden></span>
+            <p class=muted data-passkey="or" hidden>Or sign in with your email and password</p>
+            <form method=post><input type=hidden name=csrf value="{{ csrf }}">
             <p><input type=email name=email placeholder=Email autofocus autocomplete=username required size=32></p>
             <p><input type=password name=password placeholder=Password autocomplete=current-password required size=32></p>
             <button>Sign in</button></form>
             <p class=muted><a href="{{ url_for('forgot') }}">Forgot your password?</a></p>
-            <p class=problem style="margin-top:28px">{{ notice }} <a href="/disclaimer">Read the disclaimer</a>.</p>""",
-            notice=legal.DISCLAIMER_SHORT,
+            <p class=problem style="margin-top:28px">{{ notice }} <a href="/disclaimer">Read the disclaimer</a>.</p>
+            <script src="/static/passkeys.js"></script>""",
+            notice=legal.DISCLAIMER_SHORT, next=nxt,
         )
 
     @app.post("/logout")
@@ -838,9 +858,10 @@ def create_app() -> Flask:
             flash(str(exc), "err")
         return redirect(url_for("connections") + "#garmin-bp")
 
-    from healthsync.web import accounts_pages, readout_page, visit_report_pages
+    from healthsync.web import accounts_pages, passkeys_pages, readout_page, visit_report_pages
 
     accounts_pages.register(app, render, login_required, _csrf)
+    passkeys_pages.register(app, render, login_required, passkeys_login_required, _csrf)
     readout_page.register(app, render, login_required)
     visit_report_pages.register(app, render, login_required)
 

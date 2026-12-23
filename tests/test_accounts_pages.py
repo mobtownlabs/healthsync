@@ -267,7 +267,7 @@ def test_dormant_account(web):
     assert accounts.get(member.id).dormant
     assert member_client.get("/profile").status_code == 302  # signed out at once
     r = login(member_client, password=NEW_PASSWORD, email=member.email)
-    assert r.status_code == 200 and b"not active" in r.data
+    assert r.status_code == 200 and b"That email and password do not match." in r.data
     assert accounts.authenticate(member.email, NEW_PASSWORD) is None  # Claude sign-in refused too
     with models.session_scope() as s:
         assert s.query(OAuthGrant).count() == 0
