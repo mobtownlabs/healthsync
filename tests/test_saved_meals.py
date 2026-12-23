@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from healthsync import accounts, meal_tags, meals, saved_meals, tenancy
-from healthsync.db.models import HealthEvent, HiddenMeal, session_scope
+from healthsync.db.models import FoodGroup, HealthEvent, HiddenMeal, session_scope
 
 NOW = datetime(2026, 12, 23, 7, 45)
 
@@ -126,3 +126,98 @@ def test_at_most_20_per_group(db):
     for i in range(22):
         put(f"Breakfast {i}", NOW - timedelta(days=1, minutes=i * 3), [food(f"Food {i}", "1")])
     assert len(listed()["meals"]) == 20
+
+
+# ---------------------------------------------------------------- logging again
+
+
+class CountingClaude:
+    """Stands in for anthropic.Anthropic and records every request, by any method; a re-log must make none."""
+
+    calls: list = []
+
+    def __init__(self, *a, **k):
+        pass
+
+    def __getattr__(self, name):
+        CountingClaude.calls.append(name)
+        return self
+
+    def __call__(self, *a, **k):
+        raise RuntimeError("no Claude call expected")
+
+
+@pytest.fixture
+def claude(monkeypatch):
+    import anthropic
+
+    CountingClaude.calls = []
+    monkeypatch.setattr(meal_tags, "api_key_for_current_user", lambda: "made-up-key")
+    monkeypatch.setattr(anthropic, "Anthropic", CountingClaude)
+    return CountingClaude
+
+
+def tagged(description, ts, foods, tags=("yogurt bowl",)):
+    """A meal logged earlier and fully grouped, as the first log of it would have been."""
+    meal_id = put(description, ts, foods)
+    with session_scope() as s:
+        s.get(HealthEvent, meal_id).food_tags = list(tags)
+        for tag in tags:
+            if s.scalar(select(FoodGroup.id).where(FoodGroup.tag == tag)) is None:
+                s.add(FoodGroup(tag=tag, group_name="Breakfast bowls"))
+    return meal_id
+
+
+def meal(meal_id):
+    with session_scope() as s:
+        m = s.get(HealthEvent, meal_id)
+        return {"tags": m.food_tags, "kcal": m.est_kcal, "foods": m.est_foods} if m else None
+
+
+def test_relog_unchanged_makes_no_claude_call(db, claude):
+    first = tagged("Yogurt bowl", NOW - timedelta(days=1), BOWL)
+    out = meals.log_and_group("Yogurt bowl", NOW, None, "app", foods=BOWL, from_meal=first)
+    assert out["logged"]
+    again = meal(out["meal"]["id"])
+    assert again["tags"] == ["yogurt bowl"] and again["kcal"] == 290
+    assert claude.calls == []
+
+
+def test_relog_with_changed_amounts_copies_tags(db, claude):
+    first = tagged("Yogurt bowl", NOW - timedelta(days=1), BOWL)
+    bigger = [food("Greek yogurt", "2 cups", 300), *BOWL[1:]]
+    out = meals.log_and_group("Yogurt bowl", NOW, None, "app", foods=bigger, from_meal=first)
+    assert meal(out["meal"]["id"])["tags"] == ["yogurt bowl"]
+    assert claude.calls == []
+
+
+def test_relog_with_an_added_food_is_grouped_again(db):
+    first = tagged("Yogurt bowl", NOW - timedelta(days=1), BOWL)
+    with session_scope() as s:
+        m, _ = meals.store(s, "Yogurt bowl and a banana", NOW, None, "app", [*BOWL, food("Banana", "1")], from_meal=first)
+        assert m.food_tags is None
+
+
+def test_from_meal_of_another_user_is_ignored(db):
+    other = accounts.create("sam@example.com", "another made up passphrase", name="Sam Example")
+    with tenancy.as_user(other.id):
+        theirs = tagged("Their bowl", NOW - timedelta(days=1), BOWL, tags=("their secret tag",))
+    with session_scope() as s:
+        m, outcome = meals.store(s, "Yogurt bowl", NOW, None, "app", BOWL, from_meal=theirs)
+        assert outcome == "logged" and m.food_tags is None
+
+
+def test_from_meal_deleted_still_logs(db):
+    first = tagged("Yogurt bowl", NOW - timedelta(days=1), BOWL)
+    with session_scope() as s:
+        assert meals.delete(s, first) == "Meal deleted."
+    with session_scope() as s:
+        m, outcome = meals.store(s, "Yogurt bowl", NOW, None, "app", BOWL, from_meal=first)
+        assert outcome == "logged" and m.est_kcal == 290 and m.food_tags is None
+
+
+def test_double_tap_is_a_duplicate(db, claude):
+    first = tagged("Yogurt bowl", NOW - timedelta(days=1), BOWL)
+    assert meals.log_and_group("Yogurt bowl", NOW, None, "app", foods=BOWL, from_meal=first)["logged"]
+    out = meals.log_and_group("Yogurt bowl", NOW + timedelta(seconds=40), None, "app", foods=BOWL, from_meal=first)
+    assert out["duplicate"] and not out["logged"]

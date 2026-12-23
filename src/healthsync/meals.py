@@ -155,11 +155,27 @@ def _clock(ts: datetime) -> str:
     return f"{ts:%b %d %H:%M}"
 
 
+def _food_names(foods: list[dict] | None) -> set[str]:
+    return {str(f.get("food") or "").strip().lower() for f in foods or []}
+
+
+def _copy_tags(session: Session, meal: HealthEvent, foods: list[dict] | None, from_meal: int | None) -> None:
+    """Give a meal logged again the food tags of the earlier meal it repeats, when it has the same foods
+    (amounts may differ), so grouping it needs no Claude call. Anything else is left to be grouped."""
+    if from_meal is None or foods is None:
+        return
+    source = _logged_meal(session, from_meal)  # the current user's only
+    if source is None or not source.food_tags or _food_names(foods) != _food_names(source.est_foods):
+        return
+    meal.food_tags = list(source.food_tags)
+
+
 def store(session: Session, description: str, when: datetime | None, carbs_g: float | None, source: str,
-          foods: list[dict] | None = None) -> tuple[HealthEvent, str]:
+          foods: list[dict] | None = None, from_meal: int | None = None) -> tuple[HealthEvent, str]:
     """Save a meal, with the foods the person approved when there are any. Returns its row and "logged",
     "joined" (it was already imported from Clarity) or "duplicate" (a meal was logged here within 2
-    minutes, and nothing is added)."""
+    minutes, and nothing is added). With `from_meal`, an earlier meal this one repeats, its food tags
+    are reused when the foods are the same (see `_copy_tags`)."""
     text, ts, carbs = _description(description), _when(when), _carbs(carbs_g)
     _checked_foods(foods)  # before anything is written
     around = _meals_around(session, ts, MEAL_WINDOW)
@@ -175,6 +191,7 @@ def store(session: Session, description: str, when: datetime | None, carbs_g: fl
         meal = HealthEvent(ts=ts, kind="meal", detail=text, carbs_g=carbs, source=source)
         if foods is not None:
             set_foods(meal, foods)
+        _copy_tags(session, meal, foods, from_meal)
         session.add(meal)
         session.flush()
         return meal, "logged"
@@ -188,6 +205,7 @@ def store(session: Session, description: str, when: datetime | None, carbs_g: fl
     meal.ts, meal.source = ts, source
     if foods is not None:
         set_foods(meal, foods)
+        _copy_tags(session, meal, foods, from_meal)
     session.flush()
     return meal, "joined"
 
@@ -377,13 +395,13 @@ def _read(meal_id: int) -> dict:
 
 
 def log_and_group(description: str, when: datetime | None, carbs_g: float | None, source: str, more_to_come: bool = False,
-                  foods: list[dict] | None = None) -> dict:
+                  foods: list[dict] | None = None, from_meal: int | None = None) -> dict:
     """Log a meal for the current user, then work out its foods and nutrition. The one way in for
     Claude ("mcp"), the website ("web") and the app ("app"). With more_to_come the foods and
     nutrition wait for the next meal, so that saving several takes one round of calls. With `foods`, the
     estimate is the one the person approved and only the food tags are worked out."""
     with session_scope() as s:
-        meal, outcome = store(s, description, when, carbs_g, source, foods)
+        meal, outcome = store(s, description, when, carbs_g, source, foods, from_meal)
         meal_id, ts, detail = meal.id, meal.ts, meal.detail
     if outcome == "duplicate":
         message = (f"A meal was already logged at {_clock(ts)}, within 2 minutes ({detail}). Nothing was added. "
