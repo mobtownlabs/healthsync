@@ -305,6 +305,7 @@ def test_reset_signs_in_and_offers_passkey(web):
     page, csrf = _form(web, f"/reset/{token}")
     assert "This signs you out everywhere else, including Claude. Your passkeys are kept." in page.text
     assert "action value=continue" not in page.text  # password sign-in is on, so only the form
+    assert f"Resetting the password for <strong>{TEST_EMAIL}</strong>" in page.text
     r = web.post(f"/reset/{token}", data={"csrf": csrf, "password": NEW_PASSWORD, "password2": NEW_PASSWORD})
     assert r.status_code == 302 and r.headers["Location"] == "/passkeys?after=reset"
     assert web.get("/").status_code == 200
@@ -329,6 +330,10 @@ def test_reset_continue_when_password_switched_off(web, monkeypatch):
     token = accounts.create_reset(1)
     page, csrf = _form(web, f"/reset/{token}")
     assert "<button name=action value=continue>Continue</button>" in page.text
+    # Without its CSRF field the Continue form would always fail, locking the person out.
+    continue_form = re.search(r"<form method=post>(.*?)</form>", page.text, re.S).group(1)
+    assert f'<input type=hidden name=csrf value="{csrf}">' in continue_form and "value=continue" in continue_form
+    assert f"Resetting the password for <strong>{TEST_EMAIL}</strong>" in page.text
     assert "Or choose a password, which turns password sign-in back on" in page.text
     assert page.text.index("value=continue") < page.text.index("Or choose a password")
     r = web.post(f"/reset/{token}", data={"csrf": csrf, "action": "continue"})
@@ -424,6 +429,13 @@ def test_admin_link_shown_when_email_fails_must_set_a_password(web, monkeypatch)
     token = accounts.issue_reset_link(1, member.id, lambda t: t)["link"]
     with pytest.raises(accounts.AccountError, match="Choose a new password"):
         accounts.redeem_reset_without_password(token)
+
+
+def test_reset_page_escapes_the_email(web):
+    with models.session_scope() as s:  # a made-up address that would be markup if not escaped
+        s.get(models.User, 1).email = "<b>x</b>@example.com"
+    page = web.get(f"/reset/{accounts.create_reset(1)}").text
+    assert "Resetting the password for <strong>&lt;b&gt;x&lt;/b&gt;@example.com</strong>" in page
 
 
 def test_profile_links_to_passkeys(web):

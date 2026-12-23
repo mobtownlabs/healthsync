@@ -54,8 +54,11 @@ LEGAL_PAGE = """<h1>{{ title }}</h1>
 {% endfor %}{% endfor %}
 <p class=muted>See also the {% for label, href in others %}<a href="{{ href }}">{{ label }}</a>{{ ' and ' if loop.first else '.' }}{% endfor %}</p>"""
 
-RESET = """{% if password_signin %}<h1>Choose a new password</h1><p>For {{ email }}.</p>
-{% else %}<h1>Sign in with your reset link</h1><p>For {{ email }}. Password sign-in is off for this account.</p>
+RESET = """{% if password_signin %}<h1>Choose a new password</h1>
+<p class=flash>Resetting the password for <strong>{{ email }}</strong>. If that is not your account, close this page.</p>
+{% else %}<h1>Sign in with your reset link</h1>
+<p class=flash>Resetting the password for <strong>{{ email }}</strong>. If that is not your account, close this page.</p>
+<p>Password sign-in is off for this account.</p>
 <form method=post><input type=hidden name=csrf value="{{ csrf }}">
 <p><button name=action value=continue>Continue</button></p></form>
 <h2>Or choose a password, which turns password sign-in back on</h2>{% endif %}
