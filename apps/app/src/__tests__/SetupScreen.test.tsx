@@ -234,7 +234,7 @@ describe('SetupScreen', () => {
   it('Skip on a middle screen moves on without saving', async () => {
     const { calls } = await renderSetup({ step: 'profile' });
     await screen.findByText('2 of 4');
-    await fireEvent.changeText(screen.getByLabelText('Height in cm'), '180');
+    await fireEvent.changeText(screen.getByLabelText('Feet'), '6');
     await press('Skip');
     await screen.findByText('3 of 4');
     expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
@@ -244,12 +244,24 @@ describe('SetupScreen', () => {
     const { calls } = await renderSetup({ step: 'profile' });
     await screen.findByText('2 of 4');
     await press('Female');
-    await fireEvent.changeText(screen.getByLabelText('Height in cm'), '170');
+    await fireEvent.changeText(screen.getByLabelText('Feet'), '5');
+    await fireEvent.changeText(screen.getByLabelText('Inches'), '7');
     await press('Next');
     await screen.findByText('3 of 4');
     expect(calls.filter((c) => c.method === 'PATCH')).toEqual([
-      { method: 'PATCH', path: '/api/v1/me', body: { sex: 'female', height_cm: 170 } },
+      { method: 'PATCH', path: '/api/v1/me', body: { sex: 'female', height_cm: 170.2 } },
     ]);
+  });
+
+  it('About you shows a saved height in feet and inches and leaves it alone', async () => {
+    const { calls } = await renderSetup({ step: 'profile', me: { height_cm: 167.6 } });
+    await screen.findByText('2 of 4');
+    expect(screen.getByLabelText('Feet').props.value).toBe('5');
+    expect(screen.getByLabelText('Inches').props.value).toBe('6');
+    expect(screen.queryByLabelText('Height in cm')).toBeNull();
+    await press('Next');
+    await screen.findByText('3 of 4');
+    expect(calls.filter((c) => c.method === 'PATCH')).toEqual([]);
   });
 
   it('About you fills the time zone from the phone while the profile is still UTC', async () => {
@@ -280,9 +292,9 @@ describe('SetupScreen', () => {
   it('About you shows a height that is not a number and stays', async () => {
     const { calls } = await renderSetup({ step: 'profile' });
     await screen.findByText('2 of 4');
-    await fireEvent.changeText(screen.getByLabelText('Height in cm'), 'tall');
+    await fireEvent.changeText(screen.getByLabelText('Feet'), 'tall');
     await press('Next');
-    expect(screen.getByText('Height must be a number of centimetres.')).toBeTruthy();
+    expect(screen.getByText('Height must be feet and inches, such as 5 and 9.')).toBeTruthy();
     expect(screen.getByText('2 of 4')).toBeTruthy();
     expect(calls.filter((c) => c.method === 'PATCH')).toEqual([]);
   });

@@ -8,6 +8,7 @@ import type { Me, ProfilePatch, SetupUpdate } from '@/api/types';
 import { errorMessage, useApi } from '@/api/useApi';
 import { useAuth } from '@/auth/AuthProvider';
 import { GarminCard, OuraCard, StravaCard } from '@/components/connections';
+import { HeightField } from '@/components/HeightField';
 import { TimezonePicker } from '@/components/TimezonePicker';
 import {
   AppText,
@@ -23,6 +24,7 @@ import {
   useScrollToTop,
 } from '@/components/ui';
 import { phoneHealth } from '@/health/service';
+import { cmToFeetInches, feetInchesToCm, HEIGHT_ERROR } from '@/lib/height';
 import { useIncomingFile } from '@/lib/incomingFile';
 import { HealthConnectCard } from '@/screens/HealthConnectCard';
 import { space } from '@/theme';
@@ -182,7 +184,7 @@ function AboutYou({
   const { api } = useAuth();
   const [sex, setSex] = useState(me.sex as '' | 'female' | 'male');
   const [birthDate, setBirthDate] = useState(me.birth_date);
-  const [height, setHeight] = useState(me.height_cm ? String(me.height_cm) : '');
+  const [height, setHeight] = useState(() => cmToFeetInches(me.height_cm));
   // A new account starts on UTC. The phone usually knows better.
   const [timezone, setTimezone] = useState(() =>
     me.timezone === 'UTC' || !me.timezone ? phoneTimeZone() || me.timezone : me.timezone,
@@ -192,16 +194,19 @@ function AboutYou({
 
   async function save() {
     setFeedback(null);
-    const heightCm = height.trim() ? Number(height) : 0;
-    if (Number.isNaN(heightCm)) {
-      setFeedback({ ok: false, message: 'Height must be a number of centimetres.' });
+    const heightCm = feetInchesToCm(height.feet, height.inches);
+    if (heightCm === null) {
+      setFeedback({ ok: false, message: HEIGHT_ERROR });
       return;
     }
-    // Only what changed, so a field left alone is never cleared.
+    // Only what changed, so a field left alone is never cleared or rounded to the half inch.
+    const saved = cmToFeetInches(me.height_cm);
+    const heightChanged =
+      height.feet.trim() !== saved.feet || height.inches.trim() !== saved.inches;
     const body: Partial<ProfilePatch> = {};
     if (sex !== me.sex) body.sex = sex;
     if (birthDate.trim() !== me.birth_date) body.birth_date = birthDate.trim();
-    if (heightCm !== me.height_cm) body.height_cm = heightCm;
+    if (heightChanged && heightCm !== me.height_cm) body.height_cm = heightCm;
     if (timezone && timezone !== me.timezone) body.timezone = timezone;
     if (!Object.keys(body).length) {
       onNext();
@@ -238,12 +243,7 @@ function AboutYou({
           hint="YYYY-MM-DD"
           autoCapitalize="none"
         />
-        <TextField
-          label="Height in cm"
-          value={height}
-          onChangeText={setHeight}
-          keyboardType="decimal-pad"
-        />
+        <HeightField value={height} onChange={setHeight} />
         <TimezonePicker value={timezone} onChange={setTimezone} />
       </Card>
       <FeedbackBanner value={feedback} />
