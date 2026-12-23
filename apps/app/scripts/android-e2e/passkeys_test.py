@@ -11,11 +11,12 @@ Manager and Google Password Manager. So the test tries the strongest proof first
   password, opens Profile, taps Manage passkeys, confirms with the password, adds a passkey, goes
   Back to the app, signs out, and signs in again with that passkey on /mcp-login (the same
   credential, given to the new tab's authenticator). The server must have the passkey, used.
-- Fallback, when DevTools or the virtual authenticator cannot be used on Android. Manage passkeys
-  opens the Passkeys page in the Custom Tab for the test account, Add a passkey shows (the page's
-  script shows it only where WebAuthn is available) and reaches Chrome's passkey screen or the
-  page's error without a crash, Back to the app returns to Profile, and /mcp-login offers "Sign in
-  with a passkey".
+- Fallback, when DevTools or the virtual authenticator cannot be used on Android. With Chrome's data
+  cleared first, Manage passkeys opens the Passkeys page in the Custom Tab in the app link's own
+  session ("Signed in as ..., for this page only."), Add a passkey shows (the page's script shows it
+  only where WebAuthn is available) and reaches Chrome's passkey screen or the page's cancelled
+  message ("Try again") without a crash, Back to the app returns to Profile, and /mcp-login offers
+  "Sign in with a passkey". "Confirm it is you first." or "This page expired." after Add fails the run.
 
 The run says which branch it reached in one line starting BRANCH, and fails when even the fallback
 is not proven. Everything it saw is in $OUT (passkeys-test by default): a screenshot and the
@@ -50,8 +51,12 @@ OUT = base.OUT
 SITE = f"http://localhost:{PORT}"
 AUTHENTICATOR = {"protocol": "ctap2", "transport": "internal", "hasResidentKey": True,
                  "hasUserVerification": True, "isUserVerified": True, "automaticPresenceSimulation": True}
-PAGE_ERRORS = ("Try again", "Confirm it is you first.", "This page expired.")
+# The page's answers after Add a passkey. A cancelled, timed out or failed request ends in "Try again",
+# which is what a phone that cannot make the passkey shows. The other two mean the flow itself broke.
+CANCELLED = ("Try again",)
+BROKEN = ("Confirm it is you first.", "This page expired.")
 PROMPTS = ("No thanks", "Never")  # Chrome's own questions, such as saving the password
+FIRST_RUN = ("Use without an account", "Stay signed out", "Accept & continue", "No thanks", "Not now", "Got it")
 
 
 class Record:
@@ -179,16 +184,19 @@ def button(nodes: list[Node], label: str) -> Node | None:
 
 
 def on_page(p: Phone, what: str, look: Callable[[list[Node]], Node | None], timeout: float = 45,
-            scroll: bool = True) -> Node:
+            scroll: bool = True, answer: tuple[str, ...] = PROMPTS, asked: set[str] | None = None) -> Node:
     """Something on the page in the Custom Tab. When the page has stopped changing and it is not in
-    view, scroll down, and back up from the end. Chrome's own questions are answered No."""
+    view, scroll down, and back up from the end. Chrome's own questions (`answer`) are answered, and
+    the ones answered go into `asked`."""
     end = time.monotonic() + timeout
     before, down, last = None, True, None
     while time.monotonic() < end:
         p.no_crash(f"while waiting for {what}")
         nodes = p.nodes()
-        prompt = next((n for n in nodes if n.pkg == CHROME and n.text in PROMPTS and "Button" in n.cls), None)
+        prompt = next((n for n in nodes if n.pkg == CHROME and n.text in answer and "Button" in n.cls), None)
         if prompt:
+            if asked is not None:
+                asked.add(prompt.text)
             p.tap(prompt)
             continue
         found = look(nodes)
@@ -211,12 +219,12 @@ def on_page(p: Phone, what: str, look: Callable[[list[Node]], Node | None], time
 
 def page_says(p: Phone, nodes: list[Node]) -> str:
     """The page's error text under the Add or Sign in button, if there is one."""
-    return next((n.text for n in nodes if n.pkg == CHROME and any(e in n.text for e in PAGE_ERRORS)), "")
+    return next((n.text for n in nodes if n.pkg == CHROME and any(e in n.text for e in CANCELLED + BROKEN)), "")
 
 
 def what_add_did(p: Phone, rec: Record, before: set[str], timeout: float = 75) -> str:
-    """What tapping Add a passkey did. "added" (the server has it), "error: ..." (the page's error), or
-    "nothing: ..." when neither came. `before` is the tab's text before the tap. Another app's screen
+    """What tapping Add a passkey did. "added" (the server has it), "error: ..." (the page's cancelled or failed
+    message), "refused: ..." (the page says the flow broke), or "nothing: ..." when none came. `before` is the tab's text before the tap. Another app's screen
     (Google Play services, Credential Manager), or new text from Chrome itself (its passkey sheet), is
     recorded and closed with Back once, then the page's own answer is waited for. The page gives up
     by itself after 60 seconds, the options' timeout."""
@@ -231,6 +239,8 @@ def what_add_did(p: Phone, rec: Record, before: set[str], timeout: float = 75) -
         said = page_says(p, nodes)
         if said:
             p.save("add-page-error")
+            if any(e in said for e in BROKEN):
+                return f"refused: {said}"
             return f"error: {said}" + (f" (after {'; '.join(seen)})" if seen else "")
         other = sorted({n.pkg for n in nodes if n.pkg not in (CHROME, APP, "com.android.systemui", "") and "inputmethod" not in n.pkg})
         new = {n.text or n.desc for n in nodes if n.pkg == CHROME and (n.text or n.desc)} - before
@@ -250,16 +260,28 @@ def what_add_did(p: Phone, rec: Record, before: set[str], timeout: float = 75) -
 
 
 def manage_passkeys(p: Phone, rec: Record) -> None:
-    """Profile's Manage passkeys opens the Passkeys page in the Custom Tab, signed in as the test account."""
+    """Profile's Manage passkeys opens the Passkeys page in the Custom Tab, signed in as the test account
+    through the app's short link. Chrome's data is cleared first, so no website cookie is left from an
+    earlier run (the server's secret key and account are the same every time), and the page must show
+    the wording only the link's session has."""
+    cleared = p.shell("pm", "clear", CHROME).strip()
+    if "Success" not in cleared:
+        raise Failed(f"could not clear Chrome's data, pm said {cleared!r}")
+    rec.note("cleared Chrome's data, so no website session is left", True)
     base.open_from_more(p, "Profile")
     p.tap_on("Manage passkeys", "Profile")
-    on_page(p, "the Passkeys page for the test account", lambda ns: next(
-        (n for n in ns if n.pkg == CHROME and n.has(f"Signed in as {server.EMAIL}")), None), 90, scroll=False)
+    asked: set[str] = set()
+    only_link = f"Signed in as {server.EMAIL}, for this page only."
+    on_page(p, "the Passkeys page in the app link's session", lambda ns: next(
+        (n for n in ns if n.pkg == CHROME and n.has(only_link)), None), 120, scroll=False,
+        answer=FIRST_RUN + PROMPTS, asked=asked)
+    rec.note("Chrome asked first", None, ", ".join(sorted(asked)) or "nothing")
     front = p.in_front()
     p.save("passkeys-page")
     if CHROME not in front:
         raise Failed(f"the Passkeys page is not in Chrome's tab, the screen in front is {front}")
-    rec.note("Manage passkeys opens the Passkeys page in Chrome's tab for the test account", True, front)
+    rec.note("Manage passkeys opens the Passkeys page in Chrome's tab, in the app link's session for the test account",
+             True, front)
 
 
 def confirm_with_password(p: Phone, rec: Record) -> None:
@@ -371,10 +393,12 @@ def run(p: Phone, rec: Record) -> tuple[str, list[str]]:
             failures.append(f"the virtual authenticator made a passkey but the server did not keep it. {result}")
         elif result.startswith("nothing"):
             failures.append(f"Add a passkey led nowhere within 75 seconds. {result}")
+        elif result.startswith("refused"):
+            failures.append(f"the page refused Add a passkey, so the flow is broken. {result}")
         else:
             why_not = ("Chrome on Android did not use the virtual authenticator" if authenticator
                        else "no virtual authenticator on the tab")
-            rec.note("Add a passkey reaches Chrome's passkey screen or the page's error, without a crash", True, result)
+            rec.note("Add a passkey reaches Chrome's passkey screen or the page's cancelled message, without a crash", True, result)
     if tab:
         tab.close()
     if credential is None and not why_not:
@@ -419,9 +443,9 @@ PROVES = {
             "in again on /mcp-login through the app, with Chrome's virtual authenticator (over DevTools) standing in "
             "for Credential Manager and the fingerprint. Proves the app's sheet, both pages and the server on Android "
             "Chrome.",
-    "fallback": "Profile's Manage passkeys opens the Passkeys page in Chrome's Custom Tab for the right account, Add a "
-                "passkey shows (WebAuthn is available there) and reaches Chrome's passkey screen or the page's "
-                "error without a crash, Back to the app returns to Profile, and /mcp-login offers Sign in with a "
+    "fallback": "Profile's Manage passkeys opens the Passkeys page in Chrome's Custom Tab in the app link's own "
+                "session for the right account (Chrome's data cleared first), Add a passkey shows (WebAuthn is "
+                "available there) and reaches Chrome's passkey screen or the page's cancelled message without a crash, Back to the app returns to Profile, and /mcp-login offers Sign in with a "
                 "passkey. Making and using a passkey on Android is not proven here.",
     "none": "not even the fallback is proven, see the failures below and outcome.json.",
 }
