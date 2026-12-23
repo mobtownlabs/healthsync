@@ -362,7 +362,7 @@ MEAL_LOG = """{% macro fields(m) %}<input type=hidden name=csrf value="{{ csrf }
 <section class=card><div class=card-head><h2>Log a meal</h2></div>
 {% macro saved_row(m) %}<li class=saved-meal><form method=post action="{{ url_for('meal_again', meal_id=m.meal_id) }}" class=row>
 <input type=hidden name=csrf value="{{ csrf }}"><strong>{{ m.description }}</strong>{% if m.count > 1 %} <span class=muted>· {{ m.count }}×</span>{% endif %}
-<input type=datetime-local name=when value="{{ now }}" aria-label="When, for {{ m.description }}" required><button>Log again</button></form>
+<input type=hidden name=shown value="{{ now }}"><input type=datetime-local name=when value="{{ now }}" aria-label="When, for {{ m.description }}" required><button>Log again</button></form>
 <form method=post action="{{ url_for('saved_meal_hide') }}"><input type=hidden name=csrf value="{{ csrf }}"><input type=hidden name=key value="{{ m.key }}">
 <button class=link aria-label="Don't suggest {{ m.description }}">Don't suggest</button></form></li>{% endmacro %}
 {% if saved and (saved.meals or saved.hidden) %}{% set now_meals = saved.meals|selectattr('group', 'equalto', saved.group_now)|list %}
@@ -620,7 +620,9 @@ def create_app() -> Flask:
     @login_required
     def meal_again(meal_id: int):
         try:
-            when = datetime.fromisoformat(request.form["when"]) if request.form.get("when") else None
+            # A time left as the page showed it means now: the page may have been open for hours.
+            sent = request.form.get("when", "")
+            when = datetime.fromisoformat(sent) if sent and sent != request.form.get("shown") else None
             result = saved_meals.log_again(meal_id, when, "web")
         except (ValueError, meals.MealError) as exc:
             flash(f"Could not log that meal. {exc}", "err")

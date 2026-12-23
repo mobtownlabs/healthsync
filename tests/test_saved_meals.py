@@ -273,3 +273,23 @@ def test_web_hide_and_unhide(web):
     page = web.post("/meals/saved/unhide", data={"csrf": _csrf(web), "key": key}, follow_redirects=True).data
     assert b"Log again" in page
     assert web.post("/meals/saved/hide", data={"csrf": _csrf(web), "key": "nothex"}).status_code == 400
+
+
+def test_web_log_again_left_at_the_page_time_uses_now(web, claude):
+    """A Meals page left open from breakfast logs lunch at lunch time, not at the time the page showed."""
+    from tests.test_web import _csrf, login
+
+    login(web)
+    now = datetime.now().replace(second=0, microsecond=0)
+    first = tagged("Yogurt bowl", now - timedelta(days=1), BOWL)
+    shown = (now - timedelta(hours=4)).strftime("%Y-%m-%dT%H:%M")  # the page was rendered 4 hours ago
+    web.get("/charts/meals")
+    web.post(f"/meals/again/{first}", data={"csrf": _csrf(web), "when": shown, "shown": shown})
+    with session_scope() as s:
+        latest = s.scalars(select(HealthEvent).where(HealthEvent.kind == "meal").order_by(HealthEvent.id.desc())).first()
+        assert latest.ts >= now
+    changed = (now - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M")  # a time the person chose is kept
+    web.post(f"/meals/again/{first}", data={"csrf": _csrf(web), "when": changed, "shown": shown})
+    with session_scope() as s:
+        latest = s.scalars(select(HealthEvent).where(HealthEvent.kind == "meal").order_by(HealthEvent.id.desc())).first()
+        assert latest.ts.strftime("%Y-%m-%dT%H:%M") == changed
