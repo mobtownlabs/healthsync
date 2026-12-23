@@ -256,6 +256,17 @@ class FoodGroup(UserOwned, Base):
     group_name: Mapped[str] = mapped_column(String(100))
 
 
+class HiddenMeal(UserOwned, Base):
+    """A meal the person asked not to be suggested again (saved_meals.hide), by its foods' key."""
+
+    __tablename__ = "hidden_meals"
+    __table_args__ = (UniqueConstraint("user_id", "meal_key", name="uq_hidden_meal"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    meal_key: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class MedicationDose(UserOwned, Base):
     """`drug` holds the normalized name (queries.normalize_drug)."""
 
