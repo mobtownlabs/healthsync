@@ -4877,6 +4877,124 @@
         }
       }
     },
+    "/api/v1/admin/users/{user_id}/passkeys/remove": {
+      "post": {
+        "operationId": "admin_remove_passkeys",
+        "summary": "Remove all of an account's passkeys",
+        "tags": [
+          "Admin"
+        ],
+        "description": "For someone locked out. Turns their password sign-in on, signs their browsers out and emails them. Their passkeys are never shown.",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admins only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{user_id}/password-signin": {
+      "post": {
+        "operationId": "admin_password_signin",
+        "summary": "Turn an account's password sign-in back on",
+        "tags": [
+          "Admin"
+        ],
+        "description": "Their passkeys stay. Signs their browsers out and emails them.",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admins only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/visit-reports": {
       "get": {
         "operationId": "list_visit_reports",
@@ -5248,7 +5366,7 @@
             "type": "string"
           },
           "action": {
-            "description": "role, dormant, reactivated, deleted or reset link",
+            "description": "role, dormant, reactivated, deleted, reset link, passkeys removed or password sign-in on",
             "title": "Action",
             "type": "string"
           },
@@ -5548,6 +5666,16 @@
             "description": "Only owners change roles, and not their own",
             "title": "Can Change Role",
             "type": "boolean"
+          },
+          "passkeys": {
+            "description": "How many passkeys the account has. Only the count is shown",
+            "title": "Passkeys",
+            "type": "integer"
+          },
+          "password_signin": {
+            "description": "False when the person turned password sign-in off",
+            "title": "Password Signin",
+            "type": "boolean"
           }
         },
         "required": [
@@ -5560,7 +5688,9 @@
           "disabled_at",
           "created_at",
           "can_manage",
-          "can_change_role"
+          "can_change_role",
+          "passkeys",
+          "password_signin"
         ],
         "title": "AdminUser",
         "type": "object"

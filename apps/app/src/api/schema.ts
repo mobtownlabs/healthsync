@@ -1298,6 +1298,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users/{user_id}/passkeys/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove all of an account's passkeys
+         * @description For someone locked out. Turns their password sign-in on, signs their browsers out and emails them. Their passkeys are never shown.
+         */
+        post: operations["admin_remove_passkeys"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{user_id}/password-signin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn an account's password sign-in back on
+         * @description Their passkeys stay. Signs their browsers out and emails them.
+         */
+        post: operations["admin_password_signin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/visit-reports": {
         parameters: {
             query?: never;
@@ -1376,7 +1416,7 @@ export interface components {
             actor_email: string;
             /**
              * Action
-             * @description role, dormant, reactivated, deleted or reset link
+             * @description role, dormant, reactivated, deleted, reset link, passkeys removed or password sign-in on
              */
             action: string;
             /** Detail */
@@ -1488,6 +1528,16 @@ export interface components {
              * @description Only owners change roles, and not their own
              */
             can_change_role: boolean;
+            /**
+             * Passkeys
+             * @description How many passkeys the account has. Only the count is shown
+             */
+            passkeys: number;
+            /**
+             * Password Signin
+             * @description False when the person turned password sign-in off
+             */
+            password_signin: boolean;
         };
         /** ApiKeyIn */
         ApiKeyIn: {
@@ -7825,6 +7875,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LinkOut"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admins only */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_remove_passkeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admins only */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_password_signin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
                 };
             };
             /** @description Missing, expired or wrong access token */

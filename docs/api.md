@@ -258,6 +258,8 @@ Strava works the same way, returning to `healthsync://strava/callback`. `strava_
 | `POST /admin/invites` | Create an invite link, emailed when possible |
 | `DELETE /admin/invites/{id}` | Cancel an invite |
 | `POST /admin/users/{id}/reset-link` | Create a password reset link, emailed when possible. It works once, for 1 hour when emailed and 24 hours when shown to copy |
+| `POST /admin/users/{id}/passkeys/remove` | Remove all of an account's passkeys for someone locked out. Turns their password sign-in on, signs their browsers out and emails them. Passkeys are only counted (`passkeys` in `GET /admin/users`), never shown or added |
+| `POST /admin/users/{id}/password-signin` | Turn an account's password sign-in back on. Their passkeys stay |
 
 ## Sending phone health data
 

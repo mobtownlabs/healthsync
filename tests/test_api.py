@@ -866,3 +866,36 @@ def test_setup_endpoints_and_me(web, two_users):
     assert web.get("/api/v1/me", headers=b).json["setup_done"] is False
     assert web.post("/api/v1/setup", headers=a, json={"nope": 1}).status_code == 400
     assert web.get("/api/v1/setup").status_code == 401
+
+
+def test_admin_passkey_help(web, two_users, monkeypatch):
+    from healthsync import mailer
+    from healthsync.db.models import Passkey, User
+
+    sent = []
+    monkeypatch.setattr(mailer, "send", lambda to, subject, text: sent.append(to) or True)
+    mine, theirs = _h(_token(1)["access"]), _h(_token(two_users)["access"])
+    with tenancy.unscoped(), session_scope() as s:
+        s.add(Passkey(user_id=two_users, credential_id="cred-abc-secret", public_key=b"pubkey-secret", name="Key"))
+        s.add(Passkey(user_id=1, credential_id="cred-own", public_key=b"own", name="Mine"))
+        s.get(User, two_users).password_signin = False
+    users = {u["id"]: u for u in web.get("/api/v1/admin/users", headers=mine).json}
+    assert users[two_users]["passkeys"] == 1 and users[two_users]["password_signin"] is False
+    assert users[1]["passkeys"] == 1 and users[1]["password_signin"] is True
+    assert "secret" not in json.dumps(users) and "pubkey" not in json.dumps(users)
+    # A member gets 403 on both, and nothing changes.
+    for path in (f"/api/v1/admin/users/{two_users}/passkeys/remove", f"/api/v1/admin/users/{two_users}/password-signin",
+                 "/api/v1/admin/users/1/passkeys/remove", "/api/v1/admin/users/1/password-signin"):
+        assert web.post(path, headers=theirs).status_code == 403
+    assert sent == []
+    r = web.post(f"/api/v1/admin/users/{two_users}/password-signin", headers=mine)
+    assert r.status_code == 200 and accounts.get(two_users).password_signin is True
+    r = web.post(f"/api/v1/admin/users/{two_users}/passkeys/remove", headers=mine)
+    assert r.status_code == 200 and "secret" not in json.dumps(r.json) and "1 passkey" in r.json["message"]
+    users = {u["id"]: u for u in web.get("/api/v1/admin/users", headers=mine).json}
+    assert users[two_users]["passkeys"] == 0 and users[1]["passkeys"] == 1
+    assert web.post("/api/v1/admin/users/1/passkeys/remove", headers=mine).status_code == 403  # not on themselves
+    assert web.post("/api/v1/admin/users/nope/passkeys/remove", headers=mine).status_code == 404
+    events = web.get("/api/v1/admin/events", headers=mine).json
+    assert {"passkeys removed", "password sign-in on"} <= {e["action"] for e in events}
+    assert sent == [OTHER_EMAIL, OTHER_EMAIL]

@@ -163,10 +163,14 @@ Links work once and expire after {{ invite_days }} days. Each person adds their 
 <select name=role aria-label="Role for {{ u.email }}" onchange="this.form.submit()">
 {% for r in roles %}<option value="{{ r }}" {% if u.role == r %}selected{% endif %}>{{ role_labels[r] }}</option>{% endfor %}
 </select><noscript><button>Save</button></noscript></form>{% else %}{{ role_labels[u.role] }}{% endif %}</td>
-<td>{% if u.dormant %}<span class="light stale">Dormant</span><br><small>since {{ u.disabled_at|local(false) }}</small>{% else %}<span class="light ok">Active</span>{% endif %}</td>
+<td>{% if u.dormant %}<span class="light stale">Dormant</span><br><small>since {{ u.disabled_at|local(false) }}</small>{% else %}<span class="light ok">Active</span>{% endif %}
+{% if passkey_counts[u.id] %}<br><small>{{ passkey_counts[u.id] }} passkey{{ '' if passkey_counts[u.id] == 1 else 's' }}</small>{% endif %}
+{% if not u.password_signin %}<br><small>Password sign-in off</small>{% endif %}</td>
 <td>{% if can_manage(me, u) %}
 <form method=post style="display:inline"><input type=hidden name=csrf value="{{ csrf }}"><input type=hidden name=user value="{{ u.id }}">
 <button class=link name=action value=reset>Reset link</button> ·
+{% if passkey_counts[u.id] %}<button class=link name=action value=remove_passkeys onclick="return confirm('Remove all passkeys for {{ u.email }}? Their other browsers are signed out and password sign-in is turned on. They get an email.')">Remove passkeys</button> ·{% endif %}
+{% if not u.password_signin %}<button class=link name=action value=password_signin_on>Turn on password sign-in</button> ·{% endif %}
 {% if u.dormant %}<button class=link name=action value=reactivate>Reactivate</button>{% else %}
 <button class=link name=action value=dormant onclick="return confirm('Make {{ u.email }} dormant? They are signed out, cannot sign in, and their syncs and Claude access stop. Their data is kept.')">Make dormant</button>{% endif %}</form>
 <details><summary>Delete</summary><form method=post><input type=hidden name=csrf value="{{ csrf }}">
@@ -182,7 +186,7 @@ People delete their own accounts on their Profile page.</p></section>
 <section class=card><h2>Account log</h2>
 {% if events %}<table><tr><th>When</th><th>Who</th><th>What</th><th>Account</th></tr>
 {% for e in events %}<tr><td>{{ e.at|local(false) }}</td><td>{{ e.actor_email }}</td>
-<td>{{ {'role': 'Role changed', 'dormant': 'Made dormant', 'reactivated': 'Reactivated', 'deleted': 'Deleted', 'reset link': 'Reset link made'}.get(e.action, e.action) }}{% if e.detail and e.action != 'deleted' %}, {{ e.detail }}{% endif %}</td>
+<td>{{ {'role': 'Role changed', 'dormant': 'Made dormant', 'reactivated': 'Reactivated', 'deleted': 'Deleted', 'reset link': 'Reset link made', 'passkeys removed': 'Passkeys removed', 'password sign-in on': 'Password sign-in turned on'}.get(e.action, e.action) }}{% if e.detail and e.action != 'deleted' %}, {{ e.detail }}{% endif %}</td>
 <td>{{ e.target_email or e.detail }}</td></tr>{% endfor %}</table>{% else %}<p class=muted>Nothing yet.</p>{% endif %}</section>
 </div>"""
 
@@ -384,6 +388,12 @@ def register(app, render, login_required, csrf) -> None:
                     else:
                         shown = {"link": sent["link"], "link_title": f"Password reset link for {sent['email']}",
                                  "link_note": f"Send this to them. It works for {sent['life']}."}
+                elif action == "remove_passkeys":
+                    n = accounts.admin_remove_passkeys(session["user_id"], int(request.form.get("user", "0") or 0))
+                    flash(f"Removed {n} passkey{'s' if n != 1 else ''}. Password sign-in is on and their browsers were signed out.")
+                elif action == "password_signin_on":
+                    accounts.admin_password_signin_on(session["user_id"], int(request.form.get("user", "0") or 0))
+                    flash("Password sign-in turned on. Their browsers were signed out.")
                 elif action == "role":
                     accounts.set_role(session["user_id"], int(request.form.get("user", "0")), request.form.get("role", ""))
                     flash("Role changed.")
@@ -396,10 +406,11 @@ def register(app, render, login_required, csrf) -> None:
             except (accounts.AccountError, ValueError) as exc:
                 flash(str(exc) if isinstance(exc, accounts.AccountError) else "Something in that form was not right.", "err")
             if not shown:
-                return redirect(url_for("admin") + ("#people" if action in ("role", "dormant", "reactivate", "delete", "reset") else ""))
+                return redirect(url_for("admin") + ("#people" if action in ("role", "dormant", "reactivate", "delete", "reset", "remove_passkeys", "password_signin_on") else ""))
         invites = [{"email": i.email, "expires": datetime.fromtimestamp(i.expires_at).astimezone().isoformat(), "token_hash": i.token_hash}
                    for i in accounts.pending_invites()]
-        return render(ADMIN, users=accounts.all_users(), invites=invites, email_on=mailer.enabled(),
+        users = accounts.all_users()
+        return render(ADMIN, users=users, passkey_counts={u.id: accounts.passkey_count_for(u.id) for u in users}, invites=invites, email_on=mailer.enabled(),
                       me=accounts.get(session["user_id"]), roles=accounts.ROLES, role_labels=accounts.ROLE_LABELS,
                       can_manage=accounts.can_manage, events=accounts.recent_events(),
                       invite_days=accounts.INVITE_DAYS, link=shown.get("link"), link_title=shown.get("link_title"),

@@ -361,3 +361,130 @@ def test_profile_links_to_passkeys(web):
     login(web)
     page = web.get("/profile").text
     assert 'id=passkeys' in page and 'href="/passkeys"' in page
+
+
+# ---------------------------------------------------------------- admin help for someone locked out
+
+
+def _give_passkeys(user_id, n=2, password_signin=True):
+    """Made-up passkey rows for an account (no real credential), and password sign-in off if asked."""
+    from healthsync.db.models import Passkey, User
+
+    with tenancy.unscoped(), models.session_scope() as s:
+        for i in range(n):
+            s.add(Passkey(user_id=user_id, credential_id=f"cred-{user_id}-{i}", public_key=b"secret-key-bytes",
+                          name=f"Key {i}", transports=[]))
+        s.get(User, user_id).password_signin = password_signin
+
+
+def _passkey_rows(user_id):
+    from healthsync.db.models import Passkey
+
+    with tenancy.unscoped(), models.session_scope() as s:
+        return s.query(Passkey).filter(Passkey.user_id == user_id).count()
+
+
+@pytest.fixture
+def outbox(monkeypatch):
+    from healthsync import mailer
+
+    sent = []
+    monkeypatch.setattr(mailer, "send", lambda to, subject, text: sent.append((to, subject, text)) or True)
+    return sent
+
+
+def test_admin_remove_passkeys(web, outbox):
+    member = _member()
+    _give_passkeys(member.id, 2, password_signin=False)
+    _give_passkeys(1, 1)  # the owner's own passkey must stay
+    member_client = web.application.test_client()
+    login(member_client, password=NEW_PASSWORD, email=member.email)
+    login(web)
+    page, csrf = _form(web, "/admin")
+    assert "2 passkeys" in page.text and "Password sign-in off" in page.text
+    assert "Remove passkeys" in page.text and "Turn on password sign-in" in page.text
+    assert "secret-key-bytes" not in page.text and "cred-" not in page.text
+    r = web.post("/admin", data={"csrf": csrf, "action": "remove_passkeys", "user": member.id}, follow_redirects=True)
+    assert r.status_code == 200 and "Removed 2 passkeys" in r.text
+    assert _passkey_rows(member.id) == 0 and _passkey_rows(1) == 1
+    assert accounts.get(member.id).password_signin is True
+    event = accounts.recent_events()[0]
+    assert (event.action, event.actor_id, event.target_id, event.detail) == ("passkeys removed", 1, member.id, "2 passkeys")
+    assert "Passkeys removed" in web.get("/admin").text
+    assert [m[0] for m in outbox] == [member.email]
+    assert "removed your passkeys" in outbox[0][2]
+    assert member_client.get("/profile").status_code == 302  # their other browsers are signed out
+    assert web.get("/profile").status_code == 200  # the admin's own session is untouched
+    assert accounts.get(1).session_version == 0
+
+
+def test_admin_turns_password_signin_on(web, outbox):
+    member = _member()
+    _give_passkeys(member.id, 1, password_signin=False)
+    member_client = web.application.test_client()
+    login(member_client, password=NEW_PASSWORD, email=member.email)
+    login(web)
+    _, csrf = _form(web, "/admin")
+    web.post("/admin", data={"csrf": csrf, "action": "password_signin_on", "user": member.id})
+    assert accounts.get(member.id).password_signin is True
+    assert _passkey_rows(member.id) == 1  # passkeys stay
+    event = accounts.recent_events()[0]
+    assert (event.action, event.actor_id, event.target_id) == ("password sign-in on", 1, member.id)
+    assert "Password sign-in turned on" in web.get("/admin").text
+    assert len(outbox) == 1 and "turned password sign-in back on" in outbox[0][2]
+    assert member_client.get("/profile").status_code == 302
+    assert web.get("/profile").status_code == 200
+
+
+def test_members_cannot_help(web, outbox):
+    member, other = _member(), _member("other@example.com")
+    _give_passkeys(other.id, 1, password_signin=False)
+    member_client = web.application.test_client()
+    login(member_client, password=NEW_PASSWORD, email=member.email)
+    # The page refuses before it reads the form (CSRF too: they have no Admin page token).
+    r = member_client.post("/admin", data={"csrf": "x", "action": "remove_passkeys", "user": other.id})
+    assert r.status_code in (400, 403)
+    with pytest.raises(accounts.PermissionDenied):
+        accounts.admin_remove_passkeys(member.id, other.id)
+    with pytest.raises(accounts.PermissionDenied):
+        accounts.admin_password_signin_on(member.id, other.id)
+    assert _passkey_rows(other.id) == 1 and accounts.get(other.id).password_signin is False
+    assert outbox == [] and accounts.recent_events() == []
+
+
+def test_admin_cannot_help_an_owner(web, outbox):
+    admin = _member("admin@example.com", "admin")
+    other_admin = _member("a2@example.com", "admin")
+    _give_passkeys(1, 1, password_signin=False)
+    _give_passkeys(other_admin.id, 1, password_signin=False)
+    for target in (1, other_admin.id, admin.id):
+        with pytest.raises(accounts.PermissionDenied):
+            accounts.admin_remove_passkeys(admin.id, target)
+        with pytest.raises(accounts.PermissionDenied):
+            accounts.admin_password_signin_on(admin.id, target)
+    with pytest.raises(accounts.PermissionDenied):  # nor can an owner on themselves
+        accounts.admin_remove_passkeys(1, 1)
+    assert _passkey_rows(1) == 1 and _passkey_rows(other_admin.id) == 1
+    assert outbox == [] and accounts.recent_events() == []
+    # An admin does reach members.
+    member = _member()
+    _give_passkeys(member.id, 1)
+    assert accounts.admin_remove_passkeys(admin.id, member.id) == 1
+
+
+def test_admin_passkey_actions_need_csrf(web, outbox):
+    member = _member()
+    _give_passkeys(member.id, 1)
+    login(web)
+    r = web.post("/admin", data={"action": "remove_passkeys", "user": member.id})
+    assert r.status_code == 400 and _passkey_rows(member.id) == 1
+    r = web.post("/admin", data={"csrf": "wrong", "action": "remove_passkeys", "user": member.id})
+    assert r.status_code == 400 and _passkey_rows(member.id) == 1 and outbox == []
+
+
+def test_admin_actions_on_nothing_to_do(web):
+    member = _member()
+    with pytest.raises(accounts.AccountError, match="no passkeys"):
+        accounts.admin_remove_passkeys(1, member.id)
+    with pytest.raises(accounts.AccountError, match="already on"):
+        accounts.admin_password_signin_on(1, member.id)

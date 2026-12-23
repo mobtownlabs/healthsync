@@ -785,6 +785,55 @@ def admin_delete(actor_id: int, target_id: int, confirm_email: str) -> dict:
     return result
 
 
+def _admin_name(actor) -> str:
+    return actor.name or actor.email
+
+
+def passkey_count_for(user_id: int) -> int:
+    """How many passkeys an account has, for the Admin page and API. Only a count, never the passkeys."""
+    from healthsync import passkeys
+    from healthsync.tenancy import unscoped
+
+    with unscoped():
+        return passkeys.count(user_id)
+
+
+def admin_remove_passkeys(actor_id: int, target_id: int) -> int:
+    """Remove every passkey of someone locked out, turn their password sign-in on, sign their
+    browsers out, log it and email them. Returns how many were removed. Never shows or adds one."""
+    from healthsync.db.models import Passkey
+    from healthsync.tenancy import unscoped
+
+    actor, target = _actor_and_target(actor_id, target_id)
+    if not can_manage(actor, target):
+        raise PermissionDenied("You cannot change that account.")
+    with unscoped(), session_scope() as s:
+        user = s.scalar(select(User).where(User.id == target.id).with_for_update())
+        rows = list(s.scalars(select(Passkey).where(Passkey.user_id == target.id)))
+        if not rows:
+            raise AccountError("That account has no passkeys.")
+        for row in rows:
+            s.delete(row)
+        user.password_signin = True
+        n = len(rows)
+    end_web_sessions(target.id)
+    log_event(actor, target, "passkeys removed", f"{n} passkey{'s' if n != 1 else ''}")
+    notify(get(target.id), "admin changed", "removed your passkeys", _admin_name(actor))
+    return n
+
+
+def admin_password_signin_on(actor_id: int, target_id: int) -> None:
+    """Turn someone's password sign-in back on, which signs their browsers out. Their passkeys stay."""
+    actor, target = _actor_and_target(actor_id, target_id)
+    if not can_manage(actor, target):
+        raise PermissionDenied("You cannot change that account.")
+    if target.password_signin:
+        raise AccountError("Password sign-in is already on for that account.")
+    set_password_signin(target.id, True)
+    log_event(actor, target, "password sign-in on")
+    notify(get(target.id), "admin changed", "turned password sign-in back on", _admin_name(actor))
+
+
 def admin_reset_link(actor_id: int, target_id: int, hours: int = RESET_HOURS) -> str:
     actor, target = _actor_and_target(actor_id, target_id)
     if not can_manage(actor, target):
