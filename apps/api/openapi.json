@@ -411,11 +411,11 @@
     "/api/v1/me/api-key": {
       "put": {
         "operationId": "save_api_key",
-        "summary": "Save an Anthropic API key",
+        "summary": "No longer used: meal help needs no key",
         "tags": [
           "Account"
         ],
-        "description": "Checked with Anthropic first. Stored encrypted and never sent back.",
+        "description": "Always 400. healthsync's own key is used for every account. Kept so app builds older than 0.9 get a sentence to show rather than a missing page.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5893,7 +5893,7 @@
         "additionalProperties": false,
         "properties": {
           "api_key": {
-            "description": "An Anthropic API key, sk-ant-...; checked with Anthropic before saving",
+            "description": "Ignored",
             "title": "Api Key",
             "type": "string"
           }
@@ -8329,7 +8329,7 @@
             "title": "Age"
           },
           "has_api_key": {
-            "description": "Whether an Anthropic API key is saved (it is never sent back)",
+            "description": "Always true. Kept for app builds older than 0.9, which showed a key form when false",
             "title": "Has Api Key",
             "type": "boolean"
           },
@@ -12426,6 +12426,8 @@
             "type": "string"
           },
           "api_key": {
+            "default": "",
+            "description": "Ignored. No key is needed any more",
             "title": "Api Key",
             "type": "string"
           },
@@ -12438,7 +12440,6 @@
         "required": [
           "password",
           "password_again",
-          "api_key",
           "accept_terms"
         ],
         "title": "SignUp",

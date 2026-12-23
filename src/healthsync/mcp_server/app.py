@@ -88,6 +88,9 @@ def build_server() -> MCPServer:
         headers = {"Cache-Control": "no-store", "X-Frame-Options": "DENY"}
         errors: list[str] = []
         status = 200
+        if request.method == "GET" and request.query_params.get("create") == "1" and provider.pending_client(request_id):
+            # The app's "Create an account" starts a sign-in with prompt=create (see CreatePrompt).
+            return RedirectResponse(f"/signup?request={request_id}", status_code=302)
         step = request.query_params.get("passkey", "") if request.method == "POST" else ""
         if step in ("options", "verify", "register-options", "register-verify"):
             return await _passkey_json(request, request_id, step, ip)
@@ -138,6 +141,7 @@ data-verify-url="{html.escape(passkey_login.url(request_id, 'verify'))}" hidden>
 <input type=password name=password placeholder=Password autocomplete=current-password required>
 <button>{button}</button></form>
 <p class=m><a href="/forgot">Forgot your password?</a></p>
+<p>New to healthsync? <a href="/signup?request={html.escape(request_id)}">Create an account</a></p>
 <script src="/static/passkeys.js"></script>"""
         return HTMLResponse(passkey_login.page(body), status_code=status, headers=headers)
 
@@ -411,6 +415,15 @@ data-verify-url="{html.escape(passkey_login.url(request_id, 'verify'))}" hidden>
         return run_readonly_sql(query, limit)
 
     visit_report_tool.register(server)
+    # Every way of serving it (uvicorn, the tests, the local server) gets the sign-up prompt.
+    make_app = server.streamable_http_app
+
+    def streamable_http_app(*args, **kwargs):
+        app = make_app(*args, **kwargs)
+        app.add_middleware(CreatePrompt)
+        return app
+
+    server.streamable_http_app = streamable_http_app
     return server
 
 
@@ -424,6 +437,32 @@ def run_readonly_sql(query: str, limit: int = 200) -> dict:
     from healthsync.tenancy import require_user_id
 
     return sql_sandbox.run(get_engine(), require_user_id(), query, limit)
+
+
+class CreatePrompt:
+    """`prompt=create` on /authorize (OpenID's way to ask for sign-up) opens the sign-up form instead
+    of the sign-in form: the redirect to /mcp-login gets create=1. The OAuth handler drops parameters
+    it does not know, so this is done around it."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        from urllib.parse import parse_qs
+
+        wanted = (scope["type"] == "http" and scope["path"] == "/authorize"
+                  and "create" in parse_qs(scope.get("query_string", b"").decode()).get("prompt", []))
+        if not wanted:
+            return await self.app(scope, receive, send)
+
+        async def add_create(message):
+            if message["type"] == "http.response.start":
+                message = {**message, "headers": [
+                    (k, v + b"&create=1" if k.lower() == b"location" and b"/mcp-login?request=" in v else v)
+                    for k, v in message.get("headers", [])]}
+            await send(message)
+
+        await self.app(scope, receive, add_create)
 
 
 def asgi_app():

@@ -7,19 +7,13 @@ from datetime import datetime
 
 import pytest
 
-from healthsync import accounts, meal_tags, tenancy
+from healthsync import accounts, tenancy
 from healthsync.db import models
 from healthsync.db.models import GlucoseReading, OAuthGrant
 from tests.conftest import TEST_EMAIL, TEST_PASSWORD
 from tests.test_web import login
 
 NEW_PASSWORD = "another long passphrase"
-
-
-@pytest.fixture
-def keys_ok(monkeypatch):
-    """Any key that starts with sk-ant- is accepted, without calling Anthropic."""
-    monkeypatch.setattr(meal_tags, "check_api_key", lambda k: None if k.startswith("sk-ant-") else "Not a key.")
 
 
 def _form(client, path):
@@ -31,28 +25,26 @@ def _form(client, path):
 def _signup(client, token, **fields):
     _, csrf = _form(client, f"/invite/{token}")
     data = {"csrf": csrf, "email": "pat@example.com", "name": "Pat", "password": NEW_PASSWORD,
-            "password2": NEW_PASSWORD, "api_key": "sk-ant-test", "accept": "yes", **fields}
+            "password2": NEW_PASSWORD, "accept": "yes", **fields}
     return client.post(f"/invite/{token}", data=data)
 
 
-def test_invite_sign_up(web, keys_ok):
+def test_invite_sign_up(web):
     token = accounts.create_invite(1)
-    assert b"Anthropic API key" in web.get(f"/invite/{token}").data
+    page = web.get(f"/invite/{token}").data
+    assert b"invited you" in page and b"Anthropic" not in page and b"api_key" not in page
     r = _signup(web, token, password2="something else entirely")
-    assert r.status_code == 200 and b"do not match" in r.data
-    r = _signup(web, token, api_key="nope")
-    assert b"Not a key" in r.data and accounts.find("pat@example.com") is None
+    assert r.status_code == 200 and b"do not match" in r.data and accounts.find("pat@example.com") is None
     r = _signup(web, token)
     assert r.status_code == 302 and "/profile" in r.headers["Location"]
     user = accounts.find("pat@example.com")
     assert user and not user.is_admin
-    assert tenancy.user_token_store(user.id).load(meal_tags.API_KEY_NAME)["key"] == "sk-ant-test"
     assert b"Welcome to healthsync" in web.get("/profile?welcome=1").data
     # The link works once.
     assert web.get(f"/invite/{token}").status_code == 410
 
 
-def test_invite_locked_to_email(web, keys_ok):
+def test_invite_locked_to_email(web):
     token = accounts.create_invite(1, "Invited@Example.com")
     _signup(web, token, email="someone.else@example.com")
     assert accounts.find("someone.else@example.com") is None
@@ -60,7 +52,7 @@ def test_invite_locked_to_email(web, keys_ok):
     assert accounts.find("invited@example.com") is not None
 
 
-def test_new_user_sees_only_their_data(web, keys_ok):
+def test_new_user_sees_only_their_data(web):
     with models.session_scope() as s:
         s.add(GlucoseReading(ts=datetime(2026, 11, 1, 8), mg_dl=111, device="d", source="t"))
     _signup(web, accounts.create_invite(1))
@@ -80,7 +72,7 @@ def test_admin_page(web):
         accounts.create_invite(1, TEST_EMAIL)  # already has an account
 
 
-def test_non_admin_cannot_open_admin(web, keys_ok):
+def test_non_admin_cannot_open_admin(web):
     _signup(web, accounts.create_invite(1))
     assert web.get("/admin").status_code == 403
 
@@ -133,7 +125,7 @@ def test_change_password(web):
     assert other.get("/profile").status_code == 302  # the other one is signed out
 
 
-def test_export_contains_only_my_data(web, keys_ok):
+def test_export_contains_only_my_data(web):
     with models.session_scope() as s:
         s.add(GlucoseReading(ts=datetime(2026, 11, 1, 8), mg_dl=111, device="d", source="t"))
     _signup(web, accounts.create_invite(1))
@@ -148,7 +140,7 @@ def test_export_contains_only_my_data(web, keys_ok):
     assert "sk-ant" not in "".join(zf.read(n).decode() for n in zf.namelist())  # no keys or tokens
 
 
-def test_delete_account(web, keys_ok, monkeypatch):
+def test_delete_account(web, monkeypatch):
     import httpx
 
     from healthsync.collectors import strava
@@ -161,13 +153,14 @@ def test_delete_account(web, keys_ok, monkeypatch):
     with tenancy.as_user(uid), models.session_scope() as s:
         s.add(GlucoseReading(ts=datetime(2026, 11, 1, 8), mg_dl=222, device="d", source="t"))
     tenancy.user_token_store(uid).save("strava", {"access_token": "a", "refresh_token": "r", "expires_at": 9e9})
+    tenancy.user_token_store(uid).save("anthropic_api_key", {"key": "made-up"})  # saved before the operator's key
     _, csrf = _form(web, "/profile")
     web.post("/profile", data={"csrf": csrf, "action": "delete", "confirm_email": "wrong@example.com", "current": NEW_PASSWORD})
     assert accounts.find("pat@example.com") is not None
     r = web.post("/profile", data={"csrf": csrf, "action": "delete", "confirm_email": "pat@example.com", "current": NEW_PASSWORD})
     assert r.status_code == 302
     assert accounts.find("pat@example.com") is None
-    assert tenancy.user_token_store(uid).load(meal_tags.API_KEY_NAME) is None
+    assert tenancy.user_token_store(uid).load("anthropic_api_key") is None
     assert tenancy.user_token_store(uid).load("strava") is None
     with tenancy.unscoped(), models.session_scope() as s:
         assert [g.mg_dl for g in s.query(GlucoseReading)] == [111]  # the other account's data is untouched
@@ -198,7 +191,7 @@ def test_forgot_password(web, monkeypatch):
     assert accounts.reset_user(token).id == 1
 
 
-def test_disclaimer_must_be_accepted(web, keys_ok):
+def test_disclaimer_must_be_accepted(web):
     token = accounts.create_invite(1)
     page = web.get(f"/invite/{token}").text
     assert "does not guarantee the security" in page and "HIPAA" in page and 'name=accept' in page

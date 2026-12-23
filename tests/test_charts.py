@@ -155,7 +155,7 @@ def test_meal_tagging_refusal_and_missing_key(db, monkeypatch):
     config.get_settings.cache_clear()
     with session_scope() as s:
         r = meal_tags.tag_meals(s)
-    assert r["pending"] == 1 and "No Anthropic API key" in r["skipped"]
+    assert r["pending"] == 1 and "not set up" in r["skipped"]
 
 
 def test_body_zones_follow_age_sex_and_height(db, monkeypatch):

@@ -707,6 +707,7 @@ def create_app() -> Flask:
             <p><input type=password name=password placeholder=Password autocomplete=current-password required size=32></p>
             <button>Sign in</button></form>
             <p class=muted><a href="{{ url_for('forgot') }}">Forgot your password?</a></p>
+            <p>New to healthsync? <a href="/signup">Create an account</a></p>
             <p class=problem style="margin-top:28px">{{ notice }} <a href="/disclaimer">Read the disclaimer</a>.</p>
             <script src="/static/passkeys.js"></script>""",
             notice=legal.DISCLAIMER_SHORT, next=nxt,

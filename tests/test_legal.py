@@ -3,7 +3,7 @@
 import re
 
 from healthsync import accounts, legal
-from tests.test_accounts_pages import _signup, keys_ok  # noqa: F401  (keys_ok is a fixture)
+from tests.test_accounts_pages import _signup
 from tests.test_web import login
 
 
@@ -29,7 +29,7 @@ def test_footer_links(web):
         assert f'href="{href}"' in page
 
 
-def test_sign_up_records_terms_version(web, keys_ok):  # noqa: F811
+def test_sign_up_records_terms_version(web):
     token = accounts.create_invite(1)
     page = web.get(f"/invite/{token}").text
     assert 'href="/terms"' in page and 'href="/privacy"' in page and "Terms of Use" in page

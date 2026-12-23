@@ -41,8 +41,27 @@ def send(to: str, subject: str, text: str) -> bool:
 def invite_text(link: str, inviter: str, days: int) -> str:
     return (
         f"{inviter} invited you to healthsync, a private place to keep your health data and talk about it with Claude.\n\n"
-        f"Create your account here (the link works once, for {days} days):\n{link}\n\n"
-        "You will need an Anthropic API key, from console.anthropic.com, so meal analysis is billed to you.\n"
+        f"Create your account here (the link works once, for {days} days):\n{link}\n"
+    )
+
+
+def signup_code_text(code: str, minutes: int) -> str:
+    return (
+        f"Your healthsync code is {code}\n\n"
+        f"Enter it on the sign-up page to create your account. It works for {minutes} minutes.\n\n"
+        "If you did not try to create a healthsync account, ignore this email. Nothing was created.\n"
+    )
+
+
+def already_registered_text() -> str:
+    from healthsync.config import get_settings
+
+    base = get_settings().public_url.rstrip("/")
+    return (
+        "Someone tried to create a healthsync account with this email address, and you already have one.\n\n"
+        f"Sign in here:\n{base}/login\n\n"
+        f"If you forgot your password, choose a new one here:\n{base}/forgot\n\n"
+        "If this was not you, you can ignore this email. Your account was not changed.\n"
     )
 
 

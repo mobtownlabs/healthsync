@@ -113,6 +113,18 @@ def group_meals(
     typer.echo(json.dumps(result))
 
 
+@app.command("forget-api-keys")
+def forget_api_keys(
+    yes: bool = typer.Option(False, "--yes", help="Delete them; without it, only count"),
+) -> None:
+    """Count, and with --yes delete, the Anthropic keys people saved before healthsync used the
+    operator's key for every account. Prints only the number."""
+    from healthsync import ai
+
+    found = ai.forget_api_keys(delete=yes)
+    typer.echo(f"{found} saved key{'s' if found != 1 else ''} {'deleted' if yes else 'found (nothing deleted; add --yes to delete)'}")
+
+
 @app.command("garmin-login")
 def garmin_login(
     aws: bool = typer.Option(True, help="Save the tokens to AWS SSM (the server's store) rather than a local file"),

@@ -303,7 +303,7 @@ class Me(BaseModel):
     drug_aliases: str = Field(description="alias=standard name pairs, comma-separated")
     medication_list: list[str]
     age: int | None
-    has_api_key: bool = Field(description="Whether an Anthropic API key is saved (it is never sent back)")
+    has_api_key: bool = Field(description="Always true. Kept for app builds older than 0.9, which showed a key form when false")
     terms_version: str | None
     setup_done: bool = Field(description="Whether the first sign-in walkthrough was finished or skipped")
 
@@ -314,7 +314,7 @@ def _me(uid: int) -> dict:
     return {"id": user.id, "email": user.email, "name": user.name or "", "role": user.role, "is_admin": bool(user.is_admin),
             "sex": user.sex or "", "birth_date": user.birth_date or "", "height_cm": user.height_cm or 0.0,
             "timezone": user.timezone or "UTC", "medications": user.medications or "", "drug_aliases": user.drug_aliases or "",
-            "medication_list": prof.medication_list, "age": prof.age, "has_api_key": accounts.has_api_key(uid),
+            "medication_list": prof.medication_list, "age": prof.age, "has_api_key": True,
             "terms_version": user.terms_version, "setup_done": user.setup_done_at is not None}
 
 
@@ -358,7 +358,7 @@ class PasswordChange(Strict):
 
 
 class ApiKeyIn(Strict):
-    api_key: str = Field(description="An Anthropic API key, sk-ant-...; checked with Anthropic before saving")
+    api_key: str = Field(description="Ignored")
 
 
 class DeleteAccount(Strict):
@@ -392,7 +392,7 @@ class SignUp(Strict):
     name: str = ""
     password: str
     password_again: str
-    api_key: str
+    api_key: str = Field("", description="Ignored. No key is needed any more")
     accept_terms: bool = Field(description="Accepts the Terms of Use, Privacy Policy and disclaimer")
 
 
@@ -1098,11 +1098,12 @@ def change_password(uid, session, body: PasswordChange):
     return {"message": "Password changed. Your other devices and browsers are signed out."}
 
 
-@endpoint("PUT", "/me/api-key", summary="Save an Anthropic API key", tag="Account", body=ApiKeyIn, response=Message)
+@endpoint("PUT", "/me/api-key", summary="No longer used: meal help needs no key", tag="Account", body=ApiKeyIn,
+          response=Message)
 def save_api_key(uid, session, body: ApiKeyIn):
-    """Checked with Anthropic first. Stored encrypted and never sent back."""
-    accounts.save_api_key(uid, body.api_key)
-    return {"message": "API key saved."}
+    """Always 400. healthsync's own key is used for every account. Kept so app builds older than 0.9 get a
+    sentence to show rather than a missing page."""
+    raise ApiError(400, "not_needed", "No API key is needed any more. healthsync takes care of meal help for you.")
 
 
 @endpoint("GET", "/me/export", summary="Download all of my data", tag="Account", produces="application/zip")
@@ -1169,7 +1170,7 @@ def accept_invite(token: str, body: SignUp):
     """Creates the account. The app then signs in with the OAuth flow as usual."""
     if accounts.invite_info(token) is None:
         raise ApiError(410, "expired", "This invite link has expired or was already used. Ask for a new one.")
-    user = accounts.sign_up(token, body.email, body.name, body.password, body.password_again, body.api_key, body.accept_terms)
+    user = accounts.sign_up(token, body.email, body.name, body.password, body.password_again, body.accept_terms)
     return {"id": user.id, "email": user.email, "message": "Account created. Sign in to continue."}
 
 
