@@ -14,6 +14,7 @@ and per credential id (`security.throttle`), never globally.
 from __future__ import annotations
 
 import secrets
+from urllib.parse import urlsplit
 
 from flask import abort, flash, jsonify, redirect, request, session
 
@@ -30,16 +31,29 @@ It stays on your device or in your password manager, and it cannot be guessed or
 data-verify-url="{{ url_for('passkey_register_verify') }}" data-csrf="{{ csrf }}" data-next="{{ next }}" hidden>Add a passkey</button></p>
 <p id="pk-error" class="problem" role="alert" hidden></p>
 <span id="pk-support" hidden></span>
-<form method=post action="{{ url_for('passkey_offer', next=next) }}"><input type=hidden name=csrf value="{{ csrf }}">
+<div data-passkey="not-now" hidden><form method=post action="{{ url_for('passkey_offer', next=next) }}"><input type=hidden name=csrf value="{{ csrf }}">
 <button name=action value=not_now>Not now</button></form>
-<p class=muted>Not now hides this for 30 days. You can add a passkey later from your profile.</p>
+<p class=muted>Not now hides this for 30 days. You can add a passkey later from your profile.</p></div>
+<p><a href="{{ next }}">Continue</a></p>
 <script src="/static/passkeys.js"></script>"""
 
 
 def safe_next(nxt: str | None) -> str:
-    """A redirect target on this site only: a path, never another host."""
-    nxt = nxt or "/"
-    return nxt if nxt.startswith("/") and not nxt.startswith("//") and "\\" not in nxt else "/"
+    """A redirect target on this site only: a path, never another host. Browsers drop tabs and
+    newlines from a URL and read a backslash as a slash, so a path like "/", tab, "/evil.example"
+    would leave the site. Anything with a control character or a backslash, or that parses with a
+    scheme or a host, gives "/"."""
+    if not isinstance(nxt, str) or not nxt.startswith("/") or nxt.startswith("//"):
+        return "/"
+    if "\\" in nxt or any(ord(c) < 0x20 or ord(c) == 0x7F for c in nxt):
+        return "/"
+    try:
+        parts = urlsplit(nxt)
+    except ValueError:
+        return "/"
+    if parts.scheme or parts.netloc or not parts.path.startswith("/") or parts.path.startswith("//"):
+        return "/"
+    return nxt
 
 
 def _bind() -> str:

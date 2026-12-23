@@ -56,6 +56,8 @@ class LoginThrottle:
         q = self.failures.get(key)
         while q and now - q[0] > self.window:
             q.popleft()
+        if q is not None and not q:
+            del self.failures[key]  # forget keys with nothing in the window, so the table stays small
         return len(q) if q else 0
 
     def blocked(self, email: str = "", ip: str = "", credential: str = "") -> bool:

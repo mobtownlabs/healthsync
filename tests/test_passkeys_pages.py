@@ -306,3 +306,141 @@ def test_no_offer_when_user_has_a_passkey(web):
 def test_password_sign_in_still_works(web):
     r = login(web, password=TEST_PASSWORD)
     assert r.status_code == 302 and _signed_in(web)
+
+
+# ---------------------------------------------------------------- fix round 1
+
+UNSAFE_NEXT = ("/%09/evil.example", "/%0A/evil.example", "/%0D/evil.example", "/%7F/evil.example",
+               "/%5Cevil.example", "/%5C/evil.example", "%5C%5Cevil.example", "//evil.example",
+               "https://evil.example", "https:/evil.example", "/%09%09/evil.example")
+
+
+def test_safe_next_refuses_tricks():
+    from healthsync.web.passkeys_pages import safe_next
+
+    for bad in ("/\t/evil.example", "/\n/evil.example", "/\r/evil.example", "/\x7f/x", "/\x00/x", "/\\evil.example",
+                "\\\\evil.example", "//evil.example", "https://evil.example", "https:/evil.example", "", None,
+                "evil.example", "javascript:alert(1)"):
+        assert safe_next(bad) == "/", repr(bad)
+    for good in ("/", "/dose", "/charts/glucose?x=1", "/passkeys?added=1"):
+        assert safe_next(good) == good
+
+
+def test_login_next_cannot_leave_the_site(web):
+    _key()  # no offer, so the redirect goes straight to next
+    for bad in UNSAFE_NEXT:
+        client = web.application.test_client()
+        page = client.get(f"/login?next={bad}").text
+        token = re.search(r'name=csrf value="([^"]*)"', page).group(1)
+        r = client.post(f"/login?next={bad}", data={"email": TEST_EMAIL, "password": TEST_PASSWORD, "csrf": token})
+        assert r.status_code == 302 and r.headers["Location"] == "/", (bad, r.status_code, r.headers.get("Location"))
+        # The passkey button's verify address carries only the safe value.
+        assert "evil" not in page
+
+
+def test_passkey_verify_next_cannot_leave_the_site(web):
+    auth = _key()
+    for bad in UNSAFE_NEXT:
+        csrf = _csrf(web)
+        opts = _options(web, csrf)
+        r = _verify(web, csrf, opts, auth.get(opts), path=f"/login/passkey/verify?next={bad}")
+        assert r.get_json() == {"redirect": "/"}, bad
+
+
+def test_register_verify_next_cannot_leave_the_site(web):
+    from urllib.parse import unquote
+
+    login(web)
+    for bad in UNSAFE_NEXT:
+        web.get("/passkeys/offer")
+        with web.session_transaction() as s:
+            csrf = s["csrf"]
+        opts = _post(web, "/passkeys/register/options", csrf=csrf).get_json()
+        r = _post(web, "/passkeys/register/verify",
+                  {"ticket": opts["ticket"], "credential": SoftAuthenticator().create(opts), "next": unquote(bad)}, csrf=csrf)
+        assert r.status_code == 200 and r.get_json() == {"redirect": "/"}, bad
+
+
+def test_offer_next_cannot_leave_the_site(web):
+    login(web)
+    for bad in UNSAFE_NEXT:
+        page = web.get(f"/passkeys/offer?next={bad}").text
+        assert "evil" not in page, bad
+        token = re.search(r'name=csrf value="([^"]*)"', page).group(1)
+        r = web.post(f"/passkeys/offer?next={bad}", data={"csrf": token, "action": "not_now"})
+        assert r.headers["Location"] == "/", bad
+        with session_scope() as s:
+            s.get(User, 1).passkey_offer_hidden_at = None
+
+
+def test_passkey_sign_in_starts_a_new_session(web):
+    auth = _key()
+    csrf = _csrf(web)
+    with web.session_transaction() as s:
+        s["stale"] = "from before"
+    opts = _options(web, csrf)
+    with web.session_transaction() as s:
+        assert s["pk_bind"]
+    assert _verify(web, csrf, opts, auth.get(opts)).status_code == 200
+    with web.session_transaction() as s:
+        assert "pk_bind" not in s and "stale" not in s and s.get("csrf") != csrf
+
+
+def test_offer_post_without_not_now_hides_nothing(web):
+    login(web)
+    page = web.get("/passkeys/offer?next=/dose").text
+    token = re.search(r'name=csrf value="([^"]*)"', page).group(1)
+    for data in ({"csrf": token}, {"csrf": token, "action": "something else"}):
+        r = web.post("/passkeys/offer?next=/dose", data=data)
+        assert r.status_code == 302 and r.headers["Location"] == "/dose"
+        assert accounts.get(1).passkey_offer_hidden_at is None
+
+
+def test_register_verify_without_next_goes_to_passkeys(web):
+    login(web)
+    web.get("/passkeys/offer")
+    with web.session_transaction() as s:
+        csrf = s["csrf"]
+    opts = _post(web, "/passkeys/register/options", csrf=csrf).get_json()
+    r = _post(web, "/passkeys/register/verify", {"ticket": opts["ticket"], "credential": SoftAuthenticator().create(opts)},
+              csrf=csrf)
+    assert r.get_json() == {"redirect": "/passkeys?added=1"}
+
+
+def test_offer_continue_hides_nothing(web):
+    login(web)
+    page = web.get("/passkeys/offer?next=/dose").text
+    # A plain link, shown with or without WebAuthn, that does not touch the account.
+    link = re.search(r'<a [^>]*href="/dose"[^>]*>Continue</a>', page)
+    assert link and "data-passkey" not in link.group(0)
+    # Not now (which hides the offer everywhere for 30 days) shows only where a passkey can be added.
+    wrapper = re.search(r"<[a-z]+ [^>]*data-passkey=\"not-now\"[^>]*>", page)
+    assert wrapper and " hidden" in wrapper.group(0)
+    assert page.index('data-passkey="not-now"') < page.index('value=not_now')
+    assert web.get("/dose").status_code == 200
+    assert accounts.get(1).passkey_offer_hidden_at is None
+    r = login(web)
+    assert r.headers["Location"] == "/passkeys/offer?next=/"  # still offered
+
+
+def test_throttle_drops_keys_after_the_window():
+    import time
+
+    from healthsync.security import LoginThrottle
+
+    t = LoginThrottle(window=900)
+    t.fail(ip="10.9.9.9", credential="old-id", email="old@example.com")
+    for q in t.failures.values():
+        q[0] = time.time() - 1000
+    t.fail(ip="10.9.9.8")
+    assert not t.blocked(ip="10.9.9.9", credential="old-id", email="old@example.com")
+    assert set(t.failures) == {"ip:10.9.9.8"}
+    # Limits are unchanged: 5 per email and per credential id, 20 per IP.
+    for _ in range(5):
+        t.fail(email="a@example.com", credential="c")
+    assert t.blocked(email="a@example.com") and t.blocked(credential="c")
+    for _ in range(19):
+        t.fail(ip="10.0.0.1")
+    assert not t.blocked(ip="10.0.0.1")
+    t.fail(ip="10.0.0.1")
+    assert t.blocked(ip="10.0.0.1")
