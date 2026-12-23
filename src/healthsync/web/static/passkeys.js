@@ -1,16 +1,18 @@
 /* healthsync passkeys: sign in with a passkey, or add one. No dependencies and no inline handlers.
  *
  * window.hsPasskeys = { supported(), signIn(opts), register(opts) }
- * opts = { optionsUrl, verifyUrl, headers, extra }
+ * opts = { optionsUrl, verifyUrl, headers, extra, body }
  *
- * It POSTs JSON to optionsUrl, hands the options to navigator.credentials.get or create, then POSTs
- * { ticket, credential, ...extra } to verifyUrl. The answer is { "redirect": url }, which it follows,
+ * It POSTs body (or {}) as JSON to optionsUrl, hands the options to navigator.credentials.get or
+ * create, then POSTs { ...body, ...extra, ticket, credential } to verifyUrl. The answer is { "redirect": url }, which it follows,
  * or { "error": message }, which it shows in the element with id pk-error.
  *
  * Buttons with a data-passkey attribute stay hidden unless WebAuthn is available, so the password
  * form is what is left. data-passkey="signin" and data-passkey="register" buttons are wired here,
  * reading data-options-url, data-verify-url, data-csrf (sent as X-CSRF-Token) and data-next. A
  * register button's data-name-input names the id of a text field whose value is sent as name.
+ * data-offer (the /mcp-login offer page's token) is sent as offer in both JSON bodies, never in a
+ * header or URL, because access logs keep those.
  * The element with id pk-support gets "yes" or "no".
  */
 (function () {
@@ -135,7 +137,7 @@
   function run(kind, opts) {
     var failed = kind === "register" ? ADD_FAILED : SIGNIN_FAILED;
     showError("");
-    return post(opts.optionsUrl, {}, opts.headers)
+    return post(opts.optionsUrl, Object.assign({}, opts.body || {}), opts.headers)
       .then(function (res) {
         if (!res.ok || !res.data.challenge) throw serverError(res.data.error || failed);
         var ticket = res.data.ticket;
@@ -147,7 +149,10 @@
             : navigator.credentials.get({ publicKey: requestOptions(json) });
         return pending.then(function (cred) {
           if (!cred) throw serverError(failed);
-          var body = Object.assign({}, opts.extra || {}, { ticket: ticket, credential: credentialJSON(cred) });
+          var body = Object.assign({}, opts.body || {}, opts.extra || {}, {
+            ticket: ticket,
+            credential: credentialJSON(cred),
+          });
           return post(opts.verifyUrl, body, opts.headers);
         });
       })
@@ -192,6 +197,8 @@
           headers: { "X-CSRF-Token": el.getAttribute("data-csrf") || "" },
           extra: {},
         };
+        var offer = el.getAttribute("data-offer");
+        if (offer) opts.body = { offer: offer };
         var next = el.getAttribute("data-next");
         if (next) opts.extra.next = next;
         var nameInput = document.getElementById(el.getAttribute("data-name-input") || "");

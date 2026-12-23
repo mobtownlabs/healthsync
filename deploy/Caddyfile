@@ -19,6 +19,11 @@
 	}
 	log {
 		output stdout
-		format console
+		# Request headers are logged, and Caddy redacts only Cookie and Authorization. The website's
+		# CSRF token rides X-CSRF-Token, so it is left out (Go canonicalises the name to X-Csrf-Token).
+		format filter {
+			wrap console
+			request>headers>X-Csrf-Token delete
+		}
 	}
 }

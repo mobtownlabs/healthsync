@@ -110,7 +110,7 @@ def build_server() -> MCPServer:
                 errors = [passkey_login.EXPIRED]
             elif user and accounts.passkey_offer_due(user):
                 offer = passkey_login.start_offer(request_id, user.id)
-                return HTMLResponse(passkey_login.offer_html(request_id, offer), headers=headers)
+                return HTMLResponse(passkey_login.offer_html(request_id, offer, user.email), headers=headers)
             elif user:
                 try:
                     return RedirectResponse(provider.complete_authorization(request_id, user.id), status_code=302)
@@ -137,16 +137,19 @@ data-verify-url="{html.escape(passkey_login.url(request_id, 'verify'))}" hidden>
 <input type=email name=email placeholder=Email autofocus autocomplete=username required>
 <input type=password name=password placeholder=Password autocomplete=current-password required>
 <button>{button}</button></form>
+<p class=m><a href="/forgot">Forgot your password?</a></p>
 <script src="/static/passkeys.js"></script>"""
         return HTMLResponse(passkey_login.page(body), status_code=status, headers=headers)
 
     async def _passkey_json(request: Request, request_id: str, step: str, ip: str) -> Response:
         """The passkey script's JSON steps: {"redirect": url} or {"error": message}."""
         try:
-            body = await request.json() if step in ("verify", "register-verify") else {}
+            body = await request.json()
         except ValueError:
             body = {}
-        offer = request.headers.get("x-csrf-token", "")
+        body = body if isinstance(body, dict) else {}
+        # The offer token comes in the body only: access logs keep URLs and request headers.
+        offer = body.get("offer")
         try:
             if step == "options":
                 return JSONResponse(passkey_login.options(request_id))

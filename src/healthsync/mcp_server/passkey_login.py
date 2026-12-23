@@ -11,8 +11,10 @@ Everything runs on the one route, picked by `?passkey=` on a POST, so Caddy need
   redirecting. The signed-in user is kept server-side under a fresh random offer token
   (`pk_signed_in`), never under the request id, which is in the URL: anyone holding that URL could
   otherwise finish the sign-in as the person. The token goes to the offer page only, in its forms
-  and as the page token the passkey script sends (`X-CSRF-Token`), so it never appears in a URL.
-  Every use checks that the token belongs to this request. `register-options` and
+  and in the passkey script's JSON body (`data-offer`). It is read from a body only, never from a
+  URL or a header, because access logs keep both. Every use checks that the token belongs to this
+  request. The page names the account the passkey is for, so someone pushed into another person's
+  sign-in (a site posting that person's password to this page) sees it is not their own. `register-options` and
   `register-verify` add a passkey (challenge bound to `mcp:<request>:<offer>`) and then finish
   the sign-in; `continue` finishes it, and with `not_now=1` hides the offer for 30 days.
 
@@ -145,15 +147,16 @@ def _offer_user(request_id: str, offer, use: bool = False) -> int:
     return user.id
 
 
-def offer_html(request_id: str, offer: str) -> str:
-    """The offer page: add a passkey, or go on without one."""
+def offer_html(request_id: str, offer: str, email: str) -> str:
+    """The offer page for the account with this email: add a passkey, or go on without one."""
     o = html.escape(offer)
     cont = html.escape(url(request_id, "continue"))
     return page(f"""<h2>Add a passkey for next time</h2>
 <p>A passkey lets you sign in with your face, fingerprint or device PIN instead of your password.
 It stays on your device or in your password manager, and it cannot be guessed or phished.</p>
+<p>This adds a passkey to <strong>{html.escape(email)}</strong>. If that is not your account, do not add one.</p>
 <p><button type=button data-passkey="register" data-options-url="{html.escape(url(request_id, 'register-options'))}"
-data-verify-url="{html.escape(url(request_id, 'register-verify'))}" data-csrf="{o}" hidden>Add a passkey</button></p>
+data-verify-url="{html.escape(url(request_id, 'register-verify'))}" data-offer="{o}" hidden>Add a passkey</button></p>
 <p id="pk-error" class=e role=alert hidden></p>
 <span id="pk-support" hidden></span>
 <div data-passkey="not-now" hidden><form method=post action="{cont}"><input type=hidden name=offer value="{o}">

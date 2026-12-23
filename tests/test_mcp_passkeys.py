@@ -141,6 +141,13 @@ def test_mcp_login_offers_passkey(mcp, kind, heading):
     assert "<script>" not in page and "onclick" not in page
 
 
+@pytest.mark.parametrize("kind", ["claude", "app"])
+def test_mcp_login_links_to_forgot_password(mcp, kind):
+    page = Flow(mcp, kind).page().text
+    assert '<a href="/forgot">Forgot your password?</a>' in page
+    assert page.index("name=password") < page.index('href="/forgot"')
+
+
 def test_mcp_login_page_escapes_the_request(mcp):
     page = mcp.get('/mcp-login?request="><script>x</script>').text
     assert "<script>x" not in page and "%22%3E%3Cscript%3E" in page
@@ -329,9 +336,12 @@ def test_mcp_offer_shown_after_password(mcp):
     assert '<script src="/static/passkeys.js"></script>' in page and "<script>" not in page
     # Not now is shown only where the script finds WebAuthn, so it only hides the offer where one can be added.
     assert re.search(r'<div data-passkey="not-now" hidden>.*name=not_now value=1', page, re.S)
-    # The register button sends the offer token as its page token, never in the URL.
+    # The register button sends the offer token in the JSON body (never a URL or a header, which logs keep).
     offer = _offer_token(page)
-    assert f'data-csrf="{offer}"' in page and offer not in page.split("data-csrf")[0]
+    assert f'data-offer="{offer}"' in page and offer not in page.split("data-offer")[0]
+    assert "data-csrf" not in page
+    # It names the account, so someone pushed into another person's sign-in sees it is not theirs.
+    assert f"This adds a passkey to <strong>{TEST_EMAIL}</strong>" in page
     assert flow.pending()
 
 
@@ -368,14 +378,14 @@ def test_mcp_offer_continue_hides_nothing(mcp):
 def test_mcp_offer_add_passkey_then_continue(mcp, kind):
     flow = Flow(mcp, kind)
     offer = _offer_token(flow.password().text)
-    head = {"X-CSRF-Token": offer, "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)"}
-    r = mcp.post(f"{flow.url}&passkey=register-options", json={}, headers=head)
+    head = {"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)"}
+    r = mcp.post(f"{flow.url}&passkey=register-options", json={"offer": offer}, headers=head)
     assert r.status_code == 200, r.text
     opts = r.json()
     assert opts["authenticatorSelection"]["residentKey"] == "required"
     auth = SoftAuthenticator()
-    r = mcp.post(f"{flow.url}&passkey=register-verify", json={"ticket": opts["ticket"], "credential": auth.create(opts)},
-                 headers=head)
+    r = mcp.post(f"{flow.url}&passkey=register-verify",
+                 json={"offer": offer, "ticket": opts["ticket"], "credential": auth.create(opts)}, headers=head)
     assert r.status_code == 200, r.text
     [row] = _passkey_rows()
     assert row.user_id == 1 and row.name == "iPhone"
@@ -400,17 +410,17 @@ def test_mcp_offer_needs_its_token(mcp):
         r = mcp.post(f"{flow.url}&passkey=continue", data=data, follow_redirects=False)
         assert r.status_code == 400 and EXPIRED in r.text, data
         assert "location" not in r.headers
-    for head in ({}, {"X-CSRF-Token": "guess"}):
-        r = mcp.post(f"{flow.url}&passkey=register-options", json={}, headers=head)
+    for extra in ({}, {"offer": "guess"}, {"offer": ""}, {"offer": 5}):
+        r = mcp.post(f"{flow.url}&passkey=register-options", json=extra)
         assert r.status_code == 400 and r.json() == {"error": EXPIRED}
-        r = mcp.post(f"{flow.url}&passkey=register-verify", json={"ticket": "x", "credential": {}}, headers=head)
+        r = mcp.post(f"{flow.url}&passkey=register-verify", json={**extra, "ticket": "x", "credential": {}})
         assert r.status_code == 400 and r.json() == {"error": EXPIRED}
     # Another sign-in's offer token does not finish this request, nor that one through this URL.
     other = Flow(mcp)
     other_offer = _offer_token(other.password().text)
     r = mcp.post(f"{flow.url}&passkey=continue", data={"offer": other_offer}, follow_redirects=False)
     assert r.status_code == 400
-    r = mcp.post(f"{flow.url}&passkey=register-options", json={}, headers={"X-CSRF-Token": other_offer})
+    r = mcp.post(f"{flow.url}&passkey=register-options", json={"offer": other_offer})
     assert r.status_code == 400
     assert flow.pending() and other.pending()
     assert accounts.get(1).passkey_offer_hidden_at is None and not _passkey_rows()
@@ -420,22 +430,55 @@ def test_mcp_offer_needs_its_token(mcp):
     flow.exchange(r.headers["location"])
 
 
+def test_mcp_offer_token_in_a_header_is_refused(mcp):
+    """The offer token is read from the JSON body only. Access logs keep request headers, so a
+    token sent as a header could be read back from them and used to add a passkey."""
+    flow = Flow(mcp)
+    offer = _offer_token(flow.password().text)
+    for name in ("X-CSRF-Token", "X-Offer"):
+        r = mcp.post(f"{flow.url}&passkey=register-options", json={}, headers={name: offer})
+        assert r.status_code == 400 and r.json() == {"error": EXPIRED}
+    opts = mcp.post(f"{flow.url}&passkey=register-options", json={"offer": offer}).json()
+    r = mcp.post(f"{flow.url}&passkey=register-verify",
+                 json={"ticket": opts["ticket"], "credential": SoftAuthenticator().create(opts)},
+                 headers={"X-CSRF-Token": offer})
+    assert r.status_code == 400 and r.json() == {"error": EXPIRED} and not _passkey_rows()
+    assert flow.pending()
+
+
+def test_passkey_script_sends_the_offer_in_the_body():
+    from pathlib import Path
+
+    import healthsync.web
+
+    js = (Path(healthsync.web.__file__).parent / "static" / "passkeys.js").read_text()
+    assert 'getAttribute("data-offer")' in js and "opts.body = { offer: offer }" in js
+    assert "post(opts.optionsUrl, Object.assign({}, opts.body || {})" in js
+    assert "Object.assign({}, opts.body || {}, opts.extra || {}" in js
+
+
+def test_mcp_offer_names_the_account_escaped(mcp):
+    with session_scope() as s:
+        s.get(User, 1).email = "o&b<i>@example.com"
+    r = Flow(mcp).password(email="o&b<i>@example.com")
+    assert "This adds a passkey to <strong>o&amp;b&lt;i&gt;@example.com</strong>" in r.text
+    assert "o&b<i>" not in r.text
+
+
 def test_mcp_offer_register_challenge_bound_to_offer(mcp):
     """A registration challenge made on one offer page cannot be answered on another."""
     a, b = Flow(mcp), Flow(mcp)
     offer_a, offer_b = _offer_token(a.password().text), _offer_token(b.password().text)
-    opts = mcp.post(f"{a.url}&passkey=register-options", json={}, headers={"X-CSRF-Token": offer_a}).json()
+    opts = mcp.post(f"{a.url}&passkey=register-options", json={"offer": offer_a}).json()
     r = mcp.post(f"{b.url}&passkey=register-verify",
-                 json={"ticket": opts["ticket"], "credential": SoftAuthenticator().create(opts)},
-                 headers={"X-CSRF-Token": offer_b})
+                 json={"offer": offer_b, "ticket": opts["ticket"], "credential": SoftAuthenticator().create(opts)})
     assert r.status_code == 400 and not _passkey_rows()
     assert a.pending() and b.pending()
     # Nor on a second offer page for the same request (the person signed in twice).
     again = _offer_token(a.password().text)
-    opts = mcp.post(f"{a.url}&passkey=register-options", json={}, headers={"X-CSRF-Token": offer_a}).json()
+    opts = mcp.post(f"{a.url}&passkey=register-options", json={"offer": offer_a}).json()
     r = mcp.post(f"{a.url}&passkey=register-verify",
-                 json={"ticket": opts["ticket"], "credential": SoftAuthenticator().create(opts)},
-                 headers={"X-CSRF-Token": again})
+                 json={"offer": again, "ticket": opts["ticket"], "credential": SoftAuthenticator().create(opts)})
     assert r.status_code == 400 and r.json() == {"error": EXPIRED} and not _passkey_rows()
     assert a.pending()
 
@@ -468,5 +511,5 @@ def test_mcp_offer_dormant_refused(mcp):
     r = mcp.post(f"{flow.url}&passkey=continue", data={"offer": offer}, follow_redirects=False)
     assert r.status_code == 400 and "location" not in r.headers
     assert flow.pending()
-    r = mcp.post(f"{flow.url}&passkey=register-options", json={}, headers={"X-CSRF-Token": offer})
+    r = mcp.post(f"{flow.url}&passkey=register-options", json={"offer": offer})
     assert r.status_code == 400

@@ -255,7 +255,9 @@ class OwnerOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, Ref
         pending = _get("pending", request_id)
         if pending is None:
             raise AuthorizeError(error="access_denied", error_description="Login request expired. Start again.")
-        _drop(request_id)
+        # Only the caller whose delete removed the request mints a code, so two racing completions get one.
+        if not _drop(request_id):
+            raise AuthorizeError(error="access_denied", error_description="Login request expired. Start again.")
         params = AuthorizationParams.model_validate(pending.data)
         code = new_token(32)
         _put(
