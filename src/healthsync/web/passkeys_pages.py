@@ -40,6 +40,7 @@ LINK_EXPIRED = "This link has expired. Go back to the app and open Passkeys agai
 STEP_UP = "Confirm it is you first."
 CONFIRMED = "Thanks. You can change your passkeys for the next 10 minutes."
 NO_MATCH = "That email and password do not match."
+ADMIN_RECOVERY = "Email is not set up, so if you lose your passkeys, an admin has to help you back in."
 HINT = "If you turned off password sign-in, use your passkey or the reset link."
 NOT_ME = "You are signed out of this page. Go back to the app and sign in with your own account."
 STEP_UP_SECONDS = 600
@@ -89,6 +90,7 @@ data-verify-url="{{ url_for('passkey_confirm_verify') }}" data-csrf="{{ csrf }}"
 <p class=muted>{% if rows|length == 1 and not password_signin %}This is your last passkey, so password sign-in turns back on.
 {% else %}You can no longer sign in with it.{% endif %}</p>
 <button>Remove this passkey</button></form></details></td></tr>{% endfor %}</table>
+<p class=muted>Removing a passkey does not sign out the browsers, the app or Claude already signed in with it. Change password on your Profile signs out your other browsers and the app. Turning off password sign-in signs out all three.</p>
 {% else %}<p>You have no passkeys yet.</p>{% endif %}</section>
 
 <section class=card id=add><h2>Add a passkey</h2>
@@ -104,10 +106,14 @@ data-verify-url="{{ url_for('passkey_register_verify') }}" data-csrf="{{ csrf }}
 {% if rows %}<section class=card id=password-signin><h2>Allow sign-in with a password</h2>
 <form method=post><input type=hidden name=csrf value="{{ csrf }}"><input type=hidden name=action value=password_signin>
 {% if password_signin %}<p>Password sign-in is on. You can sign in with a passkey or with your email and password.</p>
-<p class=muted>Turning it off means only your passkeys and an emailed reset link can sign you in. It also signs you out of
+<p class=muted>{% if email_on %}Turning it off means only your passkeys and an emailed reset link can sign you in.
+{% else %}Turning it off means only your passkeys can sign you in. {{ admin_recovery }}
+{% endif %}It also signs you out of
 your other browsers, the healthsync app and Claude, which then sign in again with a passkey.</p>
 <p><button name=on value=0>Turn off password sign-in</button></p>
-{% else %}<p>Password sign-in is off. Only your passkeys and an emailed reset link can sign you in.</p>
+{% elif email_on %}<p>Password sign-in is off. Only your passkeys and an emailed reset link can sign you in.</p>
+{% else %}<p>Password sign-in is off. Only your passkeys can sign you in. {{ admin_recovery }}</p>{% endif %}
+{% if not password_signin %}
 <p><button name=on value=1>Turn on password sign-in</button></p>{% endif %}
 </form></section>{% endif %}
 </div>
@@ -313,7 +319,7 @@ def register(app, render, login_required, passkeys_login_required, csrf) -> None
         user = accounts.get(uid)
         return render(PAGE, rows=passkeys.list_for(uid), password_signin=user.password_signin,
                       email_on=mailer.enabled(), from_app=bool(session.get("from_app")), account=user.email,
-                      recent=recently_proved(),
+                      recent=recently_proved(), admin_recovery=ADMIN_RECOVERY,
                       after_reset=request.args.get("after") == "reset", name_max=passkeys.NAME_MAX,
                       default_name=passkeys.default_name(request.headers.get("User-Agent", "")))
 
@@ -344,7 +350,7 @@ def register(app, render, login_required, passkeys_login_required, csrf) -> None
                 accounts.set_password_signin(uid, on)
                 # The switch signs every browser out; keep this one.
                 session["pwv"] = accounts.password_version(accounts.get(uid))
-                flash("Password sign-in turned on." if on else
+                flash("Password sign-in turned on. Your other browsers are signed out." if on else
                       "Password sign-in turned off. Your other browsers are signed out.", "message")
             else:
                 abort(400)

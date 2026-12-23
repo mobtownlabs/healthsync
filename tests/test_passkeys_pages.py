@@ -572,9 +572,11 @@ def test_switch_off_signs_out_other_browsers(web):
     assert _signed_in(web)
     with session_scope() as s:
         assert s.query(OAuthGrant).count() == 0  # app and Claude sign-ins end too
+    login(other)
     _action(web, action="password_signin", on="1")
     assert accounts.get(1).password_signin
-    assert "Password sign-in turned on." in web.get("/passkeys").text
+    assert "Password sign-in turned on. Your other browsers are signed out." in web.get("/passkeys").text
+    assert not _signed_in(other)  # turning it on signs other browsers out too, and says so
     assert _signed_in(web)
 
 
@@ -602,6 +604,35 @@ def test_page_says_when_mail_is_off(web, monkeypatch):
     assert MAIL_OFF in web.get("/passkeys").text
     monkeypatch.setattr(mailer, "enabled", lambda: True)
     assert MAIL_OFF not in web.get("/passkeys").text
+
+
+ADMIN_RECOVERY = "Email is not set up, so if you lose your passkeys, an admin has to help you back in."
+EMAILED = "an emailed reset link"
+
+
+def test_switch_wording_when_mail_is_off(web, monkeypatch):
+    from healthsync import mailer
+
+    _key()
+    login(web)
+    for on in ("0", "1"):  # both sides of the switch
+        page = web.get("/passkeys").text
+        assert ADMIN_RECOVERY in page and EMAILED not in page
+        _action(web, action="password_signin", on=on)
+    monkeypatch.setattr(mailer, "enabled", lambda: True)
+    for on in ("0", "1"):
+        page = web.get("/passkeys").text
+        assert EMAILED in page and ADMIN_RECOVERY not in page
+        _action(web, action="password_signin", on=on)
+
+
+def test_page_says_removing_does_not_sign_out(web):
+    _key()
+    login(web)
+    page = web.get("/passkeys").text
+    assert ("Removing a passkey does not sign out the browsers, the app or Claude already signed in with it. "
+            "Change password on your Profile signs out your other browsers and the app. "
+            "Turning off password sign-in signs out all three.") in page
 
 
 def test_back_to_the_app_only_from_the_app(web):
