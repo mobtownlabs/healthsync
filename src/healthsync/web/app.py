@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import functools
 import secrets
+import time
 from datetime import date, datetime, timedelta
 
 from flask import (
@@ -401,8 +402,8 @@ def create_app() -> Flask:
     def render(body: str, **ctx) -> str:
         ctx.setdefault("csrf", _csrf())  # every form on the page needs it, the login form included
         return render_template_string(
-            PAGE, body=render_template_string(body, **ctx), signed_in=session.get("user_id"), csrf=_csrf(), copyright=COPYRIGHT,
-            me=session.get("email", ""), is_admin=_is_admin()
+            PAGE, body=render_template_string(body, **ctx), signed_in=_full_session(), csrf=_csrf(), copyright=COPYRIGHT,
+            me=session.get("email", ""), is_admin=_full_session() and _is_admin()
         )
 
     def _is_admin() -> bool:
@@ -415,19 +416,48 @@ def create_app() -> Flask:
             session["csrf"] = secrets.token_urlsafe(24)
         return session["csrf"]
 
-    def login_required(view):
+    def _full_session() -> bool:
+        """Signed in with no limit. The short session the app's link opens (scope "passkeys") is not."""
+        return bool(session.get("user_id")) and "scope" not in session
+
+    def _signed_in_user(allow_app_link: bool):
+        """The session's account, or None when the session must be treated as signed out: no
+        account, a dormant one, a password_version that no longer matches (a reset, a password change
+        or end_web_sessions), or a limited session where it is not allowed or past its time."""
+        user = accounts.get(session["user_id"]) if session.get("user_id") else None
+        if user is None or user.dormant or session.get("pwv") != accounts.password_version(user):
+            return None
+        if "scope" in session:
+            from healthsync.passkeys import APP_SCOPE
+
+            until = session.get("until")
+            if not allow_app_link or session["scope"] != APP_SCOPE or not isinstance(until, (int, float)) or until <= time.time():
+                return None
+        return user
+
+    def _require(view, allow_app_link: bool):
         @functools.wraps(view)
         def wrapped(*args, **kwargs):
-            user = accounts.get(session["user_id"]) if session.get("user_id") else None
-            if user is None or user.dormant or session.get("pwv") != accounts.password_version(user):
+            if _signed_in_user(allow_app_link) is None:
                 session.clear()
                 return redirect(url_for("login", next=request.path))
+            # Forms send the token as a field, the passkey script (static/passkeys.js) as a header.
             expected = session.get("csrf")
-            if request.method == "POST" and (not expected or not secrets.compare_digest(request.form.get("csrf", ""), expected)):
+            sent = request.form.get("csrf") or request.headers.get("X-CSRF-Token", "")
+            if request.method == "POST" and (not expected or not secrets.compare_digest(sent, expected)):
                 abort(400, "Form expired. Reload the page and try again.")
             return view(*args, **kwargs)
 
         return wrapped
+
+    def login_required(view):
+        """A full sign-in. The short session opened by the app's link counts as signed out here."""
+        return _require(view, allow_app_link=False)
+
+    def passkeys_login_required(view):
+        """For the Passkeys page and its own endpoints: a full sign-in, or the short session the app's
+        link opens (web/passkeys_pages.py), until its time runs out."""
+        return _require(view, allow_app_link=True)
 
     @app.before_request
     def bind_user():
@@ -581,36 +611,50 @@ def create_app() -> Flask:
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
+        from healthsync.web.passkeys_pages import mark_proved, safe_next
+
+        nxt = safe_next(request.args.get("next"))
         if request.method == "POST":
             expected = session.get("csrf")
             if not expected or not secrets.compare_digest(request.form.get("csrf", ""), expected):
                 abort(400, "Form expired. Reload the page and try again.")
             email, ip = request.form.get("email", ""), client_ip(request.headers.get("X-Forwarded-For"), request.remote_addr)
             blocked = throttle.blocked(email, ip)
-            user = None if blocked else accounts.authenticate(email, request.form.get("password", ""))
-            if blocked:
-                flash("Too many attempts. Try again in 15 minutes.", "err")
-            elif user:
+            # password_sign_in refuses a switched-off account's right password exactly as a wrong one.
+            user = None if blocked else accounts.password_sign_in(email, request.form.get("password", ""))
+            if user:
                 session.clear()
                 session.permanent = True
                 session.update(user_id=user.id, email=user.email, pwv=accounts.password_version(user))
-                nxt = request.args.get("next", "/")
-                return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else "/")
+                mark_proved()
+                if accounts.passkey_offer_due(user):
+                    return redirect(url_for("passkey_offer", next=nxt))
+                return redirect(nxt)
+            if blocked:
+                flash("Too many attempts. Try again in 15 minutes.", "err")
             else:
                 throttle.fail(email, ip)
-                flash("That email and password do not match, or the account is not active.", "err")
+                flash("That email and password do not match.", "err")
+            flash("If you turned off password sign-in, use your passkey or the reset link.", "err")
         return render(
-            """<h1>healthsync</h1><form method=post><input type=hidden name=csrf value="{{ csrf }}">
+            """<h1>healthsync</h1>
+            <p><button type=button data-passkey="signin" data-options-url="{{ url_for('passkey_signin_options') }}"
+            data-verify-url="{{ url_for('passkey_signin_verify', next=next) }}" data-csrf="{{ csrf }}" hidden>Sign in with a passkey</button></p>
+            <p id="pk-error" class="problem" role="alert" hidden></p>
+            <span id="pk-support" hidden></span>
+            <p class=muted data-passkey="or" hidden>Or sign in with your email and password</p>
+            <form method=post><input type=hidden name=csrf value="{{ csrf }}">
             <p><input type=email name=email placeholder=Email autofocus autocomplete=username required size=32></p>
             <p><input type=password name=password placeholder=Password autocomplete=current-password required size=32></p>
             <button>Sign in</button></form>
             <p class=muted><a href="{{ url_for('forgot') }}">Forgot your password?</a></p>
-            <p class=problem style="margin-top:28px">{{ notice }} <a href="/disclaimer">Read the disclaimer</a>.</p>""",
-            notice=legal.DISCLAIMER_SHORT,
+            <p class=problem style="margin-top:28px">{{ notice }} <a href="/disclaimer">Read the disclaimer</a>.</p>
+            <script src="/static/passkeys.js"></script>""",
+            notice=legal.DISCLAIMER_SHORT, next=nxt,
         )
 
     @app.post("/logout")
-    @login_required
+    @passkeys_login_required  # the app's short session can sign out deliberately too
     def logout():
         session.clear()
         return redirect(url_for("login"))
@@ -700,7 +744,7 @@ def create_app() -> Flask:
             from healthsync.web.api import too_large as api_too_large
 
             return api_too_large()
-        if session.get("user_id"):
+        if _full_session():
             uploads.record_too_large(request.content_length)
             flash(f"That file is larger than the {MAX_UPLOAD_MB} MB limit. Nothing was imported.", "err")
             return redirect(url_for("upload"))
@@ -838,9 +882,10 @@ def create_app() -> Flask:
             flash(str(exc), "err")
         return redirect(url_for("connections") + "#garmin-bp")
 
-    from healthsync.web import accounts_pages, readout_page, visit_report_pages
+    from healthsync.web import accounts_pages, passkeys_pages, readout_page, visit_report_pages
 
     accounts_pages.register(app, render, login_required, _csrf)
+    passkeys_pages.register(app, render, login_required, passkeys_login_required, _csrf)
     readout_page.register(app, render, login_required)
     visit_report_pages.register(app, render, login_required)
 

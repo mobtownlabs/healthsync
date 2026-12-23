@@ -81,6 +81,7 @@ All paths start with `/api/v1`. The OpenAPI document has every field.
 | `PUT /me/api-key` | Save an Anthropic API key, checked with Anthropic first |
 | `GET /me/export` | Download everything as a zip |
 | `POST /me/delete` | Delete the account and all its data, with email and password |
+| `POST /passkeys/session` | `{url, expires_in}`, a link to the website's Passkeys page for this account. Open it at once in the browser sheet the app signs in with. It works once, for 120 seconds, and starts a web session that reaches only the Passkeys page and ends after 15 minutes, or sooner when the person's other sessions end. The page asks for the password or a passkey before adding or removing a passkey or turning password sign-in off. The page's Back to the app link opens `healthsync://passkeys/done` |
 
 ### Sign-up and password reset (no token needed)
 
@@ -257,7 +258,9 @@ Strava works the same way, returning to `healthsync://strava/callback`. `strava_
 | `GET /admin/invites` | Invites not yet used |
 | `POST /admin/invites` | Create an invite link, emailed when possible |
 | `DELETE /admin/invites/{id}` | Cancel an invite |
-| `POST /admin/users/{id}/reset-link` | Create a password reset link, emailed when possible |
+| `POST /admin/users/{id}/reset-link` | Create a password reset link, emailed when possible. It works once, for 1 hour when emailed and 24 hours when shown to copy |
+| `POST /admin/users/{id}/passkeys/remove` | Remove all of an account's passkeys for someone locked out. Turns their password sign-in on, signs their browsers out and emails them. Passkeys are only counted (`passkeys` in `GET /admin/users`), never shown or added |
+| `POST /admin/users/{id}/password-signin` | Turn an account's password sign-in back on. Their passkeys stay |
 
 ## Sending phone health data
 

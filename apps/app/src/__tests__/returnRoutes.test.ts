@@ -1,4 +1,9 @@
-import { NATIVE_AUTH_REDIRECT, OURA_RETURN_URL, STRAVA_RETURN_URL } from '@/config';
+import {
+  NATIVE_AUTH_REDIRECT,
+  OURA_RETURN_URL,
+  PASSKEYS_RETURN_URL,
+  STRAVA_RETURN_URL,
+} from '@/config';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { existsSync, readFileSync } = require('fs');
@@ -12,7 +17,7 @@ const APP = LAYOUT.replace(/_layout\.tsx$/, '');
  * Expo Router shows "Unmatched Route" over the app, even though the sign-in worked.
  */
 describe('return links', () => {
-  it.each([NATIVE_AUTH_REDIRECT, OURA_RETURN_URL, STRAVA_RETURN_URL])(
+  it.each([NATIVE_AUTH_REDIRECT, OURA_RETURN_URL, STRAVA_RETURN_URL, PASSKEYS_RETURN_URL])(
     '%s has a screen and is in the stack',
     (url) => {
       const path = url.replace(/^healthsync:\/\//, '');

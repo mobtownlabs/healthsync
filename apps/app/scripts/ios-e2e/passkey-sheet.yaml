@@ -1,0 +1,37 @@
+# Answer Apple's passkey sheet (save a passkey, or sign in with one) with its main button. Used by
+# passkeys.yaml once the sheet is on screen. Maestro reads the sheet (run 51242176996: the window
+# AuthenticationServicesUI, "Save a passkey?" and the button "Add Passkey" with the id
+# ASAuthorizationControllerContinueButton), so the button is found by its id, then by its text, and
+# last by where it was in that run (the middle of the bottom, 50% across and 86% down). The way that
+# was used is logged. Face ID is answered by run.sh, which sends a matching face every 2 seconds.
+appId: ai.greenmountainsystems.healthsync
+---
+- evalScript: ${output.tapped = ''}
+- runFlow:
+    when:
+      visible:
+        id: 'ASAuthorizationControllerContinueButton'
+    commands:
+      - evalScript: ${output.tapped = 'id'}
+      - evalScript: ${console.log('PASSKEY-STEP sheet-tap=id (the button found by its id)')}
+      - tapOn:
+          id: 'ASAuthorizationControllerContinueButton'
+- runFlow:
+    when:
+      true: ${output.tapped == ''}
+    commands:
+      - runFlow:
+          when:
+            visible: '(Add Passkey|Continue)'
+          commands:
+            - evalScript: ${output.tapped = 'text'}
+            - evalScript: ${console.log('PASSKEY-STEP sheet-tap=text (the button found by its text)')}
+            - tapOn: '(Add Passkey|Continue)'
+- runFlow:
+    when:
+      true: ${output.tapped == ''}
+    commands:
+      - evalScript: ${output.tapped = 'point'}
+      - evalScript: ${console.log('PASSKEY-STEP sheet-tap=point (no button found, tapped where it was in run 51242176996)')}
+      - tapOn:
+          point: '50%,86%'

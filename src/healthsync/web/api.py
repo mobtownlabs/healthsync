@@ -949,6 +949,8 @@ class AdminUser(BaseModel):
     created_at: str | None
     can_manage: bool = Field(description="Whether the signed-in admin may send a reset link, make dormant, reactivate or delete it")
     can_change_role: bool = Field(description="Only owners change roles, and not their own")
+    passkeys: int = Field(description="How many passkeys the account has. Only the count is shown")
+    password_signin: bool = Field(description="False when the person turned password sign-in off")
 
 
 class RoleIn(Strict):
@@ -962,7 +964,7 @@ class ConfirmEmail(Strict):
 class AccountEvent(BaseModel):
     at: str | None
     actor_email: str
-    action: str = Field(description="role, dormant, reactivated, deleted or reset link")
+    action: str = Field(description="role, dormant, reactivated, deleted, reset link, passkeys removed or password sign-in on")
     detail: str
     target_email: str
 
@@ -970,7 +972,8 @@ class AccountEvent(BaseModel):
 def _admin_user(actor, u) -> dict:
     return {"id": u.id, "email": u.email, "name": u.name or "", "role": u.role, "is_admin": bool(u.is_admin),
             "dormant": bool(u.dormant), "disabled_at": u.disabled_at, "created_at": u.created_at,
-            "can_manage": accounts.can_manage(actor, u), "can_change_role": bool(actor.is_owner and actor.id != u.id)}
+            "can_manage": accounts.can_manage(actor, u), "can_change_role": bool(actor.is_owner and actor.id != u.id),
+            "passkeys": accounts.passkey_count_for(u.id), "password_signin": bool(u.password_signin)}
 
 
 def _user_id(user_id: str) -> int:
@@ -992,6 +995,11 @@ class InviteIn(Strict):
 class LinkOut(BaseModel):
     sent_to: str | None = Field(description="Set when the link was emailed")
     link: str | None = Field(description="Set when it was not emailed. Show it once for the admin to copy")
+
+
+class PasskeysLink(BaseModel):
+    url: str = Field(description="Open it at once in the browser sheet the app signs in with. It works once")
+    expires_in: int = Field(description="Seconds until the link stops working")
 
 
 # ---------------------------------------------------------------- auth and account
@@ -1099,6 +1107,18 @@ def delete_me(uid, session, body: DeleteAccount):
     """Needs the account's own email and password. Cannot be undone; every sign-in ends."""
     accounts.delete_confirmed(uid, body.email, body.password)
     return {"message": "Your account and its data are deleted."}
+
+
+@endpoint("POST", "/passkeys/session", summary="A short link to the Passkeys page", tag="Account", response=PasskeysLink)
+def passkeys_session(uid, session):
+    """A single-use link for this account, valid for two minutes, that opens the website's Passkeys page
+    in the app's browser sheet. It starts a web session that reaches only the Passkeys page and ends
+    after 15 minutes. The page's Back to the app link opens healthsync://passkeys/done."""
+    from healthsync import passkeys
+    from healthsync.config import get_settings
+
+    url = get_settings().public_url.rstrip("/") + "/passkeys/open/" + passkeys.app_link(uid)
+    return {"url": url, "expires_in": passkeys.APP_LINK_SECONDS}
 
 
 # ---------------------------------------------------------------- public: invites, reset, legal
@@ -1734,9 +1754,25 @@ def admin_revoke_invite(invite_id: str, uid, session):
 @endpoint("POST", "/admin/users/{user_id}/reset-link", summary="Create a password reset link", tag="Admin", auth="admin",
           response=LinkOut, status=201, errors=[403])
 def admin_reset_link(user_id: str, uid, session):
-    """Emailed when mail is set up; otherwise `link` is shown once to copy. Works once, for 24 hours."""
+    """Emailed when mail is set up; otherwise `link` is shown once to copy. Works once, for 1 hour when emailed and 24 hours when shown to copy."""
     sent = accounts.issue_reset_link(uid, _user_id(user_id), lambda t: _link("reset_password", t))
     return {"sent_to": sent["sent_to"], "link": sent["link"]}
+
+
+@endpoint("POST", "/admin/users/{user_id}/passkeys/remove", summary="Remove all of an account's passkeys", tag="Admin",
+          auth="admin", response=Message, errors=[403])
+def admin_remove_passkeys(user_id: str, uid, session):
+    """For someone locked out. Turns their password sign-in on, signs their browsers out and emails them. Their passkeys are never shown."""
+    n = accounts.admin_remove_passkeys(uid, _user_id(user_id))
+    return {"message": f"Removed {n} passkey{'s' if n != 1 else ''}. Password sign-in is on."}
+
+
+@endpoint("POST", "/admin/users/{user_id}/password-signin", summary="Turn an account's password sign-in back on", tag="Admin",
+          auth="admin", response=Message, errors=[403])
+def admin_password_signin(user_id: str, uid, session):
+    """Their passkeys stay. Signs their browsers out and emails them."""
+    accounts.admin_password_signin_on(uid, _user_id(user_id))
+    return {"message": "Password sign-in turned on."}
 
 
 # Endpoints kept in their own modules. Importing one declares its endpoints.

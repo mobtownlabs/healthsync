@@ -1,11 +1,13 @@
 """A whole healthsync server with made-up data, for the Android test.
 
-    python server.py --dir DIR --port 8099
+    python server.py --dir DIR --port 8099 [--show-passkey-offer]
 
 Makes a fresh SQLite database in DIR, with the real migrations, one test account and some data.
 Then it runs `healthsync web` and `healthsync mcp` as they are, and joins them on one port the way
 deploy/Caddyfile does (the list of paths that go to the MCP server is read from that file).
 A stand-in for the Claude API gives fixed answers, so meals are read and estimated without a key.
+The test account's passkey offer after a password sign-in is hidden, so the device runs land on
+Home. The browser test passes --show-passkey-offer to see it.
 Everything here is made up, the password too. It listens on this machine only.
 """
 
@@ -49,8 +51,9 @@ def settings_env(folder: Path, port: int) -> dict[str, str]:
     }
 
 
-def seed() -> None:
-    """About six weeks of data up to now, so every screen has something to show."""
+def seed(show_passkey_offer: bool = False) -> None:
+    """About six weeks of data up to now, so every screen has something to show. The passkey offer
+    after a password sign-in is hidden, so the device runs land on Home, unless show_passkey_offer."""
     from healthsync import accounts, tenancy
     from healthsync.db.models import (
         BloodPressure,
@@ -69,6 +72,8 @@ def seed() -> None:
     # The account is one that has already been through setup, so signing in lands on Home. The walkthrough has its own step.
     with tenancy.unscoped(), session_scope() as s:
         s.get(User, user.id).setup_done_at = datetime.now(timezone.utc)
+        if not show_passkey_offer:
+            s.get(User, user.id).passkey_offer_hidden_at = datetime.now(timezone.utc)
     now = datetime.now().replace(second=0, microsecond=0)
     midnight = now.replace(hour=0, minute=0)
     today = date.today()
@@ -235,6 +240,8 @@ def main() -> None:
     args = argparse.ArgumentParser()
     args.add_argument("--dir", type=Path, required=True)
     args.add_argument("--port", type=int, default=8099)
+    args.add_argument("--show-passkey-offer", action="store_true",
+                      help="offer a passkey after the password sign-in (the browser test); device runs leave it hidden")
     opts = args.parse_args()
     folder = opts.dir.resolve()
     folder.mkdir(parents=True, exist_ok=True)
@@ -248,7 +255,7 @@ def main() -> None:
     os.chdir(folder)  # so no .env of a real server is read
     healthsync = [sys.executable, "-m", "healthsync.cli"]
     subprocess.run([*healthsync, "migrate"], check=True)
-    seed()
+    seed(show_passkey_offer=opts.show_passkey_offer)
 
     threading.Thread(target=claude(opts.port + 3).serve_forever, daemon=True).start()
     web_port, mcp_port = opts.port + 1, opts.port + 2

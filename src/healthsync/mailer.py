@@ -46,9 +46,31 @@ def invite_text(link: str, inviter: str, days: int) -> str:
     )
 
 
-def reset_text(link: str, hours: int) -> str:
+def reset_text(link: str, life: str) -> str:
     return (
         "Someone asked to reset the password for your healthsync account.\n\n"
-        f"Choose a new password here (the link works once, for {hours} hours):\n{link}\n\n"
+        f"Choose a new password here (the link works once, for {life}):\n{link}\n\n"
         "If this was not you, ignore this email. Your password has not changed.\n"
     )
+
+
+_NOT_YOU = "If this was not you, reply to this email or contact the person who invited you.\n"
+
+
+def passkey_added_text(name: str) -> str:
+    return f"A passkey named {name} was added to your healthsync account. You can now sign in with it.\n\n{_NOT_YOU}"
+
+
+def passkey_removed_text(name: str) -> str:
+    return f"The passkey named {name} was removed from your healthsync account.\n\n{_NOT_YOU}"
+
+
+def reset_used_text() -> str:
+    return (
+        "A reset link for your healthsync account was used. Every other browser and your Claude "
+        "connection were signed out, and your passkeys were kept.\n\n" + _NOT_YOU
+    )
+
+
+def admin_changed_text(change: str, admin: str) -> str:
+    return f"{admin} {change} on your healthsync account. Your other browsers were signed out.\n\n{_NOT_YOU}"

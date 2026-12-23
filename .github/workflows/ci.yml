@@ -56,3 +56,48 @@ jobs:
       - run: npm run format:check
       - run: npm test -- --ci
       - run: npx expo export --platform web
+
+  # Passkeys in a real browser engine: Chromium's virtual authenticator against a whole server with
+  # made-up data (tests/browser). It runs only when the server, its pages or the test change.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check what changed
+        id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          paths='^(src/|tests/browser/|apps/app/scripts/android-e2e/server\.py|deploy/Caddyfile|pyproject\.toml|\.github/workflows/ci\.yml)'
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only "$BASE" HEAD | grep -qE "$paths"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changed.outputs.run == 'true'
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            tests/browser/requirements.txt
+      - if: steps.changed.outputs.run == 'true'
+        run: pip install -e ".[dev]" -r tests/browser/requirements.txt
+      - if: steps.changed.outputs.run == 'true'
+        run: python -m playwright install --with-deps --only-shell chromium
+      - if: steps.changed.outputs.run == 'true'
+        run: pytest tests/browser -q
+        env:
+          BROWSER_ARTIFACTS: ${{ runner.temp }}/browser-artifacts
+      - if: failure() && steps.changed.outputs.run == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-test
+          path: ${{ runner.temp }}/browser-artifacts
+          retention-days: 7
