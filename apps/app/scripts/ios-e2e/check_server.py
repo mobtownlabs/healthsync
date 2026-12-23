@@ -16,6 +16,7 @@ proof holds.
 """
 
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -62,22 +63,17 @@ def passkey_rows(folder: Path) -> tuple[int, int]:
 
 
 def logged_steps(maestro_output: Path) -> list[str]:
-    """The PASSKEY-STEP lines the flow logged, in order, from Maestro's commands.json files."""
+    """The PASSKEY-STEP lines the flow logged, in order. Maestro keeps no console output in
+    commands.json (logMessages stays empty, run 51242176996), so a step is an evalScript command
+    that ran (COMPLETED) and whose script holds 'PASSKEY-STEP ...'."""
     found: list[str] = []
-
-    def walk(value: object) -> None:
-        if isinstance(value, str) and value.startswith("PASSKEY-STEP ") and value not in found:
-            found.append(value)
-        elif isinstance(value, dict):
-            for v in value.values():
-                walk(v)
-        elif isinstance(value, list):
-            for v in value:
-                walk(v)
-
     for path in sorted(maestro_output.rglob("commands.json")):
-        walk(json.loads(path.read_text()))
-    return [line.removeprefix("PASSKEY-STEP ") for line in found]
+        for entry in json.loads(path.read_text()):
+            script = (entry.get("command", {}).get("evalScriptCommand") or {}).get("scriptString", "")
+            match = re.search(r"'PASSKEY-STEP ([^']*)'", script)
+            if match and entry.get("metadata", {}).get("status") == "COMPLETED":
+                found.append(match.group(1))
+    return found
 
 
 def passkeys_branch(flow_status: int, steps: list[str], rows: tuple[int, int]) -> tuple[str, str]:

@@ -104,32 +104,67 @@ appId: ai.greenmountainsystems.healthsync
     text: 'Add a passkey'
     below: 'Name, so you can tell your passkeys apart.*'
 
-# Apple's sheet asks to save a passkey (Continue), then Face ID, which run.sh answers. Or the page
-# says why not. The page gives up by itself after 60 seconds.
+# Apple's sheet asks to save a passkey ("Save a passkey?", "Add Passkey"), then Face ID, which
+# run.sh answers. Or the page says why not. The page gives up by itself after 60 seconds. Any sign of
+# the sheet counts as reaching Apple's passkey screen, the smaller proof.
 - extendedWaitUntil:
-    visible: '(Continue|Passkey added\.|That passkey could not be added\. Try again\.|The passkey request was cancelled or timed out\. Try again\.|Confirm it is you first\.|This page expired\..*)'
+    visible: '(Save a passkey\?|Add Passkey|AuthenticationServicesUI|Passkey added\.|That passkey could not be added\. Try again\.|The passkey request was cancelled or timed out\. Try again\.|Confirm it is you first\.|This page expired\..*)'
     timeout: 75000
     optional: true
 - takeScreenshot: pk-05-after-add-tap
 - runFlow:
     when:
-      visible: 'Continue'
+      visible: '(Save a passkey\?|Add Passkey|AuthenticationServicesUI)'
     commands:
       - evalScript: ${output.add = 'sheet'}
       - evalScript: ${console.log('PASSKEY-STEP add=sheet (Apple asked to save a passkey)')}
-      - tapOn: 'Continue'
+      - runFlow: passkey-sheet.yaml
       - extendedWaitUntil:
           visible: '(Passkey added\.|That passkey could not be added\. Try again\.|The passkey request was cancelled or timed out\. Try again\.|Confirm it is you first\.|This page expired\..*)'
           timeout: 75000
           optional: true
-      - takeScreenshot: pk-06-after-continue
+      - takeScreenshot: pk-06-after-add-passkey
+# A sheet still up (Face ID not answered, say) would cover the page, so it is closed, and the page
+# then says the request was cancelled.
 - runFlow:
     when:
-      visible: '(That passkey could not be added\. Try again\.|The passkey request was cancelled or timed out\. Try again\.|Confirm it is you first\.|This page expired\..*)'
+      visible:
+        id: 'ASAuthorizationControllerContinueButton'
+    commands:
+      - takeScreenshot: pk-06-sheet-still-up
+      - evalScript: ${console.log('PASSKEY-STEP add-sheet=still up, closed')}
+      - tapOn: 'close'
+      - extendedWaitUntil:
+          visible: '(That passkey could not be added\. Try again\.|The passkey request was cancelled or timed out\. Try again\.|Confirm it is you first\.|This page expired\..*)'
+          timeout: 30000
+          optional: true
+- runFlow:
+    when:
+      visible: 'That passkey could not be added\. Try again\.'
     commands:
       - evalScript: ${output.add = output.add || 'error'}
-      - copyTextFrom: '(That passkey could not be added\. Try again\.|The passkey request was cancelled or timed out\. Try again\.|Confirm it is you first\.|This page expired\..*)'
-      - evalScript: ${console.log('PASSKEY-STEP add-error=' + maestro.copiedText)}
+      - evalScript: ${console.log('PASSKEY-STEP add-error=could not be added (the page said so)')}
+      - takeScreenshot: pk-07-page-error
+- runFlow:
+    when:
+      visible: 'The passkey request was cancelled or timed out\. Try again\.'
+    commands:
+      - evalScript: ${output.add = output.add || 'error'}
+      - evalScript: ${console.log('PASSKEY-STEP add-error=cancelled or timed out (the page said so)')}
+      - takeScreenshot: pk-07-page-error
+- runFlow:
+    when:
+      visible: 'Confirm it is you first\.'
+    commands:
+      - evalScript: ${output.add = output.add || 'error'}
+      - evalScript: ${console.log('PASSKEY-STEP add-error=confirm it is you first (the page said so)')}
+      - takeScreenshot: pk-07-page-error
+- runFlow:
+    when:
+      visible: 'This page expired\..*'
+    commands:
+      - evalScript: ${output.add = output.add || 'error'}
+      - evalScript: ${console.log('PASSKEY-STEP add-error=page expired (the page said so)')}
       - takeScreenshot: pk-07-page-error
 - runFlow:
     when:
@@ -183,23 +218,23 @@ appId: ai.greenmountainsystems.healthsync
 - takeScreenshot: pk-09-sign-in-page
 - evalScript: ${console.log('PASSKEY-STEP signin-offer=ok (the sign-in page offers Sign in with a passkey)')}
 
-# With the passkey made above, sign in with it. Apple's sheet offers the passkey (Continue), then
-# Face ID. Here a failure fails the run, because the passkey exists.
+# With the passkey made above, sign in with it. Apple's sheet offers the passkey, then Face ID.
+# Here a failure fails the run, because the passkey exists.
 - runFlow:
     when:
       true: ${output.added}
     commands:
       - tapOn: 'Sign in with a passkey'
       - extendedWaitUntil:
-          visible: '(Continue|Hello, Testy|That passkey did not work\..*|The passkey request was cancelled or timed out\. Try again\.)'
+          visible: '(AuthenticationServicesUI|Hello, Testy|That passkey did not work\..*|The passkey request was cancelled or timed out\. Try again\.)'
           timeout: 75000
       - takeScreenshot: pk-10-after-passkey-sign-in-tap
       - runFlow:
           when:
-            visible: 'Continue'
+            visible: 'AuthenticationServicesUI'
           commands:
             - evalScript: ${console.log('PASSKEY-STEP signin=sheet (Apple offered the passkey)')}
-            - tapOn: 'Continue'
+            - runFlow: passkey-sheet.yaml
       - extendedWaitUntil:
           visible: 'Hello, Testy'
           timeout: 180000
