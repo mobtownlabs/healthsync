@@ -73,7 +73,7 @@ are keyed to their account. The data is personal health information, so treat it
   - Timers live in `systemd/`.
 - `infra/`: AWS CDK (TypeScript). It creates the VPC, instance, Elastic IP, S3 bucket, SSM parameters and the GitHub OIDC deploy role.
 - `.github/workflows/`:
-  - `ci.yml` runs ruff, pytest, tsc and cdk synth.
+  - `ci.yml` runs ruff, pytest, tsc and cdk synth. Its `browser` job runs `tests/browser`, passkeys in Chromium with its virtual authenticator against a whole server with made-up data, when the server, its pages or that test change. To run it locally, `pip install -r tests/browser/requirements.txt`, then `python -m playwright install chromium` (or set `PLAYWRIGHT_BROWSERS_PATH` to a folder that already holds Chromium), then `pytest tests/browser -q`. The normal suite skips it when Playwright is not installed.
   - `android.yml` builds the Android app and tests it on an emulator when a pull request changes the app.
   - `ios.yml` builds the app for the iPhone simulator (no EAS or signing) and, with Maestro, signs in and connects Apple Health when a pull request changes the app (`apps/app/scripts/ios-e2e/`).
   - `deploy.yml` runs on green CI on main: it uploads a tarball to S3, then SSM Run Command runs `remote-deploy.sh`.
