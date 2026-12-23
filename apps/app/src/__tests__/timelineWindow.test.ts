@@ -5,6 +5,7 @@ import {
   clampWindow,
   fetchWindow,
   needsFetch,
+  overviewWindow,
   panWindow,
   rangeWindow,
   startRange,
@@ -114,5 +115,30 @@ describe('timeline window', () => {
     expect(startRange('sleep', 'today')).toBe('7d');
     expect(startRange('sleep', '3d')).toBe('7d');
     expect(startRange('sleep', '7d')).toBe('7d');
+  });
+
+  it('gives the overview strip the next range up, so the box never fills it', () => {
+    const span = (w: { start: number; end: number }) => w.end - w.start;
+    expect(span(overviewWindow(rangeWindow('6h', NOW), NOW))).toBe(RANGE_MS['24h']);
+    expect(span(overviewWindow(rangeWindow('24h', NOW), NOW))).toBe(RANGE_MS['3d']);
+    expect(span(overviewWindow(rangeWindow('3d', NOW), NOW))).toBe(RANGE_MS['7d']);
+    expect(span(overviewWindow(rangeWindow('7d', NOW), NOW))).toBe(RANGE_MS['30d']);
+    // At now the strip ends at now, with the box at its right.
+    expect(overviewWindow(rangeWindow('3d', NOW), NOW)).toEqual({
+      start: NOW - 7 * DAY_MS,
+      end: NOW,
+    });
+    // Moved back in time, the box sits in the middle and the strip never passes now.
+    const back = { start: NOW - 10 * DAY_MS, end: NOW - 7 * DAY_MS };
+    expect(overviewWindow(back, NOW)).toEqual({ start: NOW - 12 * DAY_MS, end: NOW - 5 * DAY_MS });
+    const near = { start: NOW - 4 * DAY_MS, end: NOW - DAY_MS };
+    expect(overviewWindow(near, NOW)).toEqual({ start: NOW - 7 * DAY_MS, end: NOW });
+    // A view of 30 days or more is the widest the server answers, so the strip matches it.
+    const wide = overviewWindow(rangeWindow('30d', NOW), NOW);
+    expect(wide.end).toBe(NOW);
+    expect(wide.start).toBeLessThanOrEqual(NOW - 30 * DAY_MS);
+    expect(Math.floor(wide.end / DAY_MS) - Math.floor(wide.start / DAY_MS) + 1).toBeLessThanOrEqual(
+      31,
+    );
   });
 });

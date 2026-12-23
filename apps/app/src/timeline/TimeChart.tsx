@@ -419,7 +419,7 @@ function GlucosePanel({
           bottom={bottom}
           items={sleep}
           color={palette.sleep}
-          opacity={0.14}
+          opacity={palette.layers.sleep}
           prefix="sleep-band"
           labels
           palette={palette}
@@ -430,7 +430,7 @@ function GlucosePanel({
           bottom={bottom}
           items={workouts}
           color={palette.workout}
-          opacity={0.2}
+          opacity={palette.layers.workout}
           prefix="workout-band"
           labels
           palette={palette}
@@ -591,7 +591,7 @@ function StepsPanel({
           bottom={bottom}
           items={workouts}
           color={palette.workout}
-          opacity={0.2}
+          opacity={palette.layers.workout}
           prefix="workout-steps"
           labels={axis}
           palette={palette}
@@ -724,7 +724,7 @@ function HeartRatePanel({
         bottom={bottom}
         items={bands.workouts}
         color={palette.workout}
-        opacity={0.2}
+        opacity={palette.layers.workout}
         prefix="workout-heart"
         labels={false}
         palette={palette}
@@ -743,7 +743,7 @@ function HeartRatePanel({
   );
 }
 
-/** The whole loaded period, small, with a box around the part the chart shows. */
+/** A wider period than the chart, small, with a box around the part the chart shows. */
 function Overview({
   f,
   data,
@@ -774,7 +774,7 @@ function Overview({
     <View
       accessible
       accessibilityRole="image"
-      accessibilityLabel="The loaded period, with a box around the part the chart shows"
+      accessibilityLabel="A wider view, with a box around the part the chart shows"
       testID="timeline-overview"
     >
       <Svg width={f.left + f.plotW + f.right} height={H}>
@@ -845,7 +845,7 @@ export function TimeChart({
   onWindowChange,
   now,
   width,
-  loaded,
+  overview,
   selectedMeal = null,
   onSelectMeal = () => undefined,
 }: {
@@ -855,8 +855,8 @@ export function TimeChart({
   onWindowChange: (w: Win) => void;
   now: number;
   width: number;
-  /** The span `data` covers, for the overview strip. */
-  loaded: Win;
+  /** The overview strip's span and its data, a wider view than `win`. */
+  overview: { win: Win; data: Timeline };
   selectedMeal?: number | null;
   onSelectMeal?: (id: number) => void;
 }) {
@@ -917,9 +917,14 @@ export function TimeChart({
         </View>
       </GestureDetector>
       <AppText variant="caption" tone="secondary">
-        The loaded period, the box is the part shown above
+        A wider view, the box is the part shown above
       </AppText>
-      <Overview f={f} data={data} loaded={loaded} kind={glucose ? 'glucose' : 'steps'} />
+      <Overview
+        f={f}
+        data={overview.data}
+        loaded={overview.win}
+        kind={glucose ? 'glucose' : 'steps'}
+      />
       <Legend items={legendItems(layers, palette)} testID="timeline-legend" />
     </View>
   );

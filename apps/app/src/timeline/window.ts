@@ -54,15 +54,42 @@ function earliestStart(end: number): number {
   return (Math.floor(end / DAY_MS) - (MAX_DAYS_TOUCHED - 1)) * DAY_MS;
 }
 
+const ORDER: Range[] = ['6h', '24h', '3d', '7d', '30d'];
+
+/**
+ * The span of the overview strip under the chart: the next range wider than the view (24 hours for
+ * 6, 3 days for 24 hours, 7 for 3, 30 for 7), with the view in the middle, shifted so it never passes
+ * now. A view of 30 days or more gets a strip of its own width, the widest the server answers.
+ */
+export function overviewWindow(w: Win, now: number): Win {
+  const width = w.end - w.start;
+  const next = ORDER.find((r) => RANGE_MS[r] > width);
+  const span = next ? RANGE_MS[next] : width;
+  const end = Math.min(now, w.end + (span - width) / 2);
+  return { start: Math.max(end - span, earliestStart(end)), end };
+}
+
 /**
  * What to ask the server for: the visible window plus one width each side, never past now and never
- * over 31 calendar days. A raw view stays within 3 days, so the answer stays raw.
+ * over 31 calendar days, widened to cover the overview strip when that keeps the answer's resolution.
+ * A raw view stays within 3 days, so the answer stays raw.
  */
 export function fetchWindow(w: Win, now: number): Win {
   const width = w.end - w.start;
   const margin = width <= RAW_MAX ? Math.min(width, (RAW_MAX - width) / 2) : width;
   const end = Math.min(w.end + margin, now);
-  return { start: Math.max(w.start - margin, earliestStart(end)), end };
+  const near = { start: Math.max(w.start - margin, earliestStart(end)), end };
+  const strip = overviewWindow(w, now);
+  const both = { start: Math.min(near.start, strip.start), end: Math.max(near.end, strip.end) };
+  if (resolutionFor(both) !== resolutionFor(w)) return near;
+  if (Math.floor(both.end / DAY_MS) - Math.floor(both.start / DAY_MS) + 1 > MAX_DAYS_TOUCHED)
+    return near;
+  return both;
+}
+
+/** True when `outer` holds all of `inner`. */
+export function covers(outer: Win, inner: Win): boolean {
+  return outer.start <= inner.start && outer.end >= inner.end;
 }
 
 export function resolutionFor(w: Win): Resolution {
