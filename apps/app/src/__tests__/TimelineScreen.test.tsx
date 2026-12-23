@@ -183,10 +183,22 @@ describe('TimelineScreen', () => {
     expect(await screen.findByRole('tab', { name: '24 h', selected: true })).toBeTruthy();
     await screen.findByTestId('timeline-glucose');
     expect(requested).toHaveLength(1);
-    // The visible 24 hours plus one more before; nothing after now.
-    expect(requested[0]!.searchParams.get('start')).toBe('2026-12-19T13:40');
+    // The visible 24 hours plus the 3 days the overview strip shows; nothing after now.
+    expect(requested[0]!.searchParams.get('start')).toBe('2026-12-18T13:40');
     expect(requested[0]!.searchParams.get('end')).toBe('2026-12-21T13:40');
     expect(screen.getByRole('header', { name: 'Glucose' })).toBeTruthy();
+  });
+
+  it('opened from 3 days, the overview strip shows the last 7 days', async () => {
+    await renderTimeline('glucose', '3d');
+    await screen.findByTestId('timeline-glucose');
+    await settle();
+    // Every reading for the 3 days, then hourly figures for the strip's 7 days.
+    expect(requested).toHaveLength(2);
+    expect(requested[0]!.searchParams.get('start')).toBe('2026-12-18T13:40');
+    expect(requested[1]!.searchParams.get('start')).toBe('2026-12-14T13:40');
+    expect(requested[1]!.searchParams.get('end')).toBe('2026-12-21T13:40');
+    expect(screen.getByText('A wider view, the box is the part shown above')).toBeTruthy();
   });
 
   it('opens a Week card on 7 days', async () => {
@@ -211,7 +223,7 @@ describe('TimelineScreen', () => {
     await fireEvent.press(screen.getByRole('tab', { name: '7 days' }));
     await settle();
     expect(requested).toHaveLength(2);
-    expect(requested[1]!.searchParams.get('start')).toBe('2026-12-07T13:40');
+    expect(requested[1]!.searchParams.get('start')).toBe('2026-11-21T13:40');
     expect(await screen.findByText(/to now, hourly averages/)).toBeTruthy();
   });
 

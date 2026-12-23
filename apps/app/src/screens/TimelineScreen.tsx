@@ -20,9 +20,11 @@ import { caption, clock, hoursText, parseLocal, when } from '@/timeline/format';
 import { SleepNights, sourceName } from '@/timeline/SleepNights';
 import { grouped, TimeChart, type Layer } from '@/timeline/TimeChart';
 import {
+  covers,
   fetchWindow,
   needsFetch,
   nowLocal,
+  overviewWindow,
   rangeWindow,
   resolutionFor,
   startRange,
@@ -165,6 +167,36 @@ function TimelineView({
     return () => clearTimeout(timer);
   }, [win, now, loaded, load]);
 
+  // The overview strip shows the next range up. Usually the loaded data covers it; a raw view of
+  // about 3 days cannot also carry 7 days, so the strip then gets its own hourly answer.
+  const strip = useMemo(() => overviewWindow(win, now), [win, now]);
+  const [stripLoaded, setStripLoaded] = useState<Loaded | null>(null);
+  const stripRequest = useRef(0);
+  const stripCovered =
+    covers(fetchWindow(win, now), strip) ||
+    (stripLoaded !== null && covers(stripLoaded.win, strip));
+  useEffect(() => {
+    if (card === 'sleep' || !loaded || stripCovered) return;
+    const id = ++stripRequest.current;
+    const timer = setTimeout(() => {
+      unwrap(
+        api.GET('/api/v1/timeline', {
+          params: { query: { start: toLocalIso(strip.start), end: toLocalIso(strip.end) } },
+        }),
+      ).then(
+        (answer) => {
+          if (id === stripRequest.current) setStripLoaded({ win: strip, data: answer as Timeline });
+        },
+        () => undefined, // the strip falls back to the loaded period
+      );
+    }, DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [api, card, loaded, strip, stripCovered]);
+  const overview =
+    loaded && !covers(loaded.win, strip) && stripLoaded && covers(stripLoaded.win, strip)
+      ? stripLoaded
+      : loaded;
+
   const pick = (r: Range) => {
     const at = fixedNow ?? nowLocal() + gap;
     setNow(at);
@@ -259,7 +291,7 @@ function TimelineView({
                 layers={layers}
                 now={now}
                 width={width}
-                loaded={loaded.win}
+                overview={overview ?? loaded}
                 onWindowChange={onWindowChange}
                 selectedMeal={meal}
                 onSelectMeal={setMeal}
