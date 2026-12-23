@@ -566,6 +566,45 @@
         }
       }
     },
+    "/api/v1/passkeys/session": {
+      "post": {
+        "operationId": "passkeys_session",
+        "summary": "A short link to the Passkeys page",
+        "tags": [
+          "Account"
+        ],
+        "description": "A single-use link for this account, valid for two minutes, that opens the website's Passkeys page in the app's browser sheet. It starts a web session that reaches only the Passkeys page and ends after 15 minutes. The page's Back to the app link opens healthsync://passkeys/done.",
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeysLink"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/invites/{token}": {
       "get": {
         "operationId": "invite",
@@ -4825,7 +4864,7 @@
         "tags": [
           "Admin"
         ],
-        "description": "Emailed when mail is set up; otherwise `link` is shown once to copy. Works once, for 24 hours.",
+        "description": "Emailed when mail is set up; otherwise `link` is shown once to copy. Works once, for 1 hour when emailed and 24 hours when shown to copy.",
         "parameters": [
           {
             "name": "user_id",
@@ -4850,6 +4889,124 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LinkOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admins only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{user_id}/passkeys/remove": {
+      "post": {
+        "operationId": "admin_remove_passkeys",
+        "summary": "Remove all of an account's passkeys",
+        "tags": [
+          "Admin"
+        ],
+        "description": "For someone locked out. Turns their password sign-in on, signs their browsers out and emails them. Their passkeys are never shown.",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admins only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{user_id}/password-signin": {
+      "post": {
+        "operationId": "admin_password_signin",
+        "summary": "Turn an account's password sign-in back on",
+        "tags": [
+          "Admin"
+        ],
+        "description": "Their passkeys stay. Signs their browsers out and emails them.",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
                 }
               }
             }
@@ -5248,7 +5405,7 @@
             "type": "string"
           },
           "action": {
-            "description": "role, dormant, reactivated, deleted or reset link",
+            "description": "role, dormant, reactivated, deleted, reset link, passkeys removed or password sign-in on",
             "title": "Action",
             "type": "string"
           },
@@ -5548,6 +5705,16 @@
             "description": "Only owners change roles, and not their own",
             "title": "Can Change Role",
             "type": "boolean"
+          },
+          "passkeys": {
+            "description": "How many passkeys the account has. Only the count is shown",
+            "title": "Passkeys",
+            "type": "integer"
+          },
+          "password_signin": {
+            "description": "False when the person turned password sign-in off",
+            "title": "Password Signin",
+            "type": "boolean"
           }
         },
         "required": [
@@ -5560,7 +5727,9 @@
           "disabled_at",
           "created_at",
           "can_manage",
-          "can_change_role"
+          "can_change_role",
+          "passkeys",
+          "password_signin"
         ],
         "title": "AdminUser",
         "type": "object"
@@ -9187,6 +9356,26 @@
           "state"
         ],
         "title": "OuraFinish",
+        "type": "object"
+      },
+      "PasskeysLink": {
+        "properties": {
+          "url": {
+            "description": "Open it at once in the browser sheet the app signs in with. It works once",
+            "title": "Url",
+            "type": "string"
+          },
+          "expires_in": {
+            "description": "Seconds until the link stops working",
+            "title": "Expires In",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "url",
+          "expires_in"
+        ],
+        "title": "PasskeysLink",
         "type": "object"
       },
       "PasswordChange": {

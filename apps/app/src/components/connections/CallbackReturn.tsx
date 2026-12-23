@@ -12,12 +12,13 @@ export function callbackHref(setupDone: boolean | undefined): Href {
 /**
  * The Oura and Strava callbacks. The connect card's auth session already has the code, so when the
  * system also opens the link, return to where the person was: the walkthrough or Connections.
+ * `fallback` names another place to land when there is nothing to go back to (Profile, for Passkeys).
  */
-export function CallbackReturn() {
+export function CallbackReturn({ fallback }: { fallback?: Href } = {}) {
   const { me } = useAuth();
   const back = useCanGoBack();
   useEffect(() => {
     if (back) router.back();
   }, [back]);
-  return back ? null : <Redirect href={callbackHref(me?.setup_done)} />;
+  return back ? null : <Redirect href={fallback ?? callbackHref(me?.setup_done)} />;
 }

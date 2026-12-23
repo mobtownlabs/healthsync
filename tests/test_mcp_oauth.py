@@ -29,6 +29,10 @@ def client(db, monkeypatch):
     from healthsync.security import throttle
 
     throttle.failures.clear()
+    # These tests cover the password path; the passkey offer it can show has its own tests (test_mcp_passkeys.py).
+    from healthsync import accounts
+
+    accounts.hide_passkey_offer(1)
     app = build_server().streamable_http_app(host="0.0.0.0")
     with TestClient(app, base_url="https://health.test") as c:
         yield c
@@ -183,3 +187,33 @@ def test_readonly_sql_guard(db):
     assert "error" in run_readonly_sql("select 1; drop table x")
     assert "error" in run_readonly_sql("select * from oauth_grants")
     assert run_readonly_sql("select 1 as one")["rows"] == [{"one": 1}]
+
+
+def test_a_request_completes_once_even_when_two_race(client):
+    """Two completions of one sign-in request at the same moment: only the one whose delete removed
+    the pending request gets a code."""
+    import asyncio
+
+    from mcp.server.auth.provider import AuthorizeError
+
+    from healthsync.mcp_server import oauth
+
+    client_id = _register(client)
+    provider = oauth.OwnerOAuthProvider()
+    info = asyncio.run(provider.get_client(client_id))
+    from mcp.server.auth.provider import AuthorizationParams
+
+    params = AuthorizationParams(state="s", scopes=["health"], code_challenge="x" * 43, redirect_uri=REDIRECT,
+                                 redirect_uri_provided_explicitly=True, resource="https://health.test/mcp")
+    login = asyncio.run(provider.authorize(info, params))
+    request_id = urllib.parse.parse_qs(urllib.parse.urlparse(login).query)["request"][0]
+    seen = oauth._get("pending", request_id)
+    assert provider.complete_authorization(request_id, 1).startswith(REDIRECT)
+    # The second caller read the pending row before the first one deleted it.
+    real_get = oauth._get
+    oauth._get = lambda kind, secret: seen if kind == "pending" else real_get(kind, secret)
+    try:
+        with pytest.raises(AuthorizeError):
+            provider.complete_authorization(request_id, 1)
+    finally:
+        oauth._get = real_get

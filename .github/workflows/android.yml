@@ -3,7 +3,7 @@ name: Android
 # Builds the app the way it ships (a release build) and uses it on an Android emulator. The unit
 # tests replace the phone's native parts, so only this finds a build that cannot start, or that
 # breaks after sign-in. The second test signs in to a real healthsync server that runs here with
-# made-up data (apps/app/scripts/android-e2e). Artifacts and logs are public.
+# made-up data (apps/app/scripts/android-e2e), and the third tries passkeys there. Artifacts and logs are public.
 on:
   pull_request:
     paths: ["apps/app/**", ".github/workflows/android.yml"]
@@ -18,7 +18,7 @@ concurrency:
 jobs:
   launch:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: apps/app
@@ -91,7 +91,9 @@ jobs:
           disable-animations: true
           script: |
             ./scripts/android-launch-test.sh "$APK"
-            python scripts/android-e2e/signed_in_test.py "$APK" health-writer.apk
+            # The passkeys test runs even when the signed-in test fails, so each run shows both.
+            # It prints one BRANCH line saying how far it got and what that proves (see the app's README).
+            python scripts/android-e2e/signed_in_test.py "$APK" health-writer.apk; signed_in=$?; python scripts/android-e2e/passkeys_test.py "$APK"; passkeys=$?; exit $((signed_in || passkeys))
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -99,4 +101,5 @@ jobs:
           path: |
             apps/app/launch-test
             apps/app/signed-in-test
+            apps/app/passkeys-test
           if-no-files-found: ignore

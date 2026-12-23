@@ -39,6 +39,9 @@ def _free_port() -> int:
 def base(db, tmp_path, monkeypatch):
     """The script, running as a person would start it, on a made-up account."""
     monkeypatch.delenv("HEALTHSYNC_PUBLIC_URL")
+    from healthsync import accounts
+
+    accounts.hide_passkey_offer(1)  # so the password sign-in goes straight back to the app
     port = _free_port()
     log = (tmp_path / "log").open("w+")
     proc = subprocess.Popen([sys.executable, str(SCRIPT), "--port", str(port)], cwd=tmp_path, stdout=log, stderr=log)

@@ -100,14 +100,22 @@ CI runs all of these in the `app` job.
 
 ### On an Android emulator
 
-The unit tests replace the phone's native parts, so the Android workflow (`.github/workflows/android.yml`) builds a release APK on every pull request that changes the app and runs two tests on an Android 15 emulator.
+The unit tests replace the phone's native parts, so the Android workflow (`.github/workflows/android.yml`) builds a release APK on every pull request that changes the app and runs three tests on an Android 15 emulator.
 
 - `scripts/android-launch-test.sh` opens the app, leaves it, reopens it and opens the Health Connect privacy screen.
 - `scripts/android-e2e/signed_in_test.py` signs in through the Chrome tab and uses the app against a real server with made-up data. It reads every screen, logs a dose with the date and time pickers, turns on reminders, connects Health Connect, shares the readout as a PDF, restarts and signs out. `server.py` runs the server, joined on one port like Caddy does. `health-writer/` is a tiny app that puts test records in Health Connect. `phone.py` reads the screen and taps.
+- `scripts/android-e2e/passkeys_test.py` tries passkeys on the same emulator, after the signed-in test. See below.
 
 The test build differs from the one that ships in one way. `HEALTHSYNC_ALLOW_HTTP_FOR_TESTS=1` lets it use plain http to reach the server on the same machine. A normal build never sets it and an EAS build refuses it.
 
 When a step fails the other steps still run. The run's `android-test` artifact has a screenshot and the screen's XML for each step, logcat for each failure, and the server's log. The artifact is public, so use made-up data only. Screens are matched on visible text, so changing a title or a button's text may need a change in `signed_in_test.py`. Every `ErrorBanner` has the testID `error-banner`, and the test fails on any screen that shows one.
+
+The emulator has no Google account and no screen lock, and Chrome on Android saves passkeys through Credential Manager and Google Password Manager, which need both. So the passkeys test tries the strongest proof it can and says which one it reached, in a line starting `BRANCH`.
+
+- `full`. Chrome's DevTools socket is forwarded with adb, and the Custom Tab's page is given Chrome's virtual authenticator, which stands in for Credential Manager and the fingerprint. The test opens the Passkeys page from Profile, confirms with the password, adds a passkey, goes Back to the app, signs out and signs in again with that passkey on `/mcp-login`. The server must then hold one passkey, marked used. This proves the app's browser sheet, both pages and the server on Android Chrome.
+- `fallback`, when DevTools or the virtual authenticator cannot be used there. With Chrome's data cleared first, so no website session is left over, Manage passkeys opens the Passkeys page in the Custom Tab in the session the app's short link starts (it says "Signed in as" the test account "for this page only"). Add a passkey shows (the page shows it only where WebAuthn is available) and reaches Chrome's passkey screen or the page's cancelled message ("Try again") without a crash. "Confirm it is you first." or "This page expired." there fails the test, because they mean the flow broke. Then Back to the app returns to Profile, and `/mcp-login` offers Sign in with a passkey. The line says why the full proof was not possible.
+
+The test fails when even the fallback is not proven. Either way, a real passkey in Google Password Manager, made and used with a fingerprint, is proven only on the owner's phone, through Play internal testing. The `passkeys-test` folder of the artifact has a screenshot and the screen's XML at each step, `outcome.json` (every step and what it found), `cdp.jsonl` (every DevTools message and its answer, with private keys left out), logcat with a passkey excerpt, and the server's log.
 
 With an emulator or a test phone attached, from this folder (it uninstalls healthsync from the phone first):
 
@@ -115,6 +123,7 @@ With an emulator or a test phone attached, from this folder (it uninstalls healt
 pip install -e "../..[dev]" -r scripts/android-e2e/requirements.txt
 scripts/android-e2e/health-writer/build.sh health-writer.apk
 python scripts/android-e2e/signed_in_test.py app-release.apk health-writer.apk
+python scripts/android-e2e/passkeys_test.py app-release.apk
 ```
 
 ### iPhone simulator test
@@ -125,8 +134,18 @@ The iOS workflow (`.github/workflows/ios.yml`) builds a Release app for the iPho
 - `scripts/ios-e2e/run.sh` boots the newest iPhone simulator, starts the same test server as the Android test (`scripts/android-e2e/server.py`, made-up data) and runs the Maestro flow `scripts/ios-e2e/signed-in.yaml`.
 - The flow signs in through the system's sign-in sheet, checks Connections shows Apple Health and not Health Connect, connects Apple Health through Apple's sheet and waits for the first sync.
 - `scripts/ios-e2e/check_server.py` then checks the server has the app's sign-in and a batch from Apple Health. The simulator's Health store is empty, so that first batch is empty, which still marks Apple Health synced.
+- Then `run.sh` enrols Face ID and runs `scripts/ios-e2e/passkeys.yaml`, even when the first flow failed. See below.
 
-The run's `ios-test` artifact has the screenshots, Maestro's output, the server's log and the build log, plus the screen and the app's log when a step fails. It is public, so use made-up data only. The flow matches text, so changing a title or a button it uses needs a change in `signed-in.yaml`.
+Both flows put the keyboard away (`keyboard-away.yaml`) before tapping a field or button, because the keyboard's bar covers the middle of the screen and a tap there lands on the bar.
+
+The simulator has no Apple account, and Face ID has no `simctl` command. `run.sh` enrols it with the BiometricKit notification the simulator's Features menu sends, and sends a matching face every 2 seconds while the passkeys flow runs (Maestro cannot call `xcrun`). The flow tries the strongest proof it can, and `check_server.py` says which one it reached, in a line starting `BRANCH`.
+
+- `full`. Profile's Manage passkeys opens the Passkeys page in the app's private sign-in sheet, the flow confirms with the password, adds a passkey through Apple's passkey sheet and Face ID, goes Back to the app, signs out and signs in again with that passkey on `/mcp-login`. The server must then hold one passkey, marked used. This proves the app's sheet, both pages and the server on iPhone Safari's WebAuthn.
+- `fallback`, when the simulator cannot make a passkey. Manage passkeys opens the Passkeys page for the right account, Add a passkey shows (the page shows it only where WebAuthn is available) and leads to Apple's passkey sheet or the page's error, Back to the app returns to Profile, and `/mcp-login` offers Sign in with a passkey. The line says what Add a passkey led to.
+
+The run fails when even the fallback is not proven. The workflow sets `EXPECT_BRANCH: full`, so in CI it also fails when the flow reaches `fallback`, and says which branch it expected and which it reached. Either way, a real passkey in iCloud Keychain, made and used with Face ID, is proven only on the owner's phone, through TestFlight. The app opens the Passkeys page in a private (ephemeral) sheet, so it does not replace the person's Safari sign-in. The flow notes whether iOS treated the sheet as private (it then does not ask to use "localhost"). Run 51242176996 showed Apple's "Save a passkey?" sheet over the Passkeys page in the private sheet, so WebAuthn reaches the system there, and a `full` run shows a passkey is saved and used from it. `passkey-sheet.yaml` answers Apple's sheet with its main button, found by its id `ASAuthorizationControllerContinueButton`, then by its text, then by where it was in that run, and logs which way worked.
+
+The run's `ios-test` artifact has the screenshots, Maestro's output, the server's log and the build log, plus the screen and the app's log when a step fails. For passkeys it also has `passkeys-outcome.json` (the branch, every `PASSKEY-STEP` line the flow logged and the passkeys on the server), `passkeys-simulator.txt` (the Face ID enrolment commands and their output) and `passkeys-system.log` (what the system logged about passkeys and Face ID). It is public, so use made-up data only. The flows match text, so changing a title or a button they use needs a change in `signed-in.yaml` or `passkeys.yaml`.
 
 On a Mac with Xcode, from this folder, build as the workflow does (`EXPO_PUBLIC_API_URL=http://localhost:8099` and `HEALTHSYNC_ALLOW_HTTP_FOR_TESTS=1`), then
 

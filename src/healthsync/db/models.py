@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from datetime import date, datetime
 from typing import Iterator
 
+import sqlalchemy as sa
 from sqlalchemy import (
     JSON,
     Boolean,
@@ -16,6 +17,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -58,7 +60,14 @@ class User(Base):
     # When the first sign-in setup walkthrough was finished or skipped, and when its Home card was dismissed.
     setup_done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     setup_card_hidden_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-
+    # Passkeys (healthsync.passkeys). When false, the password is refused at sign-in; a passkey or the
+    # emailed reset link is the way in. "Not now" on the passkey offer hides it for 30 days.
+    password_signin: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa.true())
+    passkey_offer_hidden_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The WebAuthn user handle, base64url of 32 random bytes, made on first registration.
+    passkey_handle: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Raised to end every other browser session (a reset, the password switch, admin changes).
+    session_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     @property
     def is_admin(self) -> bool:
         """Owners and admins can open the Admin page."""
@@ -119,6 +128,9 @@ class PasswordReset(Base):
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)
     expires_at: Mapped[float] = mapped_column(Float)
     used: Mapped[bool] = mapped_column(Boolean, default=False)
+    # An admin may have seen the link (it was shown to copy), so it must set a new password and is
+    # never proof that the person is who they say.
+    shown_to_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa.false())
 
 
 class UserOwned:
@@ -324,6 +336,22 @@ class VisitReport(UserOwned, Base):
     source: Mapped[str] = mapped_column(String(16), default="web")  # web, app or mcp
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class Passkey(UserOwned, Base):
+    """One passkey (WebAuthn credential) of a person. Only the public key is kept."""
+
+    __tablename__ = "passkeys"
+    __table_args__ = (UniqueConstraint("user_id", "credential_id", name="uq_passkey_credential"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    credential_id: Mapped[str] = mapped_column(String(1400), index=True)  # base64url, up to 1364 characters
+    public_key: Mapped[bytes] = mapped_column(LargeBinary)
+    sign_count: Mapped[int] = mapped_column(Integer, default=0)
+    transports: Mapped[list] = mapped_column(JSON, default=list)
+    name: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class OAuthClient(Base):

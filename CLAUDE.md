@@ -21,12 +21,14 @@ are keyed to their account. The data is personal health information, so treat it
   - `labs_csv.py`: lab results from a CSV.
 - `src/healthsync/tenancy.py`: who the current user is. Every personal table uses the `UserOwned` mixin; once `install()` runs, ORM queries are filtered to the current user, new rows get their `user_id`, and a query with no user raises `NoUser` (fail closed). Core inserts stamp rows with `owned()`. `current_profile()` gives the user's sex, birth date, height, time zone, medications and drug aliases. `user_token_store()` keeps each user's tokens under `u<id>/`.
 - `src/healthsync/accounts.py`: users, password checks (12 characters minimum) and sign-in, profile updates, invite and password reset tokens (only hashes stored, one use), data export and account deletion. A session stores `password_version`, so changing a password signs out other browsers; a reset also ends Claude sign-ins.
+- `src/healthsync/passkeys.py`: passkeys (WebAuthn) around Duo Labs' `webauthn` library. Options and verification for adding a passkey and signing in, single-use challenges in `oauth_grants` (300 seconds, bound to the website session or the `/mcp-login` request), the `passkeys` table, and `app_link`, the app's single-use two-minute link to the Passkeys page. Removing a passkey is `accounts.remove_passkey`, because it can turn password sign-in back on.
 - `src/healthsync/web/accounts_pages.py`: sign-up from an invite (requires the person's own Anthropic API key), Profile, Forgot password, password reset, and the Admin page.
+- `src/healthsync/web/passkeys_pages.py`: passkey sign-in on `/login`, the offer to add a passkey after a password sign-in, and the Passkeys page (add, rename, remove, and the password sign-in switch). `/passkeys/open/<token>` is the app's link from `POST /api/v1/passkeys/session`. It spends the token, opens a session limited to the Passkeys page for 15 minutes, and redirects to `/passkeys`. Every other page (`login_required`) treats that session as signed out; only `passkeys_login_required` accepts it. Adding a passkey, removing one and turning password sign-in off need a sign-in or confirmation (password or passkey) in the last 10 minutes on that session (`proved_at`); the app's link never counts. Caddy's logs replace the token. The browser side is `web/static/passkeys.js`.
 - `src/healthsync/mailer.py`: invite and reset email through Amazon SES, only when `EMAIL_SENDER` is set; otherwise pages show the link to copy. The CDK stack creates the SES domain identity when the `emailDomain` context is set.
 - `src/healthsync/sql_sandbox.py`: `run_sql`. On Postgres each user gets a schema `hs_u<id>` of views over their rows and a NOLOGIN role `hs_read_u<id>`; queries run read only, as that role, with a 10 second timeout.
 - `src/healthsync/db/models.py`: SQLAlchemy models.
   - Raw provider JSON lives in `raw_records`.
-  - Account tables: `users`, `invites`, `password_resets`.
+  - Account tables: `users`, `invites`, `password_resets`, `passkeys` (public keys only).
   - Typed tables: `glucose_readings`, `health_events`, `medication_doses`, `lab_results`, `blood_pressure`, `phone_samples` (Apple Health and Health Connect, from the app), `uploads`, `sync_state`, and the OAuth tables.
 - `src/healthsync/db/dedupe.py`: the duplicate rules (events, doses, glucose, blood pressure, Garmin weigh-ins). Imports, the phone ingest, migration 0002 and `healthsync dedupe-report` all use it.
 - `src/healthsync/db/migrations/`: Alembic. `healthsync migrate` applies them; a pre-Alembic database is stamped at 0001 first.
@@ -48,6 +50,7 @@ are keyed to their account. The data is personal health information, so treat it
 - `src/healthsync/queries.py`: every read query. `home_highlights` builds the home page tiles (each measure's latest 7 days against the 4 weeks before, judged by direction or by distance to its healthy range); it is part of `dashboard`, which the website and the app share. The MCP tools, the web UI and the API all call it, so add new metrics here first. `dashboard()` is the home page's data. `SOURCE_PRIORITY` says which source wins a measure on a day (Oura, then Garmin, then the phone for sleep, HRV, resting heart rate and SpO2; Garmin, then the phone for steps, VO2 max and weight; Clarity, then the phone for glucose; cuff and manual, then the phone for blood pressure). The daily series pick one source per day with `_prefer` and tag rows with `source`.
 - `src/healthsync/mcp_server/`:
   - `app.py` holds the tools and the `/mcp-login` sign-in page, worded for Claude or for the app depending on the client.
+  - `passkey_login.py` is passkey sign-in on `/mcp-login` and the offer to add a passkey after a password sign-in. The offer keeps the signed-in person under a random single-use offer token, never under the request id in the URL.
   - `oauth.py` is the OAuth 2.1 server for Claude and the app. It allows dynamic registration only for allowlisted redirect URIs and stores hashed codes and tokens. The app is the built-in public client `healthsync-app` (PKCE, redirects from `APP_ALLOWED_REDIRECTS`). Tokens carry their resource. The app's are for `/api/v1` only, Claude's for `/mcp` only. Each sign-in is a session (`family`) kept across refreshes, so signing out ends just that one.
 - `src/healthsync/recent.py`: the recent view on Home (`GET /api/v1/recent`). `recent_view` builds the glucose, sleep, activity and meals cards, each a ladder of today, 3, 7 and 30 days (the usual) with a verdict, from `queries.py` helpers, plus a summary sentence and a sync warning. Now is the person's local time with the zone dropped.
 - `src/healthsync/web/app.py`: Flask UI for uploads, the dose log, connections and status. It uses the same passphrase, plus CSRF on every POST.
@@ -70,7 +73,7 @@ are keyed to their account. The data is personal health information, so treat it
   - Timers live in `systemd/`.
 - `infra/`: AWS CDK (TypeScript). It creates the VPC, instance, Elastic IP, S3 bucket, SSM parameters and the GitHub OIDC deploy role.
 - `.github/workflows/`:
-  - `ci.yml` runs ruff, pytest, tsc and cdk synth.
+  - `ci.yml` runs ruff, pytest, tsc and cdk synth. Its `browser` job runs `tests/browser`, passkeys in Chromium with its virtual authenticator against a whole server with made-up data, when the server, its pages or that test change. To run it locally, `pip install -r tests/browser/requirements.txt`, then `python -m playwright install chromium` (or set `PLAYWRIGHT_BROWSERS_PATH` to a folder that already holds Chromium), then `pytest tests/browser -q`. The normal suite skips it when Playwright is not installed.
   - `android.yml` builds the Android app and tests it on an emulator when a pull request changes the app.
   - `ios.yml` builds the app for the iPhone simulator (no EAS or signing) and, with Maestro, signs in and connects Apple Health when a pull request changes the app (`apps/app/scripts/ios-e2e/`).
   - `deploy.yml` runs on green CI on main: it uploads a tarball to S3, then SSM Run Command runs `remote-deploy.sh`.
@@ -132,7 +135,7 @@ The Expo app (iOS, Android, web) uses `/api/v1`, documented in `docs/api.md`. It
 - Never commit health data or personal details (see the note at the top). `*.csv`, `*.pdf` and `*.sqlite` are gitignored. Keep it that way.
 - Secrets come only from SSM under `/healthsync/config/` and `/healthsync/tokens/`, or from a local `.env`. Never put them in code, tests or logs.
 - Keep both auth paths fail-closed. Sign-in throttling is per email and per IP (`security.throttle`), never global, so one person's guesses cannot lock out others. With an empty `HEALTHSYNC_OWNER_PASSPHRASE_HASH`, no one can sign in.
-- `run_sql` must stay read-only, and it must not be able to read the `oauth_*`, `users`, `invites` or `password_resets` tables, or another user's rows.
+- `run_sql` must stay read-only, and it must not be able to read the `oauth_*`, `users`, `invites`, `password_resets` or `passkeys` tables, or another user's rows.
 - Every new table of personal data uses `UserOwned`, and every unique constraint on it starts with `user_id`. Code that must see every user (migrations, account deletion) wraps itself in `tenancy.unscoped()` and sets `user_id` itself. CLI commands act as the first admin unless `--as email` says otherwise.
 - New MCP tools:
   - Read-only tools get `READ` annotations.

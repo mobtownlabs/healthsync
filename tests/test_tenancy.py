@@ -68,8 +68,9 @@ def test_run_sql_is_limited_to_the_user(two_users):
     out = sql_sandbox.run(engine, 2, "select mg_dl from glucose_readings")
     assert out["rows"] == [{"mg_dl": 202.0}]
     for q in ("select * from users", "select * from oauth_grants", "select * from main.glucose_readings",
-              "select * from sqlite_master", "select * from invites", "delete from glucose_readings"):
+              "select * from sqlite_master", "select * from invites", "select * from passkeys", "delete from glucose_readings"):
         assert "error" in sql_sandbox.run(engine, 2, q), q
+    assert "off limits" in sql_sandbox.run(engine, 2, "select * from passkeys")["error"]
 
 
 def test_token_store_is_per_user(two_users):

@@ -95,7 +95,7 @@ def test_password_reset_ends_other_sessions_and_claude(web):
     other = web.application.test_client()
     _, csrf = _form(other, f"/reset/{token}")
     r = other.post(f"/reset/{token}", data={"csrf": csrf, "password": NEW_PASSWORD, "password2": NEW_PASSWORD})
-    assert r.status_code == 302
+    assert r.status_code == 302 and r.headers["Location"] == "/passkeys?after=reset"
     assert web.get("/").status_code == 302  # the first browser is signed out
     with models.session_scope() as s:
         assert s.query(OAuthGrant).count() == 0  # Claude must sign in again
@@ -267,7 +267,7 @@ def test_dormant_account(web):
     assert accounts.get(member.id).dormant
     assert member_client.get("/profile").status_code == 302  # signed out at once
     r = login(member_client, password=NEW_PASSWORD, email=member.email)
-    assert r.status_code == 200 and b"not active" in r.data
+    assert r.status_code == 200 and b"That email and password do not match." in r.data
     assert accounts.authenticate(member.email, NEW_PASSWORD) is None  # Claude sign-in refused too
     with models.session_scope() as s:
         assert s.query(OAuthGrant).count() == 0
@@ -298,3 +298,318 @@ def test_admin_deletes_account(web):
     with tenancy.unscoped(), models.session_scope() as s:
         assert s.query(GlucoseReading).count() == 0
     assert accounts.recent_events()[0].action == "deleted"
+
+
+def test_reset_signs_in_and_offers_passkey(web):
+    token = accounts.create_reset(1)
+    page, csrf = _form(web, f"/reset/{token}")
+    assert "This signs you out everywhere else, including Claude. Your passkeys are kept." in page.text
+    assert "action value=continue" not in page.text  # password sign-in is on, so only the form
+    assert f"Resetting the password for <strong>{TEST_EMAIL}</strong>" in page.text
+    r = web.post(f"/reset/{token}", data={"csrf": csrf, "password": NEW_PASSWORD, "password2": NEW_PASSWORD})
+    assert r.status_code == 302 and r.headers["Location"] == "/passkeys?after=reset"
+    assert web.get("/").status_code == 200
+    page = web.get("/passkeys?after=reset").text
+    assert "You are signed in. Add a passkey on this device so you can sign in next time." in page
+    assert "You are signed in." not in web.get("/passkeys").text
+
+
+def test_reset_continue_when_password_switched_off(web, monkeypatch):
+    from healthsync import mailer, passkeys
+    from tests.passkey_authenticator import SoftAuthenticator
+
+    sent = []
+    monkeypatch.setattr(mailer, "enabled", lambda: True)
+    monkeypatch.setattr(mailer, "send", lambda to, subject, text: sent.append(subject) or True)
+    auth = SoftAuthenticator()
+    opts = passkeys.registration_options(1, "setup")
+    passkeys.register(1, "setup", opts["ticket"], auth.create(opts), name="Test key")
+    accounts.set_password_signin(1, False)
+    old_hash = accounts.get(1).password_hash
+    sent.clear()
+    token = accounts.create_reset(1)
+    page, csrf = _form(web, f"/reset/{token}")
+    assert "<button name=action value=continue>Continue</button>" in page.text
+    # Without its CSRF field the Continue form would always fail, locking the person out.
+    continue_form = re.search(r"<form method=post>(.*?)</form>", page.text, re.S).group(1)
+    assert f'<input type=hidden name=csrf value="{csrf}">' in continue_form and "value=continue" in continue_form
+    assert f"Resetting the password for <strong>{TEST_EMAIL}</strong>" in page.text
+    assert "Or choose a password, which turns password sign-in back on" in page.text
+    assert page.text.index("value=continue") < page.text.index("Or choose a password")
+    r = web.post(f"/reset/{token}", data={"csrf": csrf, "action": "continue"})
+    assert r.status_code == 302 and r.headers["Location"] == "/passkeys?after=reset"
+    assert web.get("/").status_code == 200
+    user = accounts.get(1)
+    assert user.password_hash == old_hash and not user.password_signin  # password unchanged, still off
+    with tenancy.unscoped():
+        assert passkeys.count(1) == 1  # passkeys kept
+    assert sent == ["Your healthsync reset link was used"]
+    assert web.get(f"/reset/{token}").status_code == 410  # used once
+
+
+def test_reset_password_form_when_switched_off_turns_it_on(web):
+    from healthsync import passkeys
+    from tests.passkey_authenticator import SoftAuthenticator
+
+    opts = passkeys.registration_options(1, "setup")
+    passkeys.register(1, "setup", opts["ticket"], SoftAuthenticator().create(opts), name="Test key")
+    accounts.set_password_signin(1, False)
+    token = accounts.create_reset(1)
+    _, csrf = _form(web, f"/reset/{token}")
+    r = web.post(f"/reset/{token}", data={"csrf": csrf, "password": NEW_PASSWORD, "password2": NEW_PASSWORD})
+    assert r.headers["Location"] == "/passkeys?after=reset"
+    assert web.get("/").status_code == 200
+    assert accounts.get(1).password_signin and accounts.password_sign_in(TEST_EMAIL, NEW_PASSWORD)
+
+
+def _register_options(client):
+    page = client.get("/passkeys").text
+    csrf = re.search(r'name=csrf value="([^"]*)"', page).group(1)
+    return client.post("/passkeys/register/options", headers={"X-CSRF-Token": csrf})
+
+
+def _locked_member():
+    """A member who signs in only with a passkey (made-up rows), password sign-in off."""
+    member = _member()
+    _give_passkeys(member.id, 1, password_signin=False)
+    return member
+
+
+def test_admin_copied_reset_link_must_set_a_password(web):
+    from healthsync import mailer
+
+    assert not mailer.enabled()  # email off, so the admin gets the link to copy
+    member = _locked_member()
+    old_hash = accounts.get(member.id).password_hash
+    sent = accounts.issue_reset_link(1, member.id, lambda t: f"https://example.test/reset/{t}")
+    token = sent["link"].rsplit("/", 1)[1]
+    client = web.application.test_client()
+    page, csrf = _form(client, f"/reset/{token}")
+    assert "value=continue" not in page.text and "<h1>Choose a new password</h1>" in page.text
+    r = client.post(f"/reset/{token}", data={"csrf": csrf, "action": "continue"})
+    assert r.status_code == 200 and "Choose a new password with this link." in r.text
+    assert client.get("/").status_code == 302  # not signed in
+    user = accounts.get(member.id)
+    assert user.password_hash == old_hash and not user.password_signin and accounts.reset_user(token) is not None
+    _, csrf = _form(client, f"/reset/{token}")
+    r = client.post(f"/reset/{token}", data={"csrf": csrf, "password": NEW_PASSWORD, "password2": NEW_PASSWORD})
+    assert r.status_code == 302 and r.headers["Location"] == "/passkeys?after=reset"
+    assert accounts.get(member.id).password_signin  # a new password turns password sign-in on
+    assert client.get("/").status_code == 200
+    with client.session_transaction() as s:
+        assert "proved_at" not in s  # an admin saw this link, so it is not proof
+    assert "Confirm it is you" in client.get("/passkeys").text
+    r = _register_options(client)
+    assert r.status_code == 403 and r.get_json() == {"error": "Confirm it is you first."}
+
+
+def test_admin_link_that_was_emailed_keeps_continue(web, monkeypatch):
+    from healthsync import mailer
+
+    sent = []
+    monkeypatch.setattr(mailer, "enabled", lambda: True)
+    monkeypatch.setattr(mailer, "send", lambda to, subject, text: sent.append(text) or True)
+    member = _locked_member()
+    assert accounts.issue_reset_link(1, member.id, lambda t: f"https://example.test/reset/{t}")["link"] is None
+    token = re.search(r"https://example.test/reset/(\S+)", sent[0]).group(1)
+    client = web.application.test_client()
+    page, csrf = _form(client, f"/reset/{token}")
+    assert "<button name=action value=continue>Continue</button>" in page.text
+    r = client.post(f"/reset/{token}", data={"csrf": csrf, "action": "continue"})
+    assert r.headers["Location"] == "/passkeys?after=reset"
+    assert _register_options(client).status_code == 200  # an emailed link is still proof
+
+
+def test_admin_link_shown_when_email_fails_must_set_a_password(web, monkeypatch):
+    from healthsync import mailer
+
+    monkeypatch.setattr(mailer, "enabled", lambda: True)
+    monkeypatch.setattr(mailer, "send", lambda to, subject, text: False)
+    member = _locked_member()
+    token = accounts.issue_reset_link(1, member.id, lambda t: t)["link"]
+    with pytest.raises(accounts.AccountError, match="Choose a new password"):
+        accounts.redeem_reset_without_password(token)
+
+
+def test_reset_page_escapes_the_email(web):
+    with models.session_scope() as s:  # a made-up address that would be markup if not escaped
+        s.get(models.User, 1).email = "<b>x</b>@example.com"
+    page = web.get(f"/reset/{accounts.create_reset(1)}").text
+    assert "Resetting the password for <strong>&lt;b&gt;x&lt;/b&gt;@example.com</strong>" in page
+
+
+def test_profile_links_to_passkeys(web):
+    login(web)
+    page = web.get("/profile").text
+    assert 'id=passkeys' in page and 'href="/passkeys"' in page
+
+
+# ---------------------------------------------------------------- admin help for someone locked out
+
+
+def _give_passkeys(user_id, n=2, password_signin=True):
+    """Made-up passkey rows for an account (no real credential), and password sign-in off if asked."""
+    from healthsync.db.models import Passkey, User
+
+    with tenancy.unscoped(), models.session_scope() as s:
+        for i in range(n):
+            s.add(Passkey(user_id=user_id, credential_id=f"cred-{user_id}-{i}", public_key=b"secret-key-bytes",
+                          name=f"Key {i}", transports=[]))
+        s.get(User, user_id).password_signin = password_signin
+
+
+def _passkey_rows(user_id):
+    from healthsync.db.models import Passkey
+
+    with tenancy.unscoped(), models.session_scope() as s:
+        return s.query(Passkey).filter(Passkey.user_id == user_id).count()
+
+
+@pytest.fixture
+def outbox(monkeypatch):
+    from healthsync import mailer
+
+    sent = []
+    monkeypatch.setattr(mailer, "send", lambda to, subject, text: sent.append((to, subject, text)) or True)
+    return sent
+
+
+def test_admin_remove_passkeys(web, outbox):
+    member = _member()
+    member_client = web.application.test_client()
+    assert login(member_client, password=NEW_PASSWORD, email=member.email).status_code == 302
+    _give_passkeys(member.id, 2, password_signin=False)  # then they switch password sign-in off
+    _give_passkeys(1, 1)  # the owner's own passkey must stay
+    with models.session_scope() as s:  # app and Claude sign-ins for the member and for the admin
+        for uid in (member.id, 1):
+            s.add(OAuthGrant(token_hash=f"g{uid}".ljust(64, "0"), kind="refresh", client_id="c", data={"user_id": uid}, expires_at=9e12))
+    assert member_client.get("/profile").status_code == 200
+    login(web)
+    page, csrf = _form(web, "/admin")
+    assert "2 passkeys" in page.text and "Password sign-in off" in page.text
+    assert "Remove passkeys" in page.text and "Turn on password sign-in" in page.text
+    assert "secret-key-bytes" not in page.text and "cred-" not in page.text
+    r = web.post("/admin", data={"csrf": csrf, "action": "remove_passkeys", "user": member.id}, follow_redirects=True)
+    assert r.status_code == 200 and "Removed 2 passkeys" in r.text
+    assert _passkey_rows(member.id) == 0 and _passkey_rows(1) == 1
+    assert accounts.get(member.id).password_signin is True
+    event = accounts.recent_events()[0]
+    assert (event.action, event.actor_id, event.target_id, event.detail) == ("passkeys removed", 1, member.id, "2 passkeys")
+    assert "Passkeys removed" in web.get("/admin").text
+    assert [m[0] for m in outbox] == [member.email]
+    assert "removed your passkeys" in outbox[0][2]
+    assert member_client.get("/profile").status_code == 302  # their other browsers are signed out
+    with models.session_scope() as s:  # their app and Claude sign-ins ended, the admin's did not
+        assert [g.data["user_id"] for g in s.query(OAuthGrant)] == [1]
+    assert web.get("/profile").status_code == 200  # the admin's own session is untouched
+    assert accounts.get(1).session_version == 0
+
+
+def test_admin_turns_password_signin_on(web, outbox):
+    member = _member()
+    member_client = web.application.test_client()
+    assert login(member_client, password=NEW_PASSWORD, email=member.email).status_code == 302
+    _give_passkeys(member.id, 1, password_signin=False)
+    assert member_client.get("/profile").status_code == 200
+    login(web)
+    _, csrf = _form(web, "/admin")
+    web.post("/admin", data={"csrf": csrf, "action": "password_signin_on", "user": member.id})
+    assert accounts.get(member.id).password_signin is True
+    assert _passkey_rows(member.id) == 1  # passkeys stay
+    event = accounts.recent_events()[0]
+    assert (event.action, event.actor_id, event.target_id) == ("password sign-in on", 1, member.id)
+    assert "Password sign-in turned on" in web.get("/admin").text
+    assert len(outbox) == 1 and "turned password sign-in back on" in outbox[0][2]
+    assert member_client.get("/profile").status_code == 302
+    assert web.get("/profile").status_code == 200
+
+
+def test_members_cannot_help(web, outbox):
+    member, other = _member(), _member("other@example.com")
+    _give_passkeys(other.id, 1, password_signin=False)
+    member_client = web.application.test_client()
+    login(member_client, password=NEW_PASSWORD, email=member.email)
+    # The page refuses before it reads the form (CSRF too: they have no Admin page token).
+    r = member_client.post("/admin", data={"csrf": "x", "action": "remove_passkeys", "user": other.id})
+    assert r.status_code in (400, 403)
+    with pytest.raises(accounts.PermissionDenied):
+        accounts.admin_remove_passkeys(member.id, other.id)
+    with pytest.raises(accounts.PermissionDenied):
+        accounts.admin_password_signin_on(member.id, other.id)
+    assert _passkey_rows(other.id) == 1 and accounts.get(other.id).password_signin is False
+    assert outbox == [] and accounts.recent_events() == []
+
+
+def test_admin_cannot_help_an_owner(web, outbox):
+    admin = _member("admin@example.com", "admin")
+    other_admin = _member("a2@example.com", "admin")
+    _give_passkeys(1, 1, password_signin=False)
+    _give_passkeys(other_admin.id, 1, password_signin=False)
+    for target in (1, other_admin.id, admin.id):
+        with pytest.raises(accounts.PermissionDenied):
+            accounts.admin_remove_passkeys(admin.id, target)
+        with pytest.raises(accounts.PermissionDenied):
+            accounts.admin_password_signin_on(admin.id, target)
+    with pytest.raises(accounts.PermissionDenied):  # nor can an owner on themselves
+        accounts.admin_remove_passkeys(1, 1)
+    assert _passkey_rows(1) == 1 and _passkey_rows(other_admin.id) == 1
+    assert outbox == [] and accounts.recent_events() == []
+    # An admin does reach members.
+    member = _member()
+    _give_passkeys(member.id, 1)
+    assert accounts.admin_remove_passkeys(admin.id, member.id) == 1
+
+
+def test_admin_passkey_actions_need_csrf(web, outbox):
+    member = _member()
+    _give_passkeys(member.id, 1)
+    login(web)
+    r = web.post("/admin", data={"action": "remove_passkeys", "user": member.id})
+    assert r.status_code == 400 and _passkey_rows(member.id) == 1
+    r = web.post("/admin", data={"csrf": "wrong", "action": "remove_passkeys", "user": member.id})
+    assert r.status_code == 400 and _passkey_rows(member.id) == 1 and outbox == []
+
+
+def test_admin_actions_on_nothing_to_do(web):
+    member = _member()
+    with pytest.raises(accounts.AccountError, match="no passkeys"):
+        accounts.admin_remove_passkeys(1, member.id)
+    with pytest.raises(accounts.AccountError, match="already on"):
+        accounts.admin_password_signin_on(1, member.id)
+
+
+def test_admin_buttons_hidden_when_nothing_to_do(web):
+    _member()
+    login(web)
+    page = web.get("/admin").text
+    assert "Remove passkeys" not in page and "Turn on password sign-in" not in page
+
+
+def test_admin_page_escapes_hostile_email(web):
+    """A hostile address must never reach inline script. The confirm text sits in a data attribute."""
+    from healthsync.db.models import User
+
+    hostile = "x');alert(1);('@a.b"
+    with models.session_scope() as s:  # create() refuses it now, so plant it as an old account would be
+        s.add(User(email=hostile, password_hash="!", name="x", role="member"))
+    login(web)
+    page = web.get("/admin").text
+    assert "');alert(1)" not in page
+    for attr in re.findall(r' on\w+="([^"]*)"', page):
+        assert "alert" not in attr and "x&#39;" not in attr
+    assert "data-confirm=" in page and "x&#39;);alert(1);(&#39;@a.b" in page
+
+
+@pytest.mark.parametrize("bad", ["x');alert(1);('@a.b", "a<b@c.de", 'a"b@c.de', "a b@c.de", "a(b)@c.de", "a;b@c.de",
+                                 "a\x01b@c.de", "a`b@c.de", "a@b", "@c.de", "a@@c.de", "a\\b@c.de"])
+def test_hostile_email_refused(db, bad):
+    with pytest.raises(accounts.AccountError, match="valid email"):
+        accounts.create(bad, NEW_PASSWORD)
+    with pytest.raises(accounts.AccountError, match="valid email"):
+        accounts.create_invite(1, bad)
+
+
+def test_normal_emails_still_work(db):
+    for good in ("a+b@mail.example.co.uk", "Pat_1-2@Example.com"):
+        assert accounts.create(good, NEW_PASSWORD).email == good.lower()
+    assert accounts.create_invite(1, "new.person@example.com")

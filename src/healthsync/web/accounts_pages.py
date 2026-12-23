@@ -54,12 +54,19 @@ LEGAL_PAGE = """<h1>{{ title }}</h1>
 {% endfor %}{% endfor %}
 <p class=muted>See also the {% for label, href in others %}<a href="{{ href }}">{{ label }}</a>{{ ' and ' if loop.first else '.' }}{% endfor %}</p>"""
 
-RESET = """<h1>Choose a new password</h1><p>For {{ email }}.</p>
+RESET = """{% if password_signin %}<h1>Choose a new password</h1>
+<p class=flash>Resetting the password for <strong>{{ email }}</strong>. If that is not your account, close this page.</p>
+{% else %}<h1>Sign in with your reset link</h1>
+<p class=flash>Resetting the password for <strong>{{ email }}</strong>. If that is not your account, close this page.</p>
+<p>Password sign-in is off for this account.</p>
+<form method=post><input type=hidden name=csrf value="{{ csrf }}">
+<p><button name=action value=continue>Continue</button></p></form>
+<h2>Or choose a password, which turns password sign-in back on</h2>{% endif %}
 <form method=post><input type=hidden name=csrf value="{{ csrf }}">
 <p><label>New password, at least 12 characters<br><input type=password name=password required minlength=12 size=36 autocomplete=new-password></label></p>
 <p><label>New password again<br><input type=password name=password2 required minlength=12 size=36 autocomplete=new-password></label></p>
 <p><button>Save password</button></p></form>
-<p class=muted>Saving signs you out everywhere else, including Claude, which will ask you to sign in again.</p>"""
+<p class=muted>This signs you out everywhere else, including Claude. Your passkeys are kept.</p>"""
 
 FORGOT = """<h1>Forgot your password</h1>
 {% if email_on %}<form method=post><input type=hidden name=csrf value="{{ csrf }}">
@@ -113,6 +120,10 @@ Claude sees these through the my_profile tool.</p>
 <p><button>Change password</button></p></form>
 <p class=muted>Changing it signs you out on your other browsers.</p></section>
 
+<section class=card id=passkeys><h2>Passkeys</h2>
+<p>Sign in with your face, fingerprint or device PIN instead of your password. You can also turn off password sign-in.</p>
+<p><a href="/passkeys">Manage passkeys</a></p></section>
+
 <section class=card id=data><h2>Your data</h2>
 <p>Download everything healthsync stores for you: one spreadsheet file per kind of data, plus your profile, in a zip.</p>
 <form method=get action="{{ url_for('export_data') }}"><button>Download my data</button></form></section>
@@ -155,17 +166,21 @@ Links work once and expire after {{ invite_days }} days. Each person adds their 
 <select name=role aria-label="Role for {{ u.email }}" onchange="this.form.submit()">
 {% for r in roles %}<option value="{{ r }}" {% if u.role == r %}selected{% endif %}>{{ role_labels[r] }}</option>{% endfor %}
 </select><noscript><button>Save</button></noscript></form>{% else %}{{ role_labels[u.role] }}{% endif %}</td>
-<td>{% if u.dormant %}<span class="light stale">Dormant</span><br><small>since {{ u.disabled_at|local(false) }}</small>{% else %}<span class="light ok">Active</span>{% endif %}</td>
+<td>{% if u.dormant %}<span class="light stale">Dormant</span><br><small>since {{ u.disabled_at|local(false) }}</small>{% else %}<span class="light ok">Active</span>{% endif %}
+{% if passkey_counts[u.id] %}<br><small>{{ passkey_counts[u.id] }} passkey{{ '' if passkey_counts[u.id] == 1 else 's' }}</small>{% endif %}
+{% if not u.password_signin %}<br><small>Password sign-in off</small>{% endif %}</td>
 <td>{% if can_manage(me, u) %}
 <form method=post style="display:inline"><input type=hidden name=csrf value="{{ csrf }}"><input type=hidden name=user value="{{ u.id }}">
 <button class=link name=action value=reset>Reset link</button> ·
+{% if passkey_counts[u.id] %}<button class=link name=action value=remove_passkeys onclick="return confirm(this.dataset.confirm)" data-confirm="Remove all passkeys for {{ u.email }}? Their other browsers are signed out and password sign-in is turned on. They get an email.">Remove passkeys</button> ·{% endif %}
+{% if not u.password_signin %}<button class=link name=action value=password_signin_on>Turn on password sign-in</button> ·{% endif %}
 {% if u.dormant %}<button class=link name=action value=reactivate>Reactivate</button>{% else %}
-<button class=link name=action value=dormant onclick="return confirm('Make {{ u.email }} dormant? They are signed out, cannot sign in, and their syncs and Claude access stop. Their data is kept.')">Make dormant</button>{% endif %}</form>
+<button class=link name=action value=dormant onclick="return confirm(this.dataset.confirm)" data-confirm="Make {{ u.email }} dormant? They are signed out, cannot sign in, and their syncs and Claude access stop. Their data is kept.">Make dormant</button>{% endif %}</form>
 <details><summary>Delete</summary><form method=post><input type=hidden name=csrf value="{{ csrf }}">
 <input type=hidden name=action value=delete><input type=hidden name=user value="{{ u.id }}">
 <p class=muted>Deletes the account and all of its data. This cannot be undone.</p>
 <input type=email name=confirm_email required placeholder="Type {{ u.email }}" autocomplete=off>
-<button onclick="return confirm('Delete {{ u.email }} and all of their data?')">Delete account</button></form></details>
+<button onclick="return confirm(this.dataset.confirm)" data-confirm="Delete {{ u.email }} and all of their data?">Delete account</button></form></details>
 {% endif %}</td></tr>{% endfor %}</table>
 <p class=muted>Owners change roles and manage anyone; admins invite people and manage members. Nobody, owners included,
 can see another person's health data. Dormant accounts keep their data but cannot sign in, sync or use Claude.
@@ -174,7 +189,7 @@ People delete their own accounts on their Profile page.</p></section>
 <section class=card><h2>Account log</h2>
 {% if events %}<table><tr><th>When</th><th>Who</th><th>What</th><th>Account</th></tr>
 {% for e in events %}<tr><td>{{ e.at|local(false) }}</td><td>{{ e.actor_email }}</td>
-<td>{{ {'role': 'Role changed', 'dormant': 'Made dormant', 'reactivated': 'Reactivated', 'deleted': 'Deleted', 'reset link': 'Reset link made'}.get(e.action, e.action) }}{% if e.detail and e.action != 'deleted' %}, {{ e.detail }}{% endif %}</td>
+<td>{{ {'role': 'Role changed', 'dormant': 'Made dormant', 'reactivated': 'Reactivated', 'deleted': 'Deleted', 'reset link': 'Reset link made', 'passkeys removed': 'Passkeys removed', 'password sign-in on': 'Password sign-in turned on'}.get(e.action, e.action) }}{% if e.detail and e.action != 'deleted' %}, {{ e.detail }}{% endif %}</td>
 <td>{{ e.target_email or e.detail }}</td></tr>{% endfor %}</table>{% else %}<p class=muted>Nothing yet.</p>{% endif %}</section>
 </div>"""
 
@@ -190,10 +205,16 @@ def register(app, render, login_required, csrf) -> None:
         if not expected or not secrets.compare_digest(request.form.get("csrf", ""), expected):
             abort(400, "Form expired. Reload the page and try again.")
 
-    def sign_in(user) -> None:
+    def sign_in(user, proved: bool = True) -> None:
         session.clear()
         session.permanent = True
         session.update(user_id=user.id, email=user.email, pwv=accounts.password_version(user))
+        # A new account's password or an emailed reset link is fresh proof, so a passkey can be added
+        # right after. A reset link an admin was shown is not.
+        if proved:
+            from healthsync.web.passkeys_pages import mark_proved
+
+            mark_proved()
 
     def admin_required(view):
         @functools.wraps(view)
@@ -252,17 +273,23 @@ def register(app, render, login_required, csrf) -> None:
         user = accounts.reset_user(token)
         if user is None:
             return render("<h1>This reset link has expired</h1><p>It was already used or is too old. Ask for a new one.</p>"), 410
+        shown_to_admin = accounts.reset_shown_to_admin(token)
         if request.method == "POST":
             check_csrf()
             try:
-                accounts.redeem_reset_checked(token, request.form.get("password", ""), request.form.get("password2", ""))
+                if request.form.get("action") == "continue":
+                    used = accounts.redeem_reset_without_password(token)
+                else:
+                    used = accounts.redeem_reset_checked(token, request.form.get("password", ""),
+                                                         request.form.get("password2", ""))
             except accounts.AccountError as exc:
                 flash(str(exc), "err")
             else:
-                session.clear()
-                flash("Password saved. Sign in with it now.")
-                return redirect(url_for("login"))
-        return render(RESET, email=user.email)
+                # Read the account again: the reset changed what the session must carry.
+                sign_in(accounts.get(used.id), proved=not shown_to_admin)
+                return redirect("/passkeys?after=reset")
+        # A link an admin was shown must set a new password, so it offers no Continue.
+        return render(RESET, email=user.email, password_signin=user.password_signin or shown_to_admin)
 
     @app.route("/forgot", methods=["GET", "POST"])
     def forgot():
@@ -371,7 +398,13 @@ def register(app, render, login_required, csrf) -> None:
                         flash(f"Reset link sent to {sent['sent_to']}.")
                     else:
                         shown = {"link": sent["link"], "link_title": f"Password reset link for {sent['email']}",
-                                 "link_note": f"Send this to them. It works for {accounts.RESET_HOURS} hours."}
+                                 "link_note": f"Send this to them. It works for {sent['life']}."}
+                elif action == "remove_passkeys":
+                    n = accounts.admin_remove_passkeys(session["user_id"], int(request.form.get("user", "0") or 0))
+                    flash(f"Removed {n} passkey{'s' if n != 1 else ''}. Password sign-in is on and their browsers were signed out.")
+                elif action == "password_signin_on":
+                    accounts.admin_password_signin_on(session["user_id"], int(request.form.get("user", "0") or 0))
+                    flash("Password sign-in turned on. Their browsers were signed out.")
                 elif action == "role":
                     accounts.set_role(session["user_id"], int(request.form.get("user", "0")), request.form.get("role", ""))
                     flash("Role changed.")
@@ -384,10 +417,11 @@ def register(app, render, login_required, csrf) -> None:
             except (accounts.AccountError, ValueError) as exc:
                 flash(str(exc) if isinstance(exc, accounts.AccountError) else "Something in that form was not right.", "err")
             if not shown:
-                return redirect(url_for("admin") + ("#people" if action in ("role", "dormant", "reactivate", "delete", "reset") else ""))
+                return redirect(url_for("admin") + ("#people" if action in ("role", "dormant", "reactivate", "delete", "reset", "remove_passkeys", "password_signin_on") else ""))
         invites = [{"email": i.email, "expires": datetime.fromtimestamp(i.expires_at).astimezone().isoformat(), "token_hash": i.token_hash}
                    for i in accounts.pending_invites()]
-        return render(ADMIN, users=accounts.all_users(), invites=invites, email_on=mailer.enabled(),
+        users = accounts.all_users()
+        return render(ADMIN, users=users, passkey_counts={u.id: accounts.passkey_count_for(u.id) for u in users}, invites=invites, email_on=mailer.enabled(),
                       me=accounts.get(session["user_id"]), roles=accounts.ROLES, role_labels=accounts.ROLE_LABELS,
                       can_manage=accounts.can_manage, events=accounts.recent_events(),
                       invite_days=accounts.INVITE_DAYS, link=shown.get("link"), link_title=shown.get("link_title"),

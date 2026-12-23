@@ -1,0 +1,12 @@
+# Put the keyboard away when it is up, with the Done button on its bar. Used by the other flows.
+# While the keyboard is up its bar (Previous, Next, Done) covers the middle of the screen, and a tap
+# meant for a field or button under it lands on the bar instead (run 51235241328, where the tap on
+# the password field left the email field focused and the passphrase went into it).
+appId: ai.greenmountainsystems.healthsync
+---
+- runFlow:
+    when:
+      visible: 'Done'
+    commands:
+      - tapOn: 'Done'
+      - waitForAnimationToEnd
