@@ -434,19 +434,19 @@ describe('zone fills', () => {
   const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
   const over = (color: string, opacity: number, surface: string) =>
     rgb(surface).map((c, i) => c + (rgb(color)[i]! - c) * opacity);
-  // charts.css: one opacity for both modes, on a dark page of #191919.
-  const SITE: Record<string, [string, number]> = {
-    good: ['#0aac23', 0.11],
-    warning: ['#fbb315', 0.16],
-    serious: ['#f18a59', 0.11],
-    critical: ['#dc3c3d', 0.11],
+  // charts.css: light opacities on a white page, stronger dark ones on a page of #191919.
+  const SITE: Record<string, [string, number, number]> = {
+    good: ['#0aac23', 0.11, 0.2],
+    warning: ['#fbb315', 0.16, 0.17],
+    serious: ['#f18a59', 0.11, 0.22],
+    critical: ['#dc3c3d', 0.11, 0.22],
   };
 
   it.each(Object.keys(SITE))('%s looks as on the website, light and dark', async (level) => {
-    const [color, opacity] = SITE[level]!;
-    for (const [theme, page] of [
-      [palettes.light, '#ffffff'],
-      [palettes.dark, '#191919'],
+    const [color, lightOpacity, darkOpacity] = SITE[level]!;
+    for (const [theme, page, opacity] of [
+      [palettes.light, '#ffffff', lightOpacity],
+      [palettes.dark, '#191919', darkOpacity],
     ] as const) {
       const p = chartPalette(theme);
       const zone = p.zones[level]!;

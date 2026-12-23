@@ -419,7 +419,7 @@ function GlucosePanel({
           bottom={bottom}
           items={sleep}
           color={palette.sleep}
-          opacity={0.14}
+          opacity={palette.layers.sleep}
           prefix="sleep-band"
           labels
           palette={palette}
@@ -430,7 +430,7 @@ function GlucosePanel({
           bottom={bottom}
           items={workouts}
           color={palette.workout}
-          opacity={0.2}
+          opacity={palette.layers.workout}
           prefix="workout-band"
           labels
           palette={palette}
@@ -591,7 +591,7 @@ function StepsPanel({
           bottom={bottom}
           items={workouts}
           color={palette.workout}
-          opacity={0.2}
+          opacity={palette.layers.workout}
           prefix="workout-steps"
           labels={axis}
           palette={palette}
@@ -724,7 +724,7 @@ function HeartRatePanel({
         bottom={bottom}
         items={bands.workouts}
         color={palette.workout}
-        opacity={0.2}
+        opacity={palette.layers.workout}
         prefix="workout-heart"
         labels={false}
         palette={palette}

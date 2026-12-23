@@ -15,6 +15,10 @@ import { chartFrame } from './TimeChart';
 import { useTimeGestures } from './useTimeGestures';
 import type { Win } from './window';
 
+/** The 7 to 9 hour band sits behind tall stage bars, so light mode draws it stronger than other
+ * zones. Dark mode's zone step is already strong enough. */
+const SLEEP_ZONE_BOOST = { light: 1.6, dark: 1 } as const;
+
 const HEALTHY = { lo: 7, hi: 9 };
 const PAD_TOP = 8;
 
@@ -206,7 +210,7 @@ export function SleepNights({
               width={plotW}
               height={sy(HEALTHY.lo) - sy(HEALTHY.hi)}
               fill={zone.color}
-              fillOpacity={zone.opacity * 1.6}
+              fillOpacity={zone.opacity * SLEEP_ZONE_BOOST[palette.scheme]}
             />
             {yticks.map((t) => (
               <G key={t}>

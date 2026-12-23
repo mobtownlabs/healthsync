@@ -82,7 +82,8 @@ export function fetchWindow(w: Win, now: number): Win {
   const strip = overviewWindow(w, now);
   const both = { start: Math.min(near.start, strip.start), end: Math.max(near.end, strip.end) };
   if (resolutionFor(both) !== resolutionFor(w)) return near;
-  if (Math.floor(both.end / DAY_MS) - Math.floor(both.start / DAY_MS) + 1 > MAX_DAYS_TOUCHED) return near;
+  if (Math.floor(both.end / DAY_MS) - Math.floor(both.start / DAY_MS) + 1 > MAX_DAYS_TOUCHED)
+    return near;
   return both;
 }
 

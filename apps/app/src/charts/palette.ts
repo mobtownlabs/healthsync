@@ -26,6 +26,8 @@ export type ChartPalette = {
   meal: string;
   workout: string;
   sleep: string;
+  /** Fill strengths of the sleep and workout bands behind the timeline, per mode. */
+  layers: { sleep: number; workout: number };
   zones: Record<string, ZoneFill>;
 };
 
@@ -41,28 +43,30 @@ const LIGHT = {
   meal: '#f47230',
   workout: '#00b894',
   sleep: '#6a4ce2',
+  layers: { sleep: 0.14, workout: 0.2 },
 };
 
 const DARK = {
   text: '#efefef',
   textSecondary: '#9c9c9c',
-  grid: '#2c2c2c',
+  grid: '#303030',
   series: '#338ced',
   context: '#8a8a8a',
   band: 'rgba(51, 140, 237, 0.22)',
-  span: 'rgba(239, 239, 239, 0.07)',
-  border: '#333333',
+  span: 'rgba(239, 239, 239, 0.08)',
+  border: '#363636',
   meal: '#e76624',
   workout: '#00a888',
   sleep: '#9887ef',
+  layers: { sleep: 0.16, workout: 0.2 },
 };
 
 type ZoneFill = { color: string; opacity: number };
 
 /**
- * Zone fills: the status palette, the same colours in both modes, faint, and always labelled. The
- * website draws them on #191919 in dark mode. The app's cards are lighter, so the same opacity
- * would come out heavier there. These steps give the website's result on the card.
+ * Zone fills: the status palette, the same colours in both modes, faint, and always labelled. A
+ * colour fades much more on a dark card than on a white one, so dark mode needs stronger steps to be
+ * as easy to see. src/__tests__/darkShades.test.ts checks every shade against its light version.
  */
 const zoneFills = (good: number, warning: number, other: number): Record<string, ZoneFill> => ({
   good: { color: '#0aac23', opacity: good },
@@ -70,7 +74,7 @@ const zoneFills = (good: number, warning: number, other: number): Record<string,
   serious: { color: '#f18a59', opacity: other },
   critical: { color: '#dc3c3d', opacity: other },
 });
-const ZONES = { light: zoneFills(0.11, 0.16, 0.11), dark: zoneFills(0.075, 0.13, 0.08) };
+const ZONES = { light: zoneFills(0.11, 0.16, 0.11), dark: zoneFills(0.18, 0.15, 0.2) };
 
 export function chartPalette(theme: Palette): ChartPalette {
   return {

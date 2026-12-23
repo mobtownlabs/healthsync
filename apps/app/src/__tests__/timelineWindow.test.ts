@@ -124,7 +124,10 @@ describe('timeline window', () => {
     expect(span(overviewWindow(rangeWindow('3d', NOW), NOW))).toBe(RANGE_MS['7d']);
     expect(span(overviewWindow(rangeWindow('7d', NOW), NOW))).toBe(RANGE_MS['30d']);
     // At now the strip ends at now, with the box at its right.
-    expect(overviewWindow(rangeWindow('3d', NOW), NOW)).toEqual({ start: NOW - 7 * DAY_MS, end: NOW });
+    expect(overviewWindow(rangeWindow('3d', NOW), NOW)).toEqual({
+      start: NOW - 7 * DAY_MS,
+      end: NOW,
+    });
     // Moved back in time, the box sits in the middle and the strip never passes now.
     const back = { start: NOW - 10 * DAY_MS, end: NOW - 7 * DAY_MS };
     expect(overviewWindow(back, NOW)).toEqual({ start: NOW - 12 * DAY_MS, end: NOW - 5 * DAY_MS });
@@ -134,6 +137,8 @@ describe('timeline window', () => {
     const wide = overviewWindow(rangeWindow('30d', NOW), NOW);
     expect(wide.end).toBe(NOW);
     expect(wide.start).toBeLessThanOrEqual(NOW - 30 * DAY_MS);
-    expect(Math.floor(wide.end / DAY_MS) - Math.floor(wide.start / DAY_MS) + 1).toBeLessThanOrEqual(31);
+    expect(Math.floor(wide.end / DAY_MS) - Math.floor(wide.start / DAY_MS) + 1).toBeLessThanOrEqual(
+      31,
+    );
   });
 });

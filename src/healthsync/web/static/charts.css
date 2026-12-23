@@ -55,6 +55,13 @@
 .viz-zone-warning { fill: #fbb315; fill-opacity: 0.16; }
 .viz-zone-serious { fill: #f18a59; }
 .viz-zone-critical { fill: #dc3c3d; }
+/* A colour fades more on the dark surface, so dark mode needs stronger steps (tests/test_dark_shades.py). */
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-zone-good { fill-opacity: 0.2; }
+  :root:where(:not([data-theme="light"])) .viz-zone-warning { fill-opacity: 0.17; }
+  :root:where(:not([data-theme="light"])) .viz-zone-serious,
+  :root:where(:not([data-theme="light"])) .viz-zone-critical { fill-opacity: 0.22; }
+}
 .viz-zone-label { fill: var(--text-secondary); font-size: 10px; }
 .viz-line-primary-dot.viz-dot-calc { fill: var(--surface-1); stroke: var(--series-1); stroke-width: 1.5; }
 .viz-band { fill: var(--band); stroke: none; }
