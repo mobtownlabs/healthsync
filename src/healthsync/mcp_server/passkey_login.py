@@ -61,12 +61,16 @@ def page(body: str) -> str:
     return f"""<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1">
 <title>healthsync sign in</title><style>body{{font:16px system-ui;max-width:360px;margin:15vh auto;padding:0 16px}}
 input,button{{font:inherit;width:100%;padding:10px;margin-top:8px;box-sizing:border-box}}.e{{color:#b00}}
-.m{{font-size:13px;color:#666}}[hidden]{{display:none!important}}</style></head>
+.m{{font-size:13px;color:#666}}[hidden]{{display:none!important}}
+.notice{{margin-top:24px;font-size:13px;background:#fbeaea;padding:8px 10px;border-radius:6px}}.foot{{margin-top:16px;font-size:13px;color:#666}}
+@media (prefers-color-scheme:dark){{body{{color:#efefef;background:#191919}}a{{color:#7fb4f5}}
+input,button{{background:#2a2a2a;color:#efefef;border:1px solid #4c4c4c}}.e{{color:#f06a6b}}.m,.foot{{color:#a8a8a8}}
+.notice{{background:#3a2020}}}}</style></head>
 <body>{body}
-<p style="margin-top:24px;font-size:13px;background:#fbeaea;padding:8px 10px;border-radius:6px">{html.escape(legal.DISCLAIMER_SHORT)}
+<p class=notice>{html.escape(legal.DISCLAIMER_SHORT)}
 <a href="/disclaimer" target=_blank>Read the disclaimer</a>. By signing in you agree to the
 <a href="/terms" target=_blank>Terms of Use</a> and <a href="/privacy" target=_blank>Privacy Policy</a>.</p>
-<p style="margin-top:16px;font-size:13px;color:#666">{legal.COPYRIGHT}</p></body></html>"""
+<p class=foot>{legal.COPYRIGHT}</p></body></html>"""
 
 
 def _sign_in_bind(request_id: str) -> str:

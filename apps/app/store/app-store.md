@@ -35,7 +35,7 @@ Internal testers (up to 100 people on the team) get a build in the TestFlight ap
 
 ## Before the App Store
 
-- A demo account for App Review, because sign-up is by invite only.
+- A demo account for App Review, so the reviewer can see an account with data (anyone can also create an account in the app).
 - Account deletion in the app (Profile already has it).
 - Privacy labels for the health data and the privacy policy link.
 - Apple Health review notes once HealthKit is in.

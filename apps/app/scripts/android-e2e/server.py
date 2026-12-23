@@ -46,6 +46,8 @@ def settings_env(folder: Path, port: int) -> dict[str, str]:
         "HEALTHSYNC_SECRET_KEY": "only-for-this-test",
         "HEALTHSYNC_TIMEZONE": "UTC",
         "HEALTHSYNC_ANTHROPIC_API_KEY": "made-up",
+        # No email here, so sign-up shows its code on the page, for tests that create an account.
+        "HEALTHSYNC_SIGNUP_CODE_ON_PAGE": "1",
         "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port + 3}",  # claude(), so nothing reaches the real one
         "TZ": "UTC",  # the made-up data is placed around now in the account's time zone
     }

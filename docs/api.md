@@ -78,7 +78,7 @@ All paths start with `/api/v1`. The OpenAPI document has every field.
 | `PATCH /me` | Change name, sex, birth date, height, time zone, medications or drug aliases |
 | `GET /timezones` | Time zones the profile accepts, the common ones first |
 | `POST /me/password` | Change the password |
-| `PUT /me/api-key` | Save an Anthropic API key, checked with Anthropic first |
+| `PUT /me/api-key` | No longer used. Always 400 `not_needed`, for app builds before 0.9 |
 | `GET /me/export` | Download everything as a zip |
 | `POST /me/delete` | Delete the account and all its data, with email and password |
 | `POST /passkeys/session` | `{url, expires_in}`, a link to the website's Passkeys page for this account. Open it at once in the browser sheet the app signs in with. It works once, for 120 seconds, and starts a web session that reaches only the Passkeys page and ends after 15 minutes, or sooner when the person's other sessions end. The page asks for the password or a passkey before adding or removing a passkey or turning password sign-in off. The page's Back to the app link opens `healthsync://passkeys/done` |
@@ -87,7 +87,7 @@ All paths start with `/api/v1`. The OpenAPI document has every field.
 
 | Method and path | What it does |
 |---|---|
-| `GET /invites/{token}` | Check an invite link |
+| `GET /invites/{token}` | Check an invite link. Accounts without an invite are created on the `/signup` page, which the app opens with `prompt=create` on `/authorize` |
 | `POST /invites/{token}/accept` | Create the account, then sign in as usual |
 | `POST /password/forgot` | Email a reset link, when email is set up |
 | `GET /password/reset/{token}` | Check a reset link |
@@ -158,15 +158,15 @@ The server stores only these inputs. It writes the report from the current data 
 
 ### Logged meals
 
-`POST /meals` takes a `description` of up to 500 characters, `when` in local time (default now in the person's time zone, at most a day ahead) and `carbs_g` from 0 to 500. The meal is saved first. Then its foods, groups and nutrition are worked out with the person's own Anthropic key, which can take some seconds. If there is no key or Claude cannot be reached the meal is still saved, and `message` says so. A second meal within 2 minutes of one already logged comes back with `duplicate: true` and is not added.
+`POST /meals` takes a `description` of up to 500 characters, `when` in local time (default now in the person's time zone, at most a day ahead) and `carbs_g` from 0 to 500. The meal is saved first. Then its foods, groups and nutrition are worked out with Claude, which can take some seconds. If meal help is off, over its daily limit, or Claude cannot be reached, the meal is still saved, and `message` says so. A second meal within 2 minutes of one already logged comes back with `duplicate: true` and is not added.
 
 A phone in another time zone sends `timezone`, its IANA name such as `Asia/Tokyo`, with `POST /meals`, `PATCH /meals/{id}` and `POST /meals/read-text`. `when` is then a time on the phone's clock, and the meal is saved at the same moment on the clock of the person's profile, so it lines up with their glucose. `read-text` counts today and yesterday in that zone and gives its times on the phone's clock, ready to send back with the same `timezone`. Without it, times are on the profile's clock. An unknown zone is refused with 400.
 
 Each meal keeps its estimate in `est_kcal`, `est_carbs_g`, `est_protein_g`, `est_fat_g` and `est_fiber_g`, and food by food in `est_foods`, with the amount that was assumed. The meal's numbers are the sums of its foods. Meals estimated before 0.4.0 have an empty `est_foods`. The answer to `POST /meals` also has `day`, what that day's meals add up to, as `GET /meals/days` gives it. Totals are added up from the meals on every request, so they follow every change. Carbs use the counted grams when there are any, and `without_estimate` says how many meals the totals leave out. When saving several meals at once, send `more_to_come: true` with all but the last, so they are worked out together.
 
-`POST /meals/read-text` takes `{"text": "eggs and toast at 8, then a latte at 10"}`, up to 1000 characters, and answers with `meals`, each a `description`, `when`, `time_sure`, `day_said` and `carbs_g`. Claude reads it with the person's own Anthropic key and is sent only the text. The server works out the dates and takes the latest time that has passed. `when` is null when the text names no time, `time_sure` is false when it is a guess, and `day_said` is true when the text names the day or a date such as December 16th. Show the meals for the person to check, then save each with `POST /meals`. Nothing is stored or logged. It fails with the same codes as a photo, except `read_failed` in place of `describe_failed`, and is limited to 60 a day.
+`POST /meals/read-text` takes `{"text": "eggs and toast at 8, then a latte at 10"}`, up to 1000 characters, and answers with `meals`, each a `description`, `when`, `time_sure`, `day_said` and `carbs_g`. Claude reads it and is sent only the text. The server works out the dates and takes the latest time that has passed. `when` is null when the text names no time, `time_sure` is false when it is a guess, and `day_said` is true when the text names the day or a date such as December 16th. Show the meals for the person to check, then save each with `POST /meals`. Nothing is stored or logged. It fails with the same codes as a photo, except `read_failed` in place of `describe_failed`, and is limited to 60 a day.
 
-`POST /meals/estimate` takes `{"meals": [{"description": "Toast and a latte", "carbs_g": 40, "foods": [{"food": "Toast", "amount": "2 slices"}]}]}`, from 1 to 10 meals. `carbs_g` and `foods` are optional. With `foods` (at most 12, names up to 100 characters and amounts up to 60) Claude prices exactly those foods and amounts, otherwise it chooses them. When foods are given, the answer must list as many foods, or that meal gets no estimate. The answer has `meals` in the same order, each with `foods` (as in `est_foods`) and `totals` (`kcal`, `carbs_g`, `protein_g`, `fat_g`, `fiber_g`, the sums of the foods to 0.1). A meal Claude gave no usable foods for has empty `foods` and null `totals`, so show it without numbers. Show the foods for the person to check, then save with `POST /meals`. It uses the person's own Anthropic key, stores nothing, logs no meal text, and is limited to 200 requests a day. It fails with `no_api_key`, `api_key_refused`, `too_many` (429), `estimate_failed` (502) and `timeout` (504), as read-text does.
+`POST /meals/estimate` takes `{"meals": [{"description": "Toast and a latte", "carbs_g": 40, "foods": [{"food": "Toast", "amount": "2 slices"}]}]}`, from 1 to 10 meals. `carbs_g` and `foods` are optional. With `foods` (at most 12, names up to 100 characters and amounts up to 60) Claude prices exactly those foods and amounts, otherwise it chooses them. When foods are given, the answer must list as many foods, or that meal gets no estimate. The answer has `meals` in the same order, each with `foods` (as in `est_foods`) and `totals` (`kcal`, `carbs_g`, `protein_g`, `fat_g`, `fiber_g`, the sums of the foods to 0.1). A meal Claude gave no usable foods for has empty `foods` and null `totals`, so show it without numbers. Show the foods for the person to check, then save with `POST /meals`. It stores nothing, logs no meal text, and is limited to 200 requests a day. It fails with `too_many` (429), `unavailable` (503), `estimate_failed` (502) and `timeout` (504), as read-text does.
 
 `POST /meals` and `PATCH /meals/{id}` also take `foods`, the estimate the person approved, as a list of `{food, amount, kcal, carbs_g, protein_g, fat_g, fiber_g}`. It is stored as the meal's `est_foods` with their sums in the `est_` columns, and Claude is not asked to price the meal, only to tag its foods. A `PATCH` with only `foods` replaces the estimate and keeps the words. The list is checked like Claude's own estimates, 1 to 12 foods with no negative numbers and sums a real meal could have. If it is wrong the answer is 400 starting "Check the foods", and nothing is saved or changed.
 
@@ -174,7 +174,7 @@ Each meal keeps its estimate in `est_kcal`, `est_carbs_g`, `est_protein_g`, `est
 
 The same meal may also arrive from Dexcom Clarity, before or after it is logged. The two become one meal when they are within 2 minutes of each other, or within 30 minutes with descriptions that clearly overlap or with one that has none. The meal keeps the logged time, the logged carb count (Clarity's fills a blank) and the description that names more foods. Uploading the same export again changes nothing. After you change a meal, later uploads leave it as it is. Two meals logged in the same place are never combined beyond the 2 minute rule, so a snack and a meal 20 minutes apart both stay.
 
-`POST /meals/describe-photo` takes `{"image": "<base64>"}`, a JPEG, PNG or WebP of up to 5 MB and 25 megapixels, judged by its content. Claude describes it with the person's own Anthropic key, and the answer is `description` (up to 300 characters) and `note`, a short question about something unclear or null. It never includes carbs or nutrition, and it describes each food as served, so a photo taken after the first bites is not priced as a smaller portion. Words such as "partly eaten" or "a few bites taken" are removed; amounts such as "half a bagel" stay. Show both in a form and save with `POST /meals` once the person has checked them. The photo and the answer are not stored or logged, and location and other metadata are removed before the photo is sent. The body is JSON because a form upload of this size would be written to a temporary file.
+`POST /meals/describe-photo` takes `{"image": "<base64>"}`, a JPEG, PNG or WebP of up to 5 MB and 25 megapixels, judged by its content. Claude describes it, and the answer is `description` (up to 300 characters) and `note`, a short question about something unclear or null. It never includes carbs or nutrition, and it describes each food as served, so a photo taken after the first bites is not priced as a smaller portion. Words such as "partly eaten" or "a few bites taken" are removed; amounts such as "half a bagel" stay. Show both in a form and save with `POST /meals` once the person has checked them. The photo and the answer are not stored or logged, and location and other metadata are removed before the photo is sent. The body is JSON because a form upload of this size would be written to a temporary file.
 
 When it cannot help, `code` is one of these, and `message` can be shown as it is.
 
@@ -182,10 +182,9 @@ When it cannot help, `code` is one of these, and `message` can be shown as it is
 |---|---|---|
 | 400 | `invalid_image` | Not a JPEG, PNG or WebP that can be read |
 | 400 | `no_food` | No food could be seen |
-| 400 | `no_api_key` | No Anthropic key on this account |
-| 400 | `api_key_refused` | Anthropic did not accept the key |
+| 503 | `unavailable` | Meal help is off on this server, the server's key was refused, or the server's daily limit is reached |
 | 413 | `too_large` | Over the size limit |
-| 429 | `too_many` | Over 30 photos in 24 hours, counted for each person in each web server process |
+| 429 | `too_many` | Over 30 photos today for this person |
 | 502 | `describe_failed` | Anthropic could not be reached, or Claude gave no usable answer |
 | 504 | `timeout` | No answer within about 60 seconds |
 

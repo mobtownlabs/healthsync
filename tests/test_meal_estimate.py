@@ -8,7 +8,8 @@ import httpx2
 import pytest
 from sqlalchemy import func, select
 
-from healthsync import meal_estimate, meal_tags, tenancy
+from healthsync import ai, meal_tags
+from healthsync.config import get_settings
 from healthsync.db.models import HealthEvent, session_scope
 from tests.test_api import _h, _token, two_users  # noqa: F401  (two_users is a fixture)
 from tests.test_meal_photo import Claude, _status
@@ -26,10 +27,8 @@ def claude(web, monkeypatch):
     fake.answer = {"meals": [{"id": 0, "foods": [food("Toast", "2 slices", 160, 30, 6, 2, 4), food("Latte", "12 oz", 190, 18, 10, 7, 0)]},
                              {"id": 1, "foods": [food("Rice", "1 cup", 200, 44, 4, 0.4, 0.6)]}]}
     monkeypatch.setattr(meal_tags.anthropic, "Anthropic", fake)
-    meal_estimate.estimate_throttle.reset()
-    tenancy.user_token_store(1).save(meal_tags.API_KEY_NAME, {"key": "sk-ant-mine"})
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "made-up-operator-key")
     yield fake
-    meal_estimate.estimate_throttle.reset()
 
 
 @pytest.fixture
@@ -86,12 +85,10 @@ def test_given_foods_must_come_back_as_many(send, claude):
     assert meal == {"foods": [], "totals": None}
 
 
-def test_no_key_is_400_and_the_daily_limit_is_429(two_users, claude, send):  # noqa: F811
+def test_every_account_and_the_daily_limit_is_429(two_users, claude, send):  # noqa: F811
     theirs = _h(_token(two_users)["access"])
-    r = send([{"description": "Toast"}], theirs)
-    assert r.status_code == 400 and r.json["error"]["code"] == "no_api_key" and claude.made == []
-    meal_estimate.estimate_throttle.reset()
-    for _ in range(200):
+    assert send([{"description": "Toast"}], theirs).status_code == 200
+    for _ in range(ai.LIMITS["estimate"]):
         assert send([{"description": "Toast"}]).status_code == 200
     r = send([{"description": "Toast"}])
     assert r.status_code == 429 and r.json["error"]["code"] == "too_many"
@@ -121,7 +118,7 @@ def test_a_blank_food_name_is_400(send, claude):
     assert send([{"description": "Toast", "foods": [{"food": "Toast", "amount": ""}]}]).status_code == 200  # an empty amount is allowed
 
 
-def test_a_refused_key_is_400_api_key_refused(send, claude):
+def test_a_refused_operator_key_is_503_unavailable(send, claude):
     claude.answer = _status(anthropic.AuthenticationError, 401)
     r = send([{"description": "Toast"}])
-    assert (r.status_code, r.json["error"]["code"]) == (400, "api_key_refused")
+    assert (r.status_code, r.json["error"]["code"]) == (503, "unavailable")

@@ -1,4 +1,4 @@
-"""Suggest a meal description from a photo, with Claude and the person's own API key.
+"""Suggest a meal description from a photo, with Claude.
 
 The photo is never stored. It arrives as base64 in a JSON body (a form upload would be spooled to
 disk past 500 KB), stays in memory, and is drawn again as a new JPEG before it is sent, which leaves
@@ -18,7 +18,6 @@ import re
 from PIL import Image, ImageOps
 
 from healthsync.meal_ai import MealHelpError, Task, ask, plain
-from healthsync.security import LoginThrottle
 
 log = logging.getLogger(__name__)
 
@@ -33,10 +32,6 @@ MAX_NOTE = 200
 # One call, and the web server ends a request after 120 seconds.
 CLAUDE_TIMEOUT_S = 60
 
-# Every call is billed to the person, so a fault in the app must not repeat it without end. Kept in
-# memory by each web process, like the sign-in throttle, so with two processes up to twice as many.
-PER_DAY = 30
-photo_throttle = LoginThrottle(per_email=PER_DAY, window=86400)
 
 TOO_LARGE = "This photo is too large. It can be up to 5 MB and 25 megapixels. Send a smaller one, or type the meal."
 
@@ -64,7 +59,7 @@ SCHEMA = {
 
 PhotoError = MealHelpError
 
-TASK = Task(name="meal photo description", doing="Describing a photo", could_not="Claude could not describe this photo now.",
+TASK = Task(task="photo", name="meal photo description", doing="Describing a photo", could_not="Claude could not describe this photo now.",
             otherwise="type the meal", failed_code="describe_failed", timeout_s=CLAUDE_TIMEOUT_S)
 
 # Words that a meal was started. The photo is often taken after the first bites, and the estimate
@@ -129,7 +124,7 @@ def describe(image_base64: str) -> dict:
     except (binascii.Error, ValueError):
         data = b""  # refused below as not a photo
     jpeg = clean(data)
-    answer = ask(TASK, photo_throttle, SYSTEM, SCHEMA, [
+    answer = ask(TASK, SYSTEM, SCHEMA, [
         {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(jpeg).decode()}},
         {"type": "text", "text": "Describe this meal for my food log."},
     ])

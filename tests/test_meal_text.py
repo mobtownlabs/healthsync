@@ -9,7 +9,8 @@ import anthropic
 import httpx2
 import pytest
 
-from healthsync import meal_tags, meal_text, tenancy
+from healthsync import ai, meal_tags, meal_text
+from healthsync.config import get_settings
 from tests.test_api import _h, _token, two_users  # noqa: F401  (two_users is a fixture)
 from tests.test_meal_photo import Claude, _counts, _status
 
@@ -28,10 +29,8 @@ def claude(web, monkeypatch):
     fake.answer = {"meals": [meal()]}
     monkeypatch.setattr(meal_tags.anthropic, "Anthropic", fake)
     monkeypatch.setattr(meal_text, "_now", lambda zone=None: NOW)
-    meal_text.text_throttle.reset()
-    tenancy.user_token_store(1).save(meal_tags.API_KEY_NAME, {"key": "sk-ant-mine"})
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "made-up-operator-key")
     yield fake
-    meal_text.text_throttle.reset()
 
 
 @pytest.fixture
@@ -48,7 +47,7 @@ def test_two_meals_with_their_times(send, claude):
         {"description": "Eggs and toast", "when": "2026-12-17T08:00", "time_sure": True, "day_said": False, "carbs_g": None},
         {"description": "Latte", "when": "2026-12-17T10:00", "time_sure": True, "day_said": True, "carbs_g": 15},
     ]}
-    assert claude.made == [{"api_key": "sk-ant-mine", "timeout": meal_text.CLAUDE_TIMEOUT_S, "max_retries": 0}]
+    assert claude.made == [{"api_key": "made-up-operator-key", "timeout": meal_text.CLAUDE_TIMEOUT_S, "max_retries": 0}]
 
 
 @pytest.mark.parametrize(("said", "when", "sure"), [
@@ -95,6 +94,7 @@ def test_days_are_counted_in_the_phones_time_zone(web, claude, monkeypatch):
     The times come back as the phone's clock shows them, for the form, which saves them with that zone."""
     monkeypatch.undo()
     monkeypatch.setattr(meal_tags.anthropic, "Anthropic", claude)
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "made-up-operator-key")
     monkeypatch.setattr(meal_text, "_clock", lambda: datetime(2026, 12, 17, 3, 0, tzinfo=timezone.utc))
     claude.answer = {"meals": [meal(day="yesterday", hour=9, half="am"), meal("Tea", hour=6, half="pm")]}
     h = _h(_token(1)["access"])
@@ -147,7 +147,7 @@ def test_bad_bodies(web, send, claude):
 
 
 @pytest.mark.parametrize(("error", "status", "code"), [
-    (_status(anthropic.AuthenticationError, 401), 400, "api_key_refused"),
+    (_status(anthropic.AuthenticationError, 401), 503, "unavailable"),
     (_status(anthropic.InternalServerError, 529), 502, "read_failed"),
     (anthropic.APITimeoutError(request=httpx2.Request("POST", "https://api.test")), 504, "timeout"),
 ])
@@ -157,10 +157,10 @@ def test_when_claude_cannot_answer(send, claude, error, status, code):
     assert (r.status_code, r.json["error"]["code"]) == (status, code) and "secret" not in r.text
 
 
-def test_own_key_and_daily_limit(two_users, claude, send):  # noqa: F811
+def test_every_account_and_a_daily_limit(two_users, claude, send):  # noqa: F811
     theirs = _h(_token(two_users)["access"])
-    assert send("eggs at 8", theirs).json["error"]["code"] == "no_api_key" and claude.made == []
-    for _ in range(meal_text.PER_DAY):
+    assert send("eggs at 8", theirs).status_code == 200
+    for _ in range(ai.LIMITS["text"]):
         assert send("eggs at 8").status_code == 200
     r = send("eggs at 8")
     assert r.status_code == 429 and r.json["error"]["code"] == "too_many"

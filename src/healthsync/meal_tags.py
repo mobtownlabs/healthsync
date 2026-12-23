@@ -22,12 +22,13 @@ from concurrent.futures import ThreadPoolExecutor
 import anthropic
 from sqlalchemy import String, cast, null, or_, select, update
 
-from healthsync.config import get_settings
 from healthsync.db.models import FoodGroup, HealthEvent
 
 log = logging.getLogger(__name__)
 
 BATCH = 60
+NOT_SET_UP = "Meal help is not set up on this server."
+LIMITED = "Today's limit for meal help is reached. The rest is worked out tomorrow."
 
 SYSTEM = """You sort short meal descriptions, typed by one person into a glucose-monitor app, into food groups for charts that compare blood-glucose rises by food.
 
@@ -77,38 +78,6 @@ SCHEMA = {
 }
 
 
-API_KEY_NAME = "anthropic_api_key"
-
-
-def api_key_for_current_user() -> str:
-    """The signed-in user's own Anthropic key. The deployment's ANTHROPIC_API_KEY setting is used
-    only for an admin account, so other users never run up the operator's bill."""
-    from healthsync.tenancy import current_profile, user_token_store
-
-    saved = (user_token_store().load(API_KEY_NAME) or {}).get("key", "")
-    if saved:
-        return saved
-    return get_settings().anthropic_api_key if current_profile().is_admin else ""
-
-
-def check_api_key(key: str) -> str | None:
-    """None if the key works, else a short reason. Lists models, which costs nothing."""
-    key = (key or "").strip()
-    if not key.startswith("sk-ant-"):
-        return "That does not look like an Anthropic API key (they start with sk-ant-)."
-    try:
-        anthropic.Anthropic(api_key=key, max_retries=1, timeout=15).models.list(limit=1)
-    except anthropic.AuthenticationError:
-        return "Anthropic did not accept that key."
-    except anthropic.PermissionDeniedError:
-        return "That key does not have permission to use the API."
-    except anthropic.APIConnectionError:
-        return "Could not reach Anthropic to check the key. Try again."
-    except anthropic.APIStatusError as exc:
-        return f"Anthropic returned an error checking the key ({exc.status_code})."
-    return None
-
-
 def existing_tags(session) -> list[str]:
     tags: set[str] = set()
     for row in session.scalars(select(HealthEvent.food_tags).where(~_untagged())):
@@ -116,7 +85,10 @@ def existing_tags(session) -> list[str]:
     return sorted(tags)
 
 
-def _structured(client: anthropic.Anthropic, model: str, system: str, schema: dict, prompt: str | list, effort: str = "low") -> dict:
+def _structured(client: anthropic.Anthropic, model: str, system: str, schema: dict, prompt: str | list, effort: str = "low",
+                usage: list | None = None) -> dict:
+    """One call for a JSON answer. With a usage list, the response's token counts are appended to it,
+    for the caller to record (ai.record) where it owns the database session."""
     response = client.beta.messages.create(
         model=model,
         max_tokens=16000,
@@ -126,6 +98,8 @@ def _structured(client: anthropic.Anthropic, model: str, system: str, schema: di
         output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
         messages=[{"role": "user", "content": prompt}],
     )
+    if usage is not None:
+        usage.append(getattr(response, "usage", None))
     if response.stop_reason == "refusal":
         raise RuntimeError("Claude declined to group these meals.")
     if response.stop_reason == "max_tokens":
@@ -133,7 +107,8 @@ def _structured(client: anthropic.Anthropic, model: str, system: str, schema: di
     return json.loads(next(b.text for b in response.content if b.type == "text"))
 
 
-def _ask(client: anthropic.Anthropic, model: str, vocabulary: list[str], meals: list[HealthEvent]) -> dict[int, list[str]]:
+def _ask(client: anthropic.Anthropic, model: str, vocabulary: list[str], meals: list[HealthEvent],
+         usage: list | None = None) -> dict[int, list[str]]:
     listing = "\n".join(f"{m.id}: {' '.join(m.detail.split())}" for m in meals)
     prompt = (
         "Existing tags (reuse these when they fit):\n"
@@ -141,7 +116,7 @@ def _ask(client: anthropic.Anthropic, model: str, vocabulary: list[str], meals: 
         + "\n\nMeals, one per line as id: description:\n"
         + listing
     )
-    data = _structured(client, model, SYSTEM, SCHEMA, prompt)
+    data = _structured(client, model, SYSTEM, SCHEMA, prompt, usage=usage)
     wanted = {m.id for m in meals}
     out: dict[int, list[str]] = {}
     for item in data["meals"]:
@@ -152,7 +127,10 @@ def _ask(client: anthropic.Anthropic, model: str, vocabulary: list[str], meals: 
 
 
 def group_tags(session, client: anthropic.Anthropic, model: str) -> int:
-    """Map food tags that have no group yet to a broad group. Returns how many were mapped."""
+    """Map food tags that have no group yet to a broad group. Returns how many were mapped. Raises
+    ai.Limited when today's limit is reached."""
+    from healthsync import ai
+
     mapped = {g.tag for g in session.scalars(select(FoodGroup))}
     unmapped = [t for t in existing_tags(session) if t not in mapped]
     if not unmapped:
@@ -164,7 +142,14 @@ def group_tags(session, client: anthropic.Anthropic, model: str) -> int:
         + "\n\nFood tags to assign, one per line:\n"
         + "\n".join(unmapped)
     )
-    data = _structured(client, model, GROUP_SYSTEM, GROUP_SCHEMA, prompt)
+    session.commit()  # the count below is its own transaction, so nothing of ours may hold a write lock
+    ai.allow("tags")
+    usage: list = []
+    try:
+        data = _structured(client, model, GROUP_SYSTEM, GROUP_SCHEMA, prompt, usage=usage)
+    finally:
+        for u in usage:
+            ai.record("tags", u)
     wanted = set(unmapped)
     count = 0
     for item in data["tags"]:
@@ -197,7 +182,8 @@ def reset(session) -> None:
 def tag_meals(session, client: anthropic.Anthropic | None = None, limit: int | None = None, newest: int | None = None) -> dict:
     """Tag meals that have a description and no tags yet, then group new tags. With `newest`, only
     that many of the latest ones. Returns counts; never raises for a missing key."""
-    settings = get_settings()
+    from healthsync import ai
+
     pending = session.scalars(
         select(HealthEvent)
         .where(HealthEvent.kind == "meal", HealthEvent.detail != "", _untagged())
@@ -205,22 +191,35 @@ def tag_meals(session, client: anthropic.Anthropic | None = None, limit: int | N
         .limit(newest or limit)
     ).all()
     if client is None:
-        key = api_key_for_current_user()
-        if not key:
+        if not ai.available():
             if not pending:
                 return {"tagged": 0, "pending": 0}
-            return {"tagged": 0, "pending": len(pending), "skipped": "No Anthropic API key on this account (add one on the Profile page)."}
-        client = anthropic.Anthropic(api_key=key)
+            return {"tagged": 0, "pending": len(pending), "skipped": NOT_SET_UP}
+        client = ai.client()
+    model = ai.model("tags")
     tagged = 0
-    for i in range(0, len(pending), BATCH):
-        batch = pending[i : i + BATCH]
-        result = _ask(client, settings.meal_tag_model, existing_tags(session), batch)
-        for meal in batch:
-            if meal.id in result:
-                meal.food_tags = result[meal.id]
-                tagged += 1
-        session.flush()
-    grouped = group_tags(session, client, settings.meal_tag_model)
+    try:
+        for i in range(0, len(pending), BATCH):
+            batch = pending[i : i + BATCH]
+            vocabulary = existing_tags(session)
+            # Each batch's tags are committed before the next call is counted: counts are their own
+            # transactions (ai.py) and must not wait on ours, and tags already paid for are kept.
+            session.commit()
+            ai.allow("tags")
+            usage: list = []
+            try:
+                result = _ask(client, model, vocabulary, batch, usage)
+            finally:
+                for u in usage:
+                    ai.record("tags", u)
+            for meal in batch:
+                if meal.id in result:
+                    meal.food_tags = result[meal.id]
+                    tagged += 1
+            session.flush()
+        grouped = group_tags(session, client, model)
+    except ai.Limited:
+        return {"tagged": tagged, "pending": len(pending) - tagged, "skipped": LIMITED}
     return {"tagged": tagged, "pending": len(pending) - tagged, "grouped": grouped}
 
 
@@ -290,10 +289,10 @@ def check_foods(listed: object) -> list[dict] | None:
 _foods = check_foods  # the name older callers use
 
 
-def _ask_nutrition(client: anthropic.Anthropic, model: str, lines: dict[int, str]) -> dict[int, list[dict]]:
+def _ask_nutrition(client: anthropic.Anthropic, model: str, lines: dict[int, str], usage: list | None = None) -> dict[int, list[dict]]:
     """The foods of each meal, for prompt lines by meal id. Touches no database, so it can run in a thread."""
     prompt = "Meals, one per line as id: description:\n" + "\n".join(lines.values())
-    data = _structured(client, model, NUTRITION_SYSTEM, NUTRITION_SCHEMA, prompt, effort="medium")
+    data = _structured(client, model, NUTRITION_SYSTEM, NUTRITION_SCHEMA, prompt, effort="medium", usage=usage)
     return {m["id"]: foods for m in data["meals"] if m.get("id") in lines and (foods := _foods(m.get("foods")))}
 
 
@@ -305,7 +304,9 @@ def _nutrition_line(m: HealthEvent) -> str:
 def estimate_nutrition(session, client: anthropic.Anthropic | None = None, redo: bool = False, newest: int | None = None) -> dict:
     """Estimate nutrition for described meals that have none yet (all of them with redo, only that
     many of the latest with newest).
-    Returns counts; never raises for a missing key."""
+    Returns counts; never raises for a missing key or a reached limit."""
+    from healthsync import ai
+
     query = select(HealthEvent).where(HealthEvent.kind == "meal", HealthEvent.detail != "")
     if not redo:
         query = query.where(HealthEvent.est_kcal.is_(None))
@@ -313,22 +314,35 @@ def estimate_nutrition(session, client: anthropic.Anthropic | None = None, redo:
     if not pending:
         return {"estimated": 0}
     if client is None:
-        key = api_key_for_current_user()
-        if not key:
-            return {"estimated": 0, "skipped": "No Anthropic API key on this account (add one on the Profile page)."}
-        client = anthropic.Anthropic(api_key=key)
-    model = get_settings().meal_tag_model
+        if not ai.available():
+            return {"estimated": 0, "skipped": NOT_SET_UP}
+        client = ai.client()
+    model = ai.model("nutrition")
     by_id = {m.id: m for m in pending}
     batches = [{m.id: _nutrition_line(m) for m in pending[i : i + NUTRITION_BATCH]} for i in range(0, len(pending), NUTRITION_BATCH)]
+    session.commit()  # counts are their own transactions (ai.py), so ours must hold no write lock
+    allowed = []
+    for lines in batches:  # counted here, before the threads, which touch no database
+        try:
+            ai.allow("nutrition")
+        except ai.Limited:
+            break
+        allowed.append(lines)
+    if not allowed:
+        return {"estimated": 0, "skipped": LIMITED}
+    batches = allowed
+    usage: list = []
     found: dict[int, list[dict]] = {}
     failed: Exception | None = None
     with ThreadPoolExecutor(max_workers=min(NUTRITION_CALLS, len(batches))) as pool:
-        for call in [pool.submit(_ask_nutrition, client, model, lines) for lines in batches]:
+        for call in [pool.submit(_ask_nutrition, client, model, lines, usage) for lines in batches]:
             try:
                 found.update(call.result())
             except Exception as exc:
                 failed = exc
                 log.warning("nutrition estimate failed: %s", type(exc).__name__)  # the message could quote a meal
+    for u in usage:  # recorded here: the threads touch no database
+        ai.record("nutrition", u)
     if failed is not None and not found:
         raise failed
     for meal_id, foods in found.items():

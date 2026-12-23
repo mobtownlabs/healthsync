@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from healthsync.db.models import User, session_scope
 from healthsync.security import LoginThrottle, hash_passphrase, verify_passphrase
@@ -306,27 +307,6 @@ def change_password(user_id: int, current: str, new: str, confirm: str | None = 
     end_sessions(user_id, client_id=APP_CLIENT_ID, keep_family=keep_session)
 
 
-def has_api_key(user_id: int) -> bool:
-    from healthsync import meal_tags
-    from healthsync.tenancy import user_token_store
-
-    return bool((user_token_store(user_id).load(meal_tags.API_KEY_NAME) or {}).get("key"))
-
-
-def save_api_key(user_id: int, key: str) -> None:
-    """Check an Anthropic API key with Anthropic, then store it. Raises AccountError if it fails."""
-    from datetime import datetime
-
-    from healthsync import meal_tags
-    from healthsync.tenancy import user_token_store
-
-    key = (key or "").strip()
-    problem = meal_tags.check_api_key(key)
-    if problem:
-        raise AccountError(problem)
-    user_token_store(user_id).save(meal_tags.API_KEY_NAME, {"key": key, "saved_at": datetime.now().isoformat()})
-
-
 def delete_confirmed(user_id: int, confirm_email: str, password: str) -> dict:
     """Delete an account once the user has typed their own email and password."""
     user = get(user_id)
@@ -339,39 +319,144 @@ def delete_confirmed(user_id: int, confirm_email: str, password: str) -> dict:
     return delete_account(user_id)
 
 
-def sign_up(token: str, email: str, name: str, password: str, password2: str, api_key: str, accepted: bool) -> User:
+def _check_new_account(email: str, password: str, password2: str, accepted: bool) -> str:
+    """The sign-up form's checks, the same for an invite and for open sign-up. Returns the email,
+    normalized, or raises AccountError with a sentence to show."""
+    email = normalize_email(email)
+    if not valid_email(email):
+        raise AccountError("Enter a valid email address.")
+    if password != password2:
+        raise AccountError("The two passwords do not match.")
+    if len(password or "") < MIN_PASSWORD:
+        raise AccountError(f"Use a password of at least {MIN_PASSWORD} characters.")
+    if not accepted:
+        raise AccountError("Please read the Terms of Use, the Privacy Policy and the disclaimer, then tick the box to accept them.")
+    return email
+
+
+def _finish_new_account(user: User) -> User:
+    from healthsync import sql_sandbox
+    from healthsync.db.models import get_engine
+
+    with get_engine().begin() as conn:
+        sql_sandbox.ensure_user_views(conn, user.id)
+    return user
+
+
+def sign_up(token: str, email: str, name: str, password: str, password2: str, accepted: bool) -> User:
     """Create an account from an invite: the checks and steps of the sign-up page. The account
-    gets the inviter's time zone, the accepted terms version, its API key and its SQL views."""
+    gets the inviter's time zone, the accepted terms version and its SQL views."""
     from datetime import datetime, timezone
 
-    from healthsync import legal, meal_tags, sql_sandbox
-    from healthsync.db.models import get_engine
+    from healthsync import legal
 
     inv = open_invite(token)
     if inv is None:
         raise AccountError("This invite link has expired or was already used. Ask for a new one.")
     inviter = get(inv.created_by) if inv.created_by else None
-    email = inv.email or email
-    api_key = (api_key or "").strip()
-    if not accepted:
-        raise AccountError("Please read the Terms of Use, the Privacy Policy and the disclaimer, then tick the box to accept them.")
-    if password != password2:
-        raise AccountError("The two passwords do not match.")
-    if len(password or "") < MIN_PASSWORD:
-        raise AccountError(f"Use a password of at least {MIN_PASSWORD} characters.")
+    email = _check_new_account(inv.email or email, password, password2, accepted)
     if find(email):
         raise AccountError("An account with that email already exists. Sign in instead.")
-    problem = meal_tags.check_api_key(api_key)
-    if problem:
-        raise AccountError(problem)
     user = redeem_invite(token, email, password, name=name, timezone=(inviter.timezone if inviter else "UTC"),
                          terms_accepted_at=datetime.now(timezone.utc), terms_version=legal.TERMS_VERSION)
-    from healthsync.tenancy import user_token_store
+    return _finish_new_account(user)
 
-    user_token_store(user.id).save(meal_tags.API_KEY_NAME, {"key": api_key, "saved_at": datetime.now().isoformat()})
-    with get_engine().begin() as conn:
-        sql_sandbox.ensure_user_views(conn, user.id)
-    return user
+
+# ---------------------------------------------------------------- open sign-up
+
+SIGNUP_MINUTES = 15
+SIGNUP_TRIES = 5
+SIGNUPS_PER_EMAIL = 3  # sign-ups started per address and per network in an hour
+SIGNUPS_PER_IP = 10
+signup_throttle = LoginThrottle(per_email=SIGNUPS_PER_EMAIL, per_ip=SIGNUPS_PER_IP, window=3600)
+
+
+class TooMany(AccountError):
+    pass
+
+
+def start_signup(email: str, name: str, password: str, password2: str, accepted: bool, ip: str,
+                 request_id: str = "") -> tuple[str, str]:
+    """Check the form, then email a 6-digit code. Returns the pending sign-up's token (for its page)
+    and the code (to show only when mail is off and the server allows it). Nothing is created yet.
+
+    An address that already has an account gets an email saying so instead, and the result looks
+    the same, so the page never tells anyone which addresses have accounts."""
+    import secrets
+    import time
+
+    from healthsync import mailer, security
+    from healthsync.mcp_server.oauth import keep_pending, stash
+    from healthsync.security import new_token, token_hash
+
+    email = _check_new_account(email, password, password2, accepted)
+    if signup_throttle.blocked(email, ip):
+        raise TooMany("Too many sign-ups from here. Try again in an hour.")
+    signup_throttle.fail(email, ip)
+    code = f"{secrets.randbelow(10**6):06d}"
+    existing = find(email) is not None
+    password_hash = security.hash_passphrase(password)  # for an existing address too, so the time taken says nothing
+    pending = new_token(24)
+    if request_id:
+        keep_pending(request_id, SIGNUP_MINUTES * 60 + 60)
+    stash("signup", pending, {"email": email, "name": " ".join((name or "").split())[:100],
+                              "password_hash": "" if existing else password_hash,
+                              "code_hash": "" if existing else token_hash(code), "tries": 0,
+                              "request": request_id or "", "until": time.time() + SIGNUP_MINUTES * 60},
+          SIGNUP_MINUTES * 60)
+    if existing:
+        mailer.send(email, "You already have a healthsync account", mailer.already_registered_text())
+        return pending, ""
+    if mailer.enabled():
+        mailer.send(email, "Your healthsync code", mailer.signup_code_text(code, SIGNUP_MINUTES))
+    return pending, code
+
+
+def signup_pending(pending: str) -> dict | None:
+    """The pending sign-up's email and request, or None when it is gone. Never the code."""
+    from healthsync.mcp_server.oauth import peek
+
+    data = peek("signup", pending)
+    return {"email": data["email"], "request": data["request"]} if data else None
+
+
+def confirm_signup(pending: str, code: str) -> tuple[User, str]:
+    """Create the account when the code is right. Returns the account and the sign-in request it
+    came from (empty for the website). Raises AccountError: a wrong code says how many tries are
+    left, and the last wrong try ends the sign-up."""
+    import time
+    from datetime import datetime, timezone
+
+    from healthsync import legal
+    from healthsync.mcp_server.oauth import stash, take
+    from healthsync.security import token_hash
+
+    data = take("signup", pending)  # taken, so two tries at once cannot both count as the first
+    gone = "This sign-up has expired. Start again."
+    if data is None:
+        raise AccountError(gone)
+    code = "".join((code or "").split())
+    if not data["code_hash"] or token_hash(code) != data["code_hash"]:
+        data["tries"] += 1
+        left = SIGNUP_TRIES - data["tries"]
+        if left <= 0:
+            raise AccountError("That code is not right, and that was the last try. Start again.")
+        stash("signup", pending, data, max(1, int(data["until"] - time.time())))
+        raise AccountError(f"That code is not right. {left} {'try' if left == 1 else 'tries'} left.")
+    taken = AccountError("An account with that email already exists. Sign in instead.")
+    if find(data["email"]):
+        raise taken
+    try:
+        # Never the owner, even on a new server: the operator's own account is made with ADMIN_EMAIL.
+        with session_scope() as s:
+            user = User(email=data["email"], password_hash=data["password_hash"], name=data["name"], role="member",
+                        timezone="UTC", terms_accepted_at=datetime.now(timezone.utc), terms_version=legal.TERMS_VERSION)
+            s.add(user)
+            s.flush()
+            s.expunge(user)
+    except IntegrityError:  # another sign-up for the address won the race
+        raise taken from None
+    return _finish_new_account(user), data["request"]
 
 
 def issue_invite(created_by: int, email: str, link_for) -> dict:

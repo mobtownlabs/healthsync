@@ -1,7 +1,7 @@
 """Meals logged in healthsync itself: from Claude (the log_meal MCP tool), the website or the app.
 
 A logged meal is a HealthEvent of kind "meal" whose `source` is one of dedupe.LOGGED_MEAL_SOURCES.
-After saving, its food tags, groups and nutrition are worked out with the person's own API key. The
+After saving, its food tags, groups and nutrition are worked out with Claude (ai.py). The
 meal is saved first, so a missing key or a failing Claude API never loses it.
 
 The same meal may also arrive from Clarity, before or after it is logged here. The rules are in
@@ -365,15 +365,12 @@ def _part(meal: HealthEvent) -> None:
 
 def _group() -> str:
     """Work out food tags and nutrition for new meals. Returns a sentence when it could not."""
-    import anthropic
-
-    from healthsync import meal_tags
+    from healthsync import ai, meal_tags
 
     try:
-        key = meal_tags.api_key_for_current_user()
-        if not key:
-            return " Add an Anthropic API key on the Profile page to group meals into foods and estimate nutrition."
-        client = anthropic.Anthropic(api_key=key, timeout=CLAUDE_TIMEOUT_S, max_retries=0)
+        if not ai.available():
+            return " Its foods and nutrition will be worked out when meal help is available."
+        client = ai.client(timeout=CLAUDE_TIMEOUT_S, max_retries=0)
         with session_scope() as s:
             meal_tags.process_meals(s, client=client, newest=GROUP_AT_ONCE)
     except Exception as exc:

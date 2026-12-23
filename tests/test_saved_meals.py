@@ -5,7 +5,8 @@ from datetime import datetime, timedelta
 import pytest
 from sqlalchemy import select
 
-from healthsync import accounts, meal_tags, meals, saved_meals, tenancy
+from healthsync import accounts, meals, saved_meals, tenancy
+from healthsync.config import get_settings
 from healthsync.db.models import FoodGroup, HealthEvent, HiddenMeal, session_scope
 
 NOW = datetime(2026, 12, 23, 7, 45)
@@ -22,7 +23,7 @@ OATS = [food("Oatmeal", "1 bowl", 300)]
 
 @pytest.fixture(autouse=True)
 def no_claude(monkeypatch):
-    monkeypatch.setattr(meal_tags, "api_key_for_current_user", lambda: "")
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "")
 
 
 def put(description, ts, foods, source="app"):
@@ -152,7 +153,7 @@ def claude(monkeypatch):
     import anthropic
 
     CountingClaude.calls = []
-    monkeypatch.setattr(meal_tags, "api_key_for_current_user", lambda: "made-up-key")
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "made-up-key")
     monkeypatch.setattr(anthropic, "Anthropic", CountingClaude)
     return CountingClaude
 

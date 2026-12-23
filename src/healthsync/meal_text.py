@@ -1,6 +1,6 @@
 """Read meals and their times out of a sentence, such as "eggs at 8, then a latte at 10".
 
-Claude, with the person's own API key, says what was eaten and which day and hour the person named.
+Claude says what was eaten and which day and hour the person named.
 It is sent only their words. The date is worked out here, so today's date never goes with them. The
 app shows the result in a form, and nothing is saved until the person has checked it.
 """
@@ -11,15 +11,12 @@ from datetime import date, datetime, time, timedelta, timezone, tzinfo
 
 from healthsync.meal_ai import MealHelpError, Task, ask, plain
 from healthsync.meals import MAX_CARBS_G, MAX_DESCRIPTION
-from healthsync.security import LoginThrottle
 
 __all__ = ["MealHelpError", "read"]
 
 MAX_TEXT = 1000
 MAX_MEALS = 10
 CLAUDE_TIMEOUT_S = 30
-PER_DAY = 60  # like photo_throttle, kept in memory by each web process
-text_throttle = LoginThrottle(per_email=PER_DAY, window=86400)
 
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 DAYS = ["today", "yesterday", "date", *WEEKDAYS]
@@ -70,7 +67,7 @@ SCHEMA = {
     "additionalProperties": False,
 }
 
-TASK = Task(name="meal text reading", doing="Reading the times in your text", could_not="Claude could not read the meals in your text now.",
+TASK = Task(task="text", name="meal text reading", doing="Reading the times in your text", could_not="Claude could not read the meals in your text now.",
             otherwise="set the time yourself", failed_code="read_failed", timeout_s=CLAUDE_TIMEOUT_S)
 
 
@@ -154,7 +151,7 @@ def read(text: str, zone: tzinfo | None = None) -> list[dict]:
     text = text.strip()
     if not text:
         raise MealHelpError(400, "no_food", "Describe the meal in a few words.")
-    answer = ask(TASK, text_throttle, SYSTEM, SCHEMA, f"My food log entry:\n{text}")
+    answer = ask(TASK, SYSTEM, SCHEMA, f"My food log entry:\n{text}")
     now, found = _now(zone), []
     for said in answer.get("meals") or []:
         description = plain(said.get("description"), MAX_DESCRIPTION)

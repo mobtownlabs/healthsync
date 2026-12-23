@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 
 from healthsync import accounts, meal_tags, meals, queries, tenancy
 from healthsync.collectors import clarity_csv, clarity_pdf
+from healthsync.config import get_settings
 from healthsync.db import dedupe
 from healthsync.db.models import GlucoseReading, HealthEvent, get_engine, session_scope
 from tests.conftest import set_profile
@@ -24,7 +25,7 @@ def at(minutes: float) -> datetime:
 @pytest.fixture(autouse=True)
 def no_claude(monkeypatch):
     """No test may reach the Claude API. Tests that want a key set their own."""
-    monkeypatch.setattr(meal_tags, "api_key_for_current_user", lambda: "")
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "")
 
 
 def log(text, ts=NOON, carbs=None, source="web"):
@@ -105,12 +106,12 @@ def test_logging_twice_within_two_minutes_is_one_meal(db):
 
 
 def test_saved_without_a_key_and_when_claude_fails(db, monkeypatch):
-    assert "Profile" in log("Soup")["message"]
+    assert "when meal help is available" in log("Soup")["message"]
 
     def down(*a, **k):
         raise RuntimeError("the secret detail")
 
-    monkeypatch.setattr(meal_tags, "api_key_for_current_user", lambda: "sk-ant-test")
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "sk-ant-test")
     monkeypatch.setattr(meal_tags, "process_meals", down)
     r = log("Rice bowl", at(60))
     assert r["logged"] and "try again" in r["message"] and "secret" not in r["message"]
@@ -127,7 +128,7 @@ def test_tags_groups_and_nutrition_are_filled_with_a_key(db, monkeypatch):
             self.beta = SimpleNamespace(messages=SimpleNamespace(
                 create=lambda **c: (food if "nutrition" in c["system"] else tags).beta.messages.create(**c)))
 
-    monkeypatch.setattr(meal_tags, "api_key_for_current_user", lambda: "sk-ant-test")
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "sk-ant-test")
     monkeypatch.setattr(meal_tags.anthropic, "Anthropic", Client)
     r = log("Lentil soup")
     assert r["meal"]["food_tags"] == ["soup"] and r["meal"]["est_kcal"] == 500

@@ -226,7 +226,7 @@ appId: ai.greenmountainsystems.healthsync
     commands:
       - tapOn: 'Sign in with a passkey'
       - extendedWaitUntil:
-          visible: '(AuthenticationServicesUI|Hello, Testy|That passkey did not work\..*|The passkey request was cancelled or timed out\. Try again\.)'
+          visible: '(AuthenticationServicesUI|Hello, Testy|Skip setup|That passkey did not work\..*|The passkey request was cancelled or timed out\. Try again\.)'
           timeout: 75000
       - takeScreenshot: pk-10-after-passkey-sign-in-tap
       - runFlow:
@@ -235,8 +235,17 @@ appId: ai.greenmountainsystems.healthsync
           commands:
             - evalScript: ${console.log('PASSKEY-STEP signin=sheet (Apple offered the passkey)')}
             - runFlow: passkey-sheet.yaml
+      # A sign-in opens the walkthrough while a setup step is missing; one tap on Skip setup leaves it.
+      - extendedWaitUntil:
+          visible: 'Hello, Testy|Skip setup'
+          timeout: 180000
+      - runFlow:
+          when:
+            visible: 'Skip setup'
+          commands:
+            - tapOn: 'Skip setup'
       - extendedWaitUntil:
           visible: 'Hello, Testy'
-          timeout: 180000
+          timeout: 60000
       - takeScreenshot: pk-11-home-after-passkey
       - evalScript: ${console.log('PASSKEY-STEP signin=ok (signed in with the passkey)')}

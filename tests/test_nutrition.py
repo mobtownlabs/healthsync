@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from healthsync import charts, meal_tags, meals, queries
+from healthsync.config import get_settings
 from healthsync.db.models import HealthEvent, session_scope
 from tests.test_charts import NutritionClient
 from tests.test_meals import FakeClient
@@ -56,7 +57,7 @@ def with_key(monkeypatch):
     tags, food_client = FakeClient(["rice"]), NutritionClient()
     client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(
         create=lambda **c: (food_client if "nutrition" in c["system"] else tags).beta.messages.create(**c))))
-    monkeypatch.setattr(meal_tags, "api_key_for_current_user", lambda: "sk-ant-test")
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "sk-ant-test")
     monkeypatch.setattr(meal_tags.anthropic, "Anthropic", lambda **kw: client)
 
 

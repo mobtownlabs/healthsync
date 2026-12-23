@@ -31,9 +31,9 @@ export const KEEPS_NUMBERS = ' The meal keeps the numbers shown.';
 const NONE_BACK = 'No estimate for this meal.';
 export const NO_ESTIMATE = `${NONE_BACK}${AFTER_SAVING}`;
 
-/** Why an estimate failed, and what happens next. With no key the server's message says it all. */
+/** Why an estimate failed, and what happens next. When meal help is off the server's message says it all. */
 export function failureText(message: string, code: string | null, kept: boolean): string {
-  if (code === 'no_api_key') return message;
+  if (code === 'unavailable' || code === 'no_api_key') return message;
   return message + (kept ? KEEPS_NUMBERS : AFTER_SAVING);
 }
 

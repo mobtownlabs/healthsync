@@ -135,8 +135,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Save an Anthropic API key
-         * @description Checked with Anthropic first. Stored encrypted and never sent back.
+         * No longer used: meal help needs no key
+         * @description Always 400. healthsync's own key is used for every account. Kept so app builds older than 0.9 get a sentence to show rather than a missing page.
          */
         put: operations["save_api_key"];
         post?: never;
@@ -510,7 +510,7 @@ export interface paths {
         put?: never;
         /**
          * Log a meal
-         * @description Foods and nutrition are worked out with the person's own Anthropic key. The meal is saved whether or not that works, and message says so. A meal already imported from Clarity is joined rather than added twice.
+         * @description Foods and nutrition are worked out with Claude, within the person's daily limits. The meal is saved whether or not that works, and message says so. A meal already imported from Clarity is joined rather than added twice.
          */
         post: operations["log_meal"];
         delete?: never;
@@ -584,7 +584,7 @@ export interface paths {
         put?: never;
         /**
          * Suggest a meal description from a photo
-         * @description Asks Claude with the person's own Anthropic key, and logs nothing. Show the description in a form, then save it with POST /meals. The photo is not stored, and its location and other metadata are removed before it is sent.
+         * @description Asks Claude, within the person's daily limit, and logs nothing. Show the description in a form, then save it with POST /meals. The photo is not stored, and its location and other metadata are removed before it is sent.
          */
         post: operations["describe_meal_photo"];
         delete?: never;
@@ -604,7 +604,7 @@ export interface paths {
         put?: never;
         /**
          * Read meals and their times from a sentence
-         * @description Asks Claude with the person's own Anthropic key, and logs nothing. Show the meals for the person to check, then save each with POST /meals. Only the text is sent, and the server works out the dates.
+         * @description Asks Claude, within the person's daily limit, and logs nothing. Show the meals for the person to check, then save each with POST /meals. Only the text is sent, and the server works out the dates.
          */
         post: operations["read_meal_text"];
         delete?: never;
@@ -624,7 +624,7 @@ export interface paths {
         put?: never;
         /**
          * Estimate the foods and calories of meals
-         * @description Asks Claude with the person's own Anthropic key, and stores nothing. Show the foods for the person to check, then save with POST /meals. Send foods to have exactly those priced. A meal Claude gave no usable foods for has empty foods.
+         * @description Asks Claude, within the person's daily limit, and stores nothing. Show the foods for the person to check, then save with POST /meals. Send foods to have exactly those priced. A meal Claude gave no usable foods for has empty foods.
          */
         post: operations["estimate_meals"];
         delete?: never;
@@ -1617,7 +1617,7 @@ export interface components {
         ApiKeyIn: {
             /**
              * Api Key
-             * @description An Anthropic API key, sk-ant-...; checked with Anthropic before saving
+             * @description Ignored
              */
             api_key: string;
         };
@@ -2636,7 +2636,7 @@ export interface components {
             age: number | null;
             /**
              * Has Api Key
-             * @description Whether an Anthropic API key is saved (it is never sent back)
+             * @description Always true. Kept for app builds older than 0.9, which showed a key form when false
              */
             has_api_key: boolean;
             /** Terms Version */
@@ -4263,7 +4263,11 @@ export interface components {
             password: string;
             /** Password Again */
             password_again: string;
-            /** Api Key */
+            /**
+             * Api Key
+             * @description Ignored. No key is needed any more
+             * @default
+             */
             api_key: string;
             /**
              * Accept Terms

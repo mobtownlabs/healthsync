@@ -63,18 +63,36 @@ def first(nodes: list[Node], *labels: str, pkg: str = "") -> Node | None:
 # ---------------------------------------------------------------- the steps
 
 
+def home_after_sign_in(p: Phone, timeout: float) -> None:
+    """Home, through the walkthrough a sign-in opens while a setup step is missing (on a fresh
+    emulator Health Connect is never connected). One tap on Skip setup must be enough."""
+    seen = p.wait("Home, or the walkthrough a sign-in opens", lambda ns: first(ns, "Hello, Testy", "Skip setup", pkg=APP), timeout)
+    if seen.says("Skip setup"):
+        p.save("walkthrough-after-sign-in")
+        p.tap(seen)
+        p.wait("Home after one tap on Skip setup", lambda ns: first(ns, "Hello, Testy", pkg=APP), 30)
+
+
 def sign_in(p: Phone) -> None:
     """Through the real browser tab, with Chrome's own first-run questions."""
     p.open_app()
     p.tap(p.wait("the Sign in button", lambda ns: first(ns, "Sign in", pkg=APP)))
 
     asked = set()
+    since: dict[str, float] = {}
 
     def login_page(nodes: list[Node]) -> Node | None:
         field = next((n for n in nodes if n.pkg == CHROME and "EditText" in n.cls and not n.password), None)
         heading = next((n for n in nodes if n.has("Sign in to the healthsync app")), None)
         if field and heading:
-            return field
+            # The page shows "Sign in with a passkey" a moment after it loads, which moves the form
+            # down, and a tap meant for the email field then lands on that button and opens Android's
+            # passkey sheet. So the field counts once the button is in, or after 3 s without it.
+            settled = any(n.has("Or sign in with your email and password") for n in nodes)
+            since.setdefault("field", time.monotonic())
+            if settled or time.monotonic() - since["field"] > 3:
+                return field
+            return None
         question = first(nodes, "Use without an account", "Stay signed out", "Accept & continue", "No thanks", "Not now", "Got it",
                          pkg=CHROME)
         if question:
@@ -88,7 +106,7 @@ def sign_in(p: Phone) -> None:
     p.save("sign-in-page")
     p.tap(p.wait("the page's Sign in button", lambda ns: next(
         (n for n in ns if n.pkg == CHROME and n.says("Sign in") and "Button" in n.cls), None)))
-    p.wait("Home with the account's name", lambda ns: first(ns, "Hello, Testy", pkg=APP), 60)
+    home_after_sign_in(p, 60)
     if not rows("select 1 from oauth_grants where client_id = 'healthsync-app' and kind = 'refresh'"):
         raise Failed("the server has no sign-in for the app")
 

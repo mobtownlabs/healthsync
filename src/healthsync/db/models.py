@@ -267,6 +267,20 @@ class HiddenMeal(UserOwned, Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class AiUsage(UserOwned, Base):
+    """Calls to Claude (ai.py) per person, day and task, with their tokens. Counts only, never content."""
+
+    __tablename__ = "ai_usage"
+    __table_args__ = (UniqueConstraint("user_id", "day", "task", name="uq_ai_usage"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    day: Mapped[date] = mapped_column(Date)
+    task: Mapped[str] = mapped_column(String(16))
+    calls: Mapped[int] = mapped_column(Integer, default=0)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class MedicationDose(UserOwned, Base):
     """`drug` holds the normalized name (queries.normalize_drug)."""
 

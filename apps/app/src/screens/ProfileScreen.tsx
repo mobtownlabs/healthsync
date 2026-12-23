@@ -37,7 +37,6 @@ export default function ProfileScreen() {
           <ProfileForm key={JSON.stringify(me)} me={me} onSaved={reloadMe} />
           <PasskeysCard />
           <PasswordForm />
-          <ApiKeyForm hasKey={me.has_api_key} onSaved={reloadMe} />
           <YourData me={me} />
           <SectionHeader title="Session" />
           <Button title="Sign out" variant="secondary" onPress={() => void signOut()} />
@@ -255,50 +254,6 @@ function PasswordForm() {
       />
       <FeedbackBanner value={feedback} />
       <Button title="Change password" onPress={save} loading={busy} />
-    </Card>
-  );
-}
-
-function ApiKeyForm({ hasKey, onSaved }: { hasKey: boolean; onSaved: () => Promise<void> }) {
-  const { api } = useAuth();
-  const [key, setKey] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<Feedback>(null);
-
-  async function save() {
-    setFeedback(null);
-    setBusy(true);
-    try {
-      const res = await unwrap(api.PUT('/api/v1/me/api-key', { body: { api_key: key.trim() } }));
-      setKey('');
-      setFeedback({ ok: true, message: res.message });
-      await onSaved();
-    } catch (err) {
-      setFeedback({ ok: false, message: errorMessage(err) });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Card>
-      <AppText variant="subheading">Anthropic API key</AppText>
-      <AppText variant="small" tone="secondary">
-        {hasKey
-          ? 'A key is saved. It groups your meals into foods. Paste a new one to replace it.'
-          : 'No key saved. Meal grouping needs one.'}
-      </AppText>
-      <TextField
-        label={hasKey ? 'New API key' : 'API key'}
-        value={key}
-        onChangeText={setKey}
-        secureTextEntry
-        autoCapitalize="none"
-        autoCorrect={false}
-        hint="Checked with Anthropic before it is saved."
-      />
-      <FeedbackBanner value={feedback} />
-      <Button title={hasKey ? 'Replace key' : 'Save key'} onPress={save} loading={busy} />
     </Card>
   );
 }

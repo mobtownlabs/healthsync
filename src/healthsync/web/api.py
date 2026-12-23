@@ -303,7 +303,7 @@ class Me(BaseModel):
     drug_aliases: str = Field(description="alias=standard name pairs, comma-separated")
     medication_list: list[str]
     age: int | None
-    has_api_key: bool = Field(description="Whether an Anthropic API key is saved (it is never sent back)")
+    has_api_key: bool = Field(description="Always true. Kept for app builds older than 0.9, which showed a key form when false")
     terms_version: str | None
     setup_done: bool = Field(description="Whether the first sign-in walkthrough was finished or skipped")
 
@@ -314,7 +314,7 @@ def _me(uid: int) -> dict:
     return {"id": user.id, "email": user.email, "name": user.name or "", "role": user.role, "is_admin": bool(user.is_admin),
             "sex": user.sex or "", "birth_date": user.birth_date or "", "height_cm": user.height_cm or 0.0,
             "timezone": user.timezone or "UTC", "medications": user.medications or "", "drug_aliases": user.drug_aliases or "",
-            "medication_list": prof.medication_list, "age": prof.age, "has_api_key": accounts.has_api_key(uid),
+            "medication_list": prof.medication_list, "age": prof.age, "has_api_key": True,
             "terms_version": user.terms_version, "setup_done": user.setup_done_at is not None}
 
 
@@ -358,7 +358,7 @@ class PasswordChange(Strict):
 
 
 class ApiKeyIn(Strict):
-    api_key: str = Field(description="An Anthropic API key, sk-ant-...; checked with Anthropic before saving")
+    api_key: str = Field(description="Ignored")
 
 
 class DeleteAccount(Strict):
@@ -392,7 +392,7 @@ class SignUp(Strict):
     name: str = ""
     password: str
     password_again: str
-    api_key: str
+    api_key: str = Field("", description="Ignored. No key is needed any more")
     accept_terms: bool = Field(description="Accepts the Terms of Use, Privacy Policy and disclaimer")
 
 
@@ -1098,11 +1098,12 @@ def change_password(uid, session, body: PasswordChange):
     return {"message": "Password changed. Your other devices and browsers are signed out."}
 
 
-@endpoint("PUT", "/me/api-key", summary="Save an Anthropic API key", tag="Account", body=ApiKeyIn, response=Message)
+@endpoint("PUT", "/me/api-key", summary="No longer used: meal help needs no key", tag="Account", body=ApiKeyIn,
+          response=Message)
 def save_api_key(uid, session, body: ApiKeyIn):
-    """Checked with Anthropic first. Stored encrypted and never sent back."""
-    accounts.save_api_key(uid, body.api_key)
-    return {"message": "API key saved."}
+    """Always 400. healthsync's own key is used for every account. Kept so app builds older than 0.9 get a
+    sentence to show rather than a missing page."""
+    raise ApiError(400, "not_needed", "No API key is needed any more. healthsync takes care of meal help for you.")
 
 
 @endpoint("GET", "/me/export", summary="Download all of my data", tag="Account", produces="application/zip")
@@ -1169,7 +1170,7 @@ def accept_invite(token: str, body: SignUp):
     """Creates the account. The app then signs in with the OAuth flow as usual."""
     if accounts.invite_info(token) is None:
         raise ApiError(410, "expired", "This invite link has expired or was already used. Ask for a new one.")
-    user = accounts.sign_up(token, body.email, body.name, body.password, body.password_again, body.api_key, body.accept_terms)
+    user = accounts.sign_up(token, body.email, body.name, body.password, body.password_again, body.accept_terms)
     return {"id": user.id, "email": user.email, "message": "Account created. Sign in to continue."}
 
 
@@ -1183,7 +1184,7 @@ def forgot(body: EmailIn):
     ip = client_ip(request.headers.get("X-Forwarded-For"), request.remote_addr)
     accounts.request_reset(body.email, ip, lambda t: _link("reset_password", t))
     if not mailer.enabled():
-        return {"message": "Ask the person who invited you to healthsync for a password reset link."}
+        return {"message": "Ask an admin of this healthsync server for a password reset link."}
     return {"message": "If that email has an account, a link to reset the password is on its way."}
 
 
@@ -1326,7 +1327,7 @@ def _meal_id(value: str) -> int:
 
 @endpoint("POST", "/meals", summary="Log a meal", tag="Meals", body=MealIn, response=MealLogged)
 def log_meal(uid, session, body: MealIn):
-    """Foods and nutrition are worked out with the person's own Anthropic key. The meal is saved whether or not that
+    """Foods and nutrition are worked out with Claude, within the person's daily limits. The meal is saved whether or not that
     works, and message says so. A meal already imported from Clarity is joined rather than added twice."""
     return _meal_call(meal_log.log_and_group, **_on_phone_clock(body.model_dump()), source="app")
 
@@ -1361,7 +1362,7 @@ def unhide_saved_meal(uid, session, body: SavedMealKey):
 @endpoint("POST", "/meals/describe-photo", summary="Suggest a meal description from a photo", tag="Meals", body=MealPhotoIn,
           response=MealSuggestion, max_body=meal_photo.MAX_BODY, too_large=meal_photo.TOO_LARGE, errors=[413, 429, 502, 504])
 def describe_meal_photo(uid, session, body: MealPhotoIn):
-    """Asks Claude with the person's own Anthropic key, and logs nothing. Show the description in a form, then save it
+    """Asks Claude, within the person's daily limit, and logs nothing. Show the description in a form, then save it
     with POST /meals. The photo is not stored, and its location and other metadata are removed before it is sent."""
     try:
         return meal_photo.describe(body.image)
@@ -1372,7 +1373,7 @@ def describe_meal_photo(uid, session, body: MealPhotoIn):
 @endpoint("POST", "/meals/read-text", summary="Read meals and their times from a sentence", tag="Meals", body=MealTextIn,
           response=MealsRead, errors=[429, 502, 504])
 def read_meal_text(uid, session, body: MealTextIn):
-    """Asks Claude with the person's own Anthropic key, and logs nothing. Show the meals for the person to check, then
+    """Asks Claude, within the person's daily limit, and logs nothing. Show the meals for the person to check, then
     save each with POST /meals. Only the text is sent, and the server works out the dates."""
     try:
         return {"meals": meal_text.read(body.text, ZoneInfo(body.timezone) if body.timezone else None)}
@@ -1383,7 +1384,7 @@ def read_meal_text(uid, session, body: MealTextIn):
 @endpoint("POST", "/meals/estimate", summary="Estimate the foods and calories of meals", tag="Meals", body=MealEstimateIn,
           response=MealsEstimated, errors=[429, 502, 504])
 def estimate_meals(uid, session, body: MealEstimateIn):
-    """Asks Claude with the person's own Anthropic key, and stores nothing. Show the foods for the person to check, then
+    """Asks Claude, within the person's daily limit, and stores nothing. Show the foods for the person to check, then
     save with POST /meals. Send foods to have exactly those priced. A meal Claude gave no usable foods for has empty foods."""
     try:
         priced = meal_estimate.estimate([m.model_dump() for m in body.meals])

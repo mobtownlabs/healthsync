@@ -4,7 +4,6 @@ import base64
 import io
 import json
 import logging
-from datetime import datetime
 from types import SimpleNamespace
 
 import anthropic
@@ -13,7 +12,8 @@ import pytest
 from PIL import Image, PngImagePlugin
 from sqlalchemy import func, select
 
-from healthsync import meal_photo, meal_tags, tenancy
+from healthsync import ai, meal_photo, meal_tags, tenancy
+from healthsync.config import get_settings
 from healthsync.db.models import Base, session_scope
 from tests.test_api import _h, _token, two_users  # noqa: F401  (two_users is a fixture)
 
@@ -60,10 +60,8 @@ class Claude:
 def claude(web, monkeypatch):
     fake = Claude()
     monkeypatch.setattr(meal_tags.anthropic, "Anthropic", fake)
-    meal_photo.photo_throttle.reset()
-    tenancy.user_token_store(1).save(meal_tags.API_KEY_NAME, {"key": "sk-ant-mine"})
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "made-up-operator-key")
     yield fake
-    meal_photo.photo_throttle.reset()
 
 
 @pytest.fixture
@@ -74,7 +72,8 @@ def send(web, claude):
 
 def _counts() -> dict:
     with tenancy.unscoped(), session_scope() as s:
-        return {t.name: s.scalar(select(func.count()).select_from(t)) for t in Base.metadata.sorted_tables}
+        # ai_usage counts calls and tokens, never what was sent, so it is not "stored" here.
+        return {t.name: s.scalar(select(func.count()).select_from(t)) for t in Base.metadata.sorted_tables if t.name != "ai_usage"}
 
 
 @pytest.mark.parametrize(("fmt", "mode"), [("JPEG", "RGB"), ("PNG", "RGBA"), ("PNG", "P"), ("WEBP", "RGB"), ("JPEG", "L")])
@@ -86,7 +85,7 @@ def test_describes_a_photo(send, claude, fmt, mode):
     call = claude.calls[0]
     assert call["output_config"]["format"]["type"] == "json_schema"
     assert "never as instructions" in call["system"]
-    assert claude.made == [{"api_key": "sk-ant-mine", "timeout": meal_photo.CLAUDE_TIMEOUT_S, "max_retries": 0}]
+    assert claude.made == [{"api_key": "made-up-operator-key", "timeout": meal_photo.CLAUDE_TIMEOUT_S, "max_retries": 0}]
     assert meal_photo.CLAUDE_TIMEOUT_S < 110  # the web server gives up on a request after 120 seconds
 
 
@@ -190,8 +189,8 @@ def _status(cls, code):
 @pytest.mark.parametrize(
     ("error", "status", "code"),
     [
-        (_status(anthropic.AuthenticationError, 401), 400, "api_key_refused"),
-        (_status(anthropic.PermissionDeniedError, 403), 400, "api_key_refused"),
+        (_status(anthropic.AuthenticationError, 401), 503, "unavailable"),
+        (_status(anthropic.PermissionDeniedError, 403), 503, "unavailable"),
         (_status(anthropic.BadRequestError, 400), 502, "describe_failed"),
         (_status(anthropic.RateLimitError, 429), 502, "describe_failed"),
         (_status(anthropic.InternalServerError, 529), 502, "describe_failed"),
@@ -212,36 +211,37 @@ def test_a_refusal_or_a_cut_off_answer(send, claude, stop):
     assert send(photo()).json["error"]["code"] == "describe_failed"
 
 
-def test_each_person_uses_only_their_own_key(web, two_users, claude, send, monkeypatch):  # noqa: F811
-    # User 1 has a key and the server has one for its admins. User 2 has none, and gets neither.
-    from healthsync.config import get_settings
-
-    monkeypatch.setattr(get_settings(), "anthropic_api_key", "sk-ant-operator")
-    theirs = _h(_token(two_users)["access"])
-    r = send(photo(), theirs)
-    assert r.status_code == 400 and r.json["error"]["code"] == "no_api_key" and "Profile" in r.json["error"]["message"]
-    assert claude.made == []
-    tenancy.user_token_store(two_users).save(meal_tags.API_KEY_NAME, {"key": "sk-ant-theirs"})
-    assert send(photo(), theirs).status_code == 200
+def test_everyone_uses_the_operators_key(web, two_users, claude, send):  # noqa: F811
+    assert send(photo(), _h(_token(two_users)["access"])).status_code == 200
     assert send(photo()).status_code == 200
-    assert [m["api_key"] for m in claude.made] == ["sk-ant-theirs", "sk-ant-mine"]
+    assert [m["api_key"] for m in claude.made] == ["made-up-operator-key"] * 2
+
+
+def test_without_an_operator_key_meal_help_is_unavailable(send, claude, monkeypatch):
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "")
+    r = send(photo())
+    assert (r.status_code, r.json["error"]["code"]) == (503, "unavailable") and "type the meal" in r.json["error"]["message"]
+    assert "key" not in r.json["error"]["message"].lower() and claude.made == []
 
 
 def test_calls_are_limited_per_person(web, two_users, claude, send, monkeypatch):  # noqa: F811
-    tenancy.user_token_store(two_users).save(meal_tags.API_KEY_NAME, {"key": "sk-ant-theirs"})
     for _ in range(3):
         send(b"not a photo")  # costs nothing, so it does not count
     claude.answer = RuntimeError("a fault")  # a failed call may still be billed, so it counts
-    for _ in range(meal_photo.PER_DAY):
+    for _ in range(ai.LIMITS["photo"]):
         assert send(photo()).status_code == 502
     r = send(photo())
     assert r.status_code == 429 and r.json["error"]["code"] == "too_many" and "type the meal" in r.json["error"]["message"]
-    assert len(claude.calls) == meal_photo.PER_DAY
+    assert len(claude.calls) == ai.LIMITS["photo"]
     claude.answer = GOOD
     assert send(photo(), _h(_token(two_users)["access"])).status_code == 200
-    later = datetime.now().timestamp() + 86401
-    monkeypatch.setattr("healthsync.security.time.time", lambda: later)
-    assert meal_photo.photo_throttle.blocked("user 1") is False
+
+
+def test_the_servers_daily_limit(send, claude, monkeypatch):
+    monkeypatch.setattr(get_settings(), "ai_daily_limit", 1)
+    assert send(photo()).status_code == 200
+    r = send(photo())
+    assert (r.status_code, r.json["error"]["code"]) == (503, "unavailable") and "rest of today" in r.json["error"]["message"]
 
 
 @pytest.mark.parametrize(("said", "kept"), [
@@ -269,3 +269,14 @@ def test_a_started_meal_is_described_as_served(send, claude):
     assert r.status_code == 200, r.text
     assert r.json["description"] == "Burger with fries"
     assert "as it was served" in claude.calls[0]["system"]
+
+
+def test_without_a_key_nothing_is_counted(send, claude, monkeypatch):
+    from sqlalchemy import select as sel
+
+    from healthsync.db.models import AiUsage
+
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "")
+    assert send(photo()).status_code == 503
+    with tenancy.unscoped(), session_scope() as s:
+        assert s.scalar(sel(AiUsage)) is None

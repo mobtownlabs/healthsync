@@ -4,6 +4,9 @@ import type { Session, TokenResponseBody } from './session';
 
 export type SignInResult = { ok: true } | { ok: false; cancelled: boolean; message: string };
 
+/** create opens the tab on the form to create an account (prompt=create), then signs in as usual. */
+export type SignInOptions = { create?: boolean };
+
 /**
  * Where the server sends the browser back. A development or store build gets
  * healthsync://auth/callback, Expo Go gets an exp:// address (allow `exp://` on a development
@@ -14,7 +17,7 @@ export function signInRedirectUri(): string {
 }
 
 /** OAuth 2.1 authorization code with PKCE (S256), as the public client the server names. */
-export async function signIn(session: Session): Promise<SignInResult> {
+export async function signIn(session: Session, options: SignInOptions = {}): Promise<SignInResult> {
   let config;
   try {
     config = await session.authConfig();
@@ -33,7 +36,10 @@ export async function signIn(session: Session): Promise<SignInResult> {
     scopes: config.scope.split(' ').filter(Boolean),
     usePKCE: true,
     codeChallengeMethod: CodeChallengeMethod.S256,
-    extraParams: { resource: config.resource },
+    extraParams: {
+      resource: config.resource,
+      ...(options.create ? { prompt: 'create' } : {}),
+    },
   });
   const result = await request.promptAsync({
     authorizationEndpoint: config.authorization_endpoint,

@@ -8,7 +8,8 @@ from datetime import datetime, timedelta
 import pytest
 from starlette.testclient import TestClient
 
-from healthsync import config, meal_tags
+from healthsync import config
+from healthsync.config import get_settings
 from healthsync.security import hash_passphrase
 from tests.conftest import TEST_PASSWORD as PASS
 
@@ -165,7 +166,7 @@ def test_full_flow_and_tool_call(client, monkeypatch):
     trends = json.loads(tool("meal_trends", {"period": "day"}))
     assert "logged" in trends["note"] and trends["rows"] == []
 
-    monkeypatch.setattr(meal_tags, "api_key_for_current_user", lambda: "")
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "")
     meal = json.loads(tool("log_meal", {"description": " Lentil soup ", "when": "2026-12-01T12:30"}))
     assert meal["logged"] and meal["meal"]["description"] == "Lentil soup" and meal["meal"]["source"] == "mcp"
     assert json.loads(tool("log_meal", {"description": "Lentil soup", "when": "2026-12-01T12:31"}))["duplicate"]

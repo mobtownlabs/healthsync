@@ -63,14 +63,29 @@ class Settings(BaseSettings):
     # own scheme, and localhost entries on any port. {PUBLIC_URL}/auth/callback, the app's web build,
     # is always allowed. For Expo Go in development add "exp://", which allows any exp:// address.
     app_allowed_redirects: str = "healthsync://auth/callback,http://localhost,http://127.0.0.1"
-    # Claude API key for grouping meal descriptions into foods (SSM ANTHROPIC_API_KEY). Empty skips it.
+    # The operator's Claude API key, used for every account's meal help (SSM ANTHROPIC_API_KEY).
+    # Empty turns meal help off. See ai.py.
     anthropic_api_key: str = ""
+    # Only "anthropic" for now; ai.client() is where another provider would go.
+    ai_provider: str = "anthropic"
+    # The model for every meal task, unless the task's own setting below names another.
     meal_tag_model: str = "claude-opus-5-5"
+    ai_model_photo: str = ""
+    ai_model_text: str = ""
+    ai_model_estimate: str = ""
+    ai_model_tags: str = ""
+    ai_model_nutrition: str = ""
+    # Calls to Claude per day for the whole server, all accounts together (each person also has
+    # their own limits, ai.LIMITS).
+    ai_daily_limit: int = 3000
     # S3 bucket for raw uploads and database backups (set on AWS).
     s3_bucket: str = ""
     # Sender for invite and password reset emails through Amazon SES, e.g. "healthsync <no-reply@example.com>".
     # Empty means no email: the admin copies links by hand.
     email_sender: str = ""
+    # Open sign-up emails a code to confirm the address. Without email, sign-up is closed, unless this
+    # is set, which shows the code on the page instead. Only for development and the end-to-end tests.
+    signup_code_on_page: bool = False
     # Where replies to those emails go, e.g. a support address. Empty sends no Reply-To.
     email_reply_to: str = ""
 

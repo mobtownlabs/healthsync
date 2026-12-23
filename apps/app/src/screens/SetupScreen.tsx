@@ -57,7 +57,7 @@ const SEXES: { value: '' | 'female' | 'male'; label: string }[] = [
  * step or Skip setup on the first records it as done (once), then goes Home.
  */
 export default function SetupScreen() {
-  const { api, me, reloadMe, noteSetupDone } = useAuth();
+  const { api, me, reloadMe, noteSetupDone, setupWanted } = useAuth();
   const { step } = useLocalSearchParams<{ step?: string }>();
   const [index, setIndex] = useState(() => stepIndex(step));
   // A link to another step while this screen is open, such as from the Home card, moves to it.
@@ -69,7 +69,21 @@ export default function SetupScreen() {
   const incoming = useIncomingFile();
   const shownFile = useRef<string | null>(null);
   const [finishing, setFinishing] = useState(false);
+  // Counts Finish presses; the effect below goes Home once for each, when the walkthrough has closed.
+  const [leaveAsked, setLeaveAsked] = useState(0);
+  const leaveDone = useRef(0);
   const [error, setError] = useState<string | null>(null);
+
+  // Home opens once the root layout has rendered with the walkthrough closed. Going there sooner is
+  // cancelled by the layout's guard, which would leave the person here after one tap.
+  const closed = me?.setup_done !== false && !setupWanted;
+  useEffect(() => {
+    if (leaveAsked === leaveDone.current || !closed) return;
+    leaveDone.current = leaveAsked;
+    // From More or the Home card, Home is already below. Replacing would stack a second set of tabs.
+    if (router.canGoBack()) router.dismissTo('/');
+    else router.replace('/');
+  }, [leaveAsked, closed]);
 
   // Before setup is done the tabs, and their Upload screen, are closed. A file shared into the app
   // waits on the Upload screen reached from here instead, still only sent once confirmed there.
@@ -92,11 +106,10 @@ export default function SetupScreen() {
         // The root layout opens Home only once the account says setup is done. The server has it
         // now, so the app says so too, even when reading the account again failed.
         await reloadMe();
-        noteSetupDone();
       }
-      // From More or the Home card, Home is already below. Replacing would stack a second set of tabs.
-      if (router.canGoBack()) router.dismissTo('/');
-      else router.replace('/');
+      // Also ends the walkthrough a sign-in opened for an account that had finished it before.
+      noteSetupDone();
+      setLeaveAsked((n) => n + 1);
     } catch (err) {
       setError(errorMessage(err));
     } finally {

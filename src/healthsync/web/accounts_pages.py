@@ -1,4 +1,4 @@
-"""Account pages: sign-up from an invite, profile, password reset, admin, export and deletion.
+"""Account pages: sign-up (open, or from an invite), profile, password reset, admin, export and deletion.
 
 `register` is called by create_app with the app's own render, login_required and csrf helpers,
 so these pages look and behave like the rest of the site.
@@ -21,26 +21,32 @@ reset_throttle = accounts.reset_throttle
 
 COMMON_ZONES = accounts.COMMON_ZONES
 
-API_KEY_HELP = """<p class=muted>healthsync uses Claude to group your meals into foods and estimate their nutrition. That runs on
-your own Anthropic API key, so the cost (usually a few cents a month) is billed to you. Create a key at
-<a href="https://console.anthropic.com/settings/keys" target=_blank rel="noopener noreferrer">console.anthropic.com</a>,
-under Settings, then API keys. It is stored encrypted and never shown again.</p>"""
-
 SIGNUP = """<h1>Create your healthsync account</h1>
-{% if inviter %}<p>{{ inviter }} invited you.</p>{% endif %}
+{% if inviter %}<p>{{ inviter }} invited you.</p>{% else %}<p>Already have an account? <a href="{{ signin_url }}">Sign in</a>.</p>{% endif %}
 <form method=post><input type=hidden name=csrf value="{{ csrf }}">
 <p><label>Email<br><input type=email name=email value="{{ email }}" {% if locked %}readonly style="opacity:.7"{% endif %} required size=36 autocomplete=username></label>
 {% if locked %}<br><small class=muted>This invite is for this address.</small>{% endif %}</p>
 <p><label>Your name<br><input name=name value="{{ name }}" size=36 autocomplete=name></label></p>
 <p><label>Password, at least 12 characters<br><input type=password name=password required minlength=12 size=36 autocomplete=new-password></label></p>
 <p><label>Password again<br><input type=password name=password2 required minlength=12 size=36 autocomplete=new-password></label></p>
-<p><label>Anthropic API key<br><input type=password name=api_key required size=36 autocomplete=off placeholder="sk-ant-..."></label></p>
-""" + API_KEY_HELP + """
 <p class=problem>{{ notice }} <a href="/disclaimer" target=_blank rel=noopener>Read the full disclaimer</a>.</p>
 <p><label><input type=checkbox name=accept value=yes required> I agree to the
 <a href="/terms" target=_blank rel=noopener>Terms of Use</a> and the <a href="/privacy" target=_blank rel=noopener>Privacy Policy</a>,
 and I accept the <a href="/disclaimer" target=_blank rel=noopener>disclaimer</a>. {{ accept_label }}</label></p>
-<p><button>Create account</button></p></form>"""
+<p><button>{{ button }}</button></p></form>"""
+
+SIGNUP_CLOSED = """<h1>Create your healthsync account</h1>
+<p>Sign-up is not available on this server right now. Ask whoever runs it for an invite.</p>"""
+
+SIGNUP_CODE = """<h1>Check your email</h1>
+<p>We sent a 6-digit code to <strong>{{ email }}</strong>. It works for {{ minutes }} minutes.</p>
+{% if shown %}<p class=flash>Email is off on this server, so here is the code: <strong>{{ shown }}</strong></p>{% endif %}
+<form method=post><input type=hidden name=csrf value="{{ csrf }}">
+<p><label>Code<br><input name=code required inputmode=numeric autocomplete=one-time-code pattern="[0-9 ]{6,7}" size=10 autofocus></label></p>
+<p><button>Create account</button></p></form>
+<p class=muted>No email? Check your spam folder, or <a href="{{ restart }}">start again</a>.</p>"""
+
+SIGNUP_GONE = """<h1>Start again</h1><p>This sign-up has expired or was used. <a href="{{ restart }}">Start again</a>.</p>"""
 
 DISCLAIMER_PAGE = """<h1>Disclaimer</h1>
 {% for para in paragraphs %}<p>{{ para }}</p>{% endfor %}
@@ -72,7 +78,7 @@ FORGOT = """<h1>Forgot your password</h1>
 {% if email_on %}<form method=post><input type=hidden name=csrf value="{{ csrf }}">
 <p>Enter your email and we will send a link to choose a new password.</p>
 <div class=row><input type=email name=email required autocomplete=username placeholder=Email><button>Send link</button></div></form>
-{% else %}<p>Ask the person who invited you to healthsync for a password reset link.</p>{% endif %}
+{% else %}<p>Ask an admin of this healthsync server for a password reset link.</p>{% endif %}
 <p><a href="{{ url_for('login') }}">Back to sign in</a></p>"""
 
 PROFILE = """{% if welcome %}<p class=flash>Welcome to healthsync. Add a few details so your charts can show healthy ranges for you, then
@@ -105,12 +111,6 @@ Claude sees these through the my_profile tool.</p>
 <p class=muted>Doses logged under another name are counted as the standard one, so a brand and its generic are not doubled.</p>
 <p><button>Save</button></p></form></section>
 
-<section class=card id=api-key><h2>Anthropic API key</h2>
-<p>{% if has_key %}A key is saved.{% else %}No key saved, so meals are not grouped into foods or given nutrition estimates.{% endif %}</p>
-<form method=post><input type=hidden name=csrf value="{{ csrf }}"><input type=hidden name=action value=api_key>
-<div class=row><input type=password name=api_key required autocomplete=off placeholder="{{ 'Paste a new key to replace it' if has_key else 'sk-ant-...' }}">
-<button>{{ 'Replace key' if has_key else 'Save key' }}</button></div></form>
-""" + API_KEY_HELP + """</section>
 
 <section class=card id=password><h2>Password</h2>
 <form method=post><input type=hidden name=csrf value="{{ csrf }}"><input type=hidden name=action value=password>
@@ -150,7 +150,7 @@ ADMIN = """<h1>Admin</h1>
 <div class=row><input type=email name=email placeholder="Their email (optional, locks the invite to it)" autocomplete=off>
 <button>Create invite link</button></div></form>
 <p class=muted>{% if email_on %}With an email, the link is sent to them.{% else %}Email is not set up, so copy the link and send it yourself.{% endif %}
-Links work once and expire after {{ invite_days }} days. Each person adds their own Anthropic API key when signing up.</p>
+Links work once and expire after {{ invite_days }} days. Anyone can also create an account at /signup without one.</p>
 {% if invites %}<table><tr><th>Invite for</th><th>Expires</th><th></th></tr>
 {% for i in invites %}<tr><td>{{ i.email or 'anyone with the link' }}</td><td>{{ i.expires|local(false) }}</td>
 <td><form method=post><input type=hidden name=csrf value="{{ csrf }}"><input type=hidden name=action value=revoke>
@@ -240,15 +240,88 @@ def register(app, render, login_required, csrf) -> None:
             form = {"email": info["email"] or request.form.get("email", ""), "name": request.form.get("name", "")}
             try:
                 user = accounts.sign_up(token, form["email"], form["name"], request.form.get("password", ""),
-                                        request.form.get("password2", ""), request.form.get("api_key", ""),
-                                        request.form.get("accept") == "yes")
+                                        request.form.get("password2", ""), request.form.get("accept") == "yes")
             except accounts.AccountError as exc:
                 flash(str(exc), "err")
             else:
                 sign_in(user)
                 return redirect(url_for("profile", welcome=1))
-        return render(SIGNUP, inviter=info["inviter"], locked=info["email_locked"],
+        return render(SIGNUP, inviter=info["inviter"] or "an admin", locked=info["email_locked"], button="Create account",
                       notice=legal.DISCLAIMER_SHORT, accept_label=legal.ACCEPT_LABEL, **form)
+
+    # ------------------------------------------------------------ open sign-up
+
+    def signup_open() -> bool:
+        return mailer.enabled() or settings.signup_code_on_page
+
+    def sign_in_request(request_id: str) -> tuple[str, bool]:
+        """A sign-in request from the app or Claude that is still waiting (or empty), and whether it is
+        the healthsync app's. Only the app's is finished by signing up: a Claude client must be
+        allowed on its own sign-in page, which says what it may read."""
+        from healthsync.mcp_server.oauth import APP_CLIENT_ID, OwnerOAuthProvider
+
+        client = OwnerOAuthProvider().pending_client(request_id) if request_id else None
+        return (request_id, client == APP_CLIENT_ID) if client else ("", False)
+
+    @app.route("/signup", methods=["GET", "POST"])
+    def open_signup():
+        request_id, _ = sign_in_request(request.args.get("request", ""))
+        signin_url = f"/mcp-login?request={request_id}" if request_id else url_for("login")
+        if not signup_open():
+            return render(SIGNUP_CLOSED), (403 if request.method == "POST" else 200)
+        form = {"email": "", "name": ""}
+        status = 200
+        if request.method == "POST":
+            check_csrf()
+            form = {"email": request.form.get("email", ""), "name": request.form.get("name", "")}
+            ip = client_ip(request.headers.get("X-Forwarded-For"), request.remote_addr)
+            try:
+                pending, code = accounts.start_signup(form["email"], form["name"], request.form.get("password", ""),
+                                                      request.form.get("password2", ""), request.form.get("accept") == "yes",
+                                                      ip, request_id)
+            except accounts.TooMany as exc:
+                flash(str(exc), "err")
+                status = 429
+            except accounts.AccountError as exc:
+                flash(str(exc), "err")
+            else:
+                if code and not mailer.enabled():
+                    session["signup_shown"] = {pending: code}  # only when the server shows codes on the page
+                return redirect(url_for("signup_code", pending=pending))
+        return render(SIGNUP, inviter="", locked=False, button="Continue", signin_url=signin_url,
+                      notice=legal.DISCLAIMER_SHORT, accept_label=legal.ACCEPT_LABEL, **form), status
+
+    @app.route("/signup/<pending>", methods=["GET", "POST"])
+    def signup_code(pending: str):
+        info = accounts.signup_pending(pending)
+        restart = url_for("open_signup", request=(info or {}).get("request") or None)
+        if info is None:
+            return render(SIGNUP_GONE, restart=restart), 410
+        shown = (session.get("signup_shown") or {}).get(pending, "") if not mailer.enabled() else ""
+        if request.method == "POST":
+            check_csrf()
+            try:
+                user, request_id = accounts.confirm_signup(pending, request.form.get("code", ""))
+            except accounts.AccountError as exc:
+                flash(str(exc), "err")
+                if accounts.signup_pending(pending) is None:
+                    return render(SIGNUP_GONE, restart=restart), 410
+                return render(SIGNUP_CODE, email=info["email"], minutes=accounts.SIGNUP_MINUTES, shown=shown,
+                              restart=restart), 400
+            session.pop("signup_shown", None)
+            waiting, is_app = sign_in_request(request_id)
+            if waiting and is_app:
+                from healthsync.mcp_server.oauth import AuthorizeError, OwnerOAuthProvider
+
+                try:
+                    return redirect(OwnerOAuthProvider().complete_authorization(request_id, user.id))
+                except AuthorizeError:
+                    pass  # the app gave up waiting; the account exists, so sign in to the website instead
+            elif waiting:
+                return redirect(f"/mcp-login?request={waiting}")  # Claude asks for Allow there
+            sign_in(user)
+            return redirect(url_for("profile", welcome=1))
+        return render(SIGNUP_CODE, email=info["email"], minutes=accounts.SIGNUP_MINUTES, shown=shown, restart=restart)
 
     @app.get("/disclaimer")
     def disclaimer():
@@ -322,9 +395,6 @@ def register(app, render, login_required, csrf) -> None:
                     accounts.update_profile(uid, medications=request.form.get("medications", ""),
                                             drug_aliases=request.form.get("drug_aliases", ""))
                     flash("Saved.")
-                elif action == "api_key":
-                    accounts.save_api_key(uid, request.form.get("api_key", ""))
-                    flash("API key saved.")
                 elif action == "password":
                     accounts.change_password(uid, request.form.get("current", ""), request.form.get("password", ""),
                                              confirm=request.form.get("password2", ""))
@@ -337,7 +407,7 @@ def register(app, render, login_required, csrf) -> None:
                     return redirect(url_for("login"))
             except (accounts.AccountError, ValueError) as exc:
                 flash(str(exc) if isinstance(exc, accounts.AccountError) else "Check the numbers you entered.", "err")
-            return redirect(url_for("profile") + {"about": "#about", "medications": "#medications", "api_key": "#api-key",
+            return redirect(url_for("profile") + {"about": "#about", "medications": "#medications",
                                                   "password": "#password", "delete": "#delete"}.get(action, ""))
         user = accounts.get(uid)
         inches = (user.height_cm or 0) / 2.54
@@ -348,7 +418,6 @@ def register(app, render, login_required, csrf) -> None:
             inch=f"{round((inches % 12) * 2) / 2:g}" if inches else "",
             common=COMMON_ZONES,
             zones=accounts.time_zones(),
-            has_key=accounts.has_api_key(uid),
             welcome=request.args.get("welcome") == "1",
         )
 

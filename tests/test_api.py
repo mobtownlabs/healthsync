@@ -14,7 +14,8 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-from healthsync import accounts, meal_tags, tenancy, timefmt
+from healthsync import accounts, tenancy, timefmt
+from healthsync.config import get_settings
 from healthsync.db.models import (
     GlucoseReading,
     HealthEvent,
@@ -75,12 +76,13 @@ def _pkce() -> tuple[str, str]:
     return verifier, challenge
 
 
-def _authorize(mcp, redirect=APP_REDIRECT, client_id=APP_CLIENT_ID, resource=None):
+def _authorize(mcp, redirect=APP_REDIRECT, client_id=APP_CLIENT_ID, resource=None, extra=None):
     verifier, challenge = _pkce()
     params = {"response_type": "code", "client_id": client_id, "redirect_uri": redirect, "code_challenge": challenge,
               "code_challenge_method": "S256", "state": "st8", "scope": SCOPE}
     if resource:
         params["resource"] = resource
+    params.update(extra or {})
     return mcp.get("/authorize", params=params, follow_redirects=False), verifier
 
 
@@ -309,9 +311,9 @@ def test_profile_password_api_key_and_delete(web, two_users, monkeypatch):
     r = web.patch("/api/v1/me", headers=h, json={"name": "Sam E", "height_cm": 170, "medications": "othermed, examplemed"})
     assert r.status_code == 200 and r.json["name"] == "Sam E" and r.json["medication_list"] == ["othermed", "examplemed"]
 
-    monkeypatch.setattr(meal_tags, "check_api_key", lambda k: None if k.startswith("sk-ant-") else "Not a key.")
-    assert web.put("/api/v1/me/api-key", headers=h, json={"api_key": "nope"}).status_code == 400
-    assert web.put("/api/v1/me/api-key", headers=h, json={"api_key": "sk-ant-test"}).status_code == 200
+    # No key is needed any more. App builds before 0.9 still ask, and get a sentence to show.
+    r = web.put("/api/v1/me/api-key", headers=h, json={"api_key": "sk-ant-test"})
+    assert r.status_code == 400 and r.json["error"]["code"] == "not_needed" and "No API key is needed" in r.json["error"]["message"]
     assert web.get("/api/v1/me", headers=h).json["has_api_key"] is True
 
     new = "a new long test password"
@@ -429,11 +431,11 @@ def test_doses_labs_and_blood_pressure(web, db):
 
 
 def test_meals_log_change_and_delete(web, two_users, monkeypatch):
-    monkeypatch.setattr(meal_tags, "api_key_for_current_user", lambda: "")
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "")
     h, other = _h(_token(1)["access"]), _h(_token(two_users)["access"])
     when = (datetime.now() - timedelta(minutes=50)).strftime("%Y-%m-%dT%H:%M")
     r = web.post("/api/v1/meals", headers=h, json={"description": " Lentil  soup ", "when": when, "carbs_g": 30})
-    assert r.status_code == 200 and r.json["logged"] is True and "Profile" in r.json["message"]
+    assert r.status_code == 200 and r.json["logged"] is True and "when meal help is available" in r.json["message"]
     meal = r.json["meal"]
     assert (meal["description"], meal["ts"], meal["carbs_g"], meal["source"]) == ("Lentil soup", when, 30, "app")
     again = web.post("/api/v1/meals", headers=h, json={"description": "Lentil soup", "when": when}).json
@@ -510,7 +512,7 @@ def test_dose_unknown_zone(web, db):
 def test_meals_from_a_phone_in_another_time_zone(web, monkeypatch):
     """A meal at 8:00 in Tokyo is saved at the same moment on the profile's clock (UTC here), so it
     lines up with glucose. Edits work the same way, and without a zone the time is the profile's."""
-    monkeypatch.setattr(meal_tags, "api_key_for_current_user", lambda: "")
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "")
     h = _h(_token(1)["access"])
     day = datetime.now() - timedelta(days=2)
     r = web.post("/api/v1/meals", headers=h, json={"description": "Rice", "when": f"{day:%Y-%m-%d}T08:00", "timezone": "Asia/Tokyo"})
@@ -755,12 +757,11 @@ def test_member_can_always_delete_their_strava_data(web, two_users, monkeypatch)
 
 
 def test_public_sign_up_reset_and_legal(web, monkeypatch):
-    monkeypatch.setattr(meal_tags, "check_api_key", lambda k: None if k.startswith("sk-ant-") else "Not a key.")
     assert web.get("/api/v1/invites/nope").status_code == 410
     token = accounts.create_invite(1, "pat@example.com")
     info = web.get(f"/api/v1/invites/{token}").json
     assert info["email"] == "pat@example.com" and info["email_locked"] is True and info["inviter"] == "Test Owner"
-    body = {"name": "Pat", "password": "pat's long password", "password_again": "pat's long password", "api_key": "sk-ant-x",
+    body = {"name": "Pat", "password": "pat's long password", "password_again": "pat's long password",
             "accept_terms": False}
     assert web.post(f"/api/v1/invites/{token}/accept", json=body).status_code == 400
     r = web.post(f"/api/v1/invites/{token}/accept", json={**body, "accept_terms": True})
@@ -935,7 +936,7 @@ def _bowl(kcal=150.0):
 
 
 def test_saved_meals_list_hide_and_log_again(web, two_users, monkeypatch):
-    monkeypatch.setattr(meal_tags, "api_key_for_current_user", lambda: "")
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "")
     h, other = _h(_token(1)["access"]), _h(_token(two_users)["access"])
     when = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%dT08:00")
     first = web.post("/api/v1/meals", headers=h, json={"description": "Yogurt bowl", "when": when, "foods": _bowl()}).json["meal"]
@@ -966,7 +967,7 @@ def test_saved_meals_list_hide_and_log_again(web, two_users, monkeypatch):
 
 
 def test_from_meal_of_another_user_copies_nothing(web, two_users, monkeypatch):
-    monkeypatch.setattr(meal_tags, "api_key_for_current_user", lambda: "")
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "")
     h, other = _h(_token(1)["access"]), _h(_token(two_users)["access"])
     mine = web.post("/api/v1/meals", headers=h, json={"description": "Yogurt bowl", "foods": _bowl(),
                                                        "when": (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%dT08:00")}).json["meal"]

@@ -230,8 +230,7 @@ def _rise_by_food(session: Session, meals: list[dict], overall: float, first: da
         "rows": rows,
         "ref": {"value": _r(overall), "label": f"{'All ' if len(meals) != 1 else ''}{count(len(meals), 'meal')}, median {overall:g}"},
         "legend_note": f"Lighter bars: fewer than {SMALL_SAMPLE} meals, so read them as single examples rather than a pattern.",
-        "empty": "Foods appear here once meal descriptions are grouped. Upload the Clarity PDF report"
-        + (" and set the Claude API key." if untagged else "."),
+        "empty": "Foods appear here once meal descriptions are grouped. Log meals, or upload the Clarity PDF report.",
         "note": f"{count(untagged, 'meal')} not grouped yet." if untagged and rows else "",
         "table": {"columns": ["Group", "Food", "Median rise", "Meals"], "rows": table},
     }

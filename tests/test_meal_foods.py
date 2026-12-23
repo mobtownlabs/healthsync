@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import func, select
 
 from healthsync import meal_tags, meals
+from healthsync.config import get_settings
 from healthsync.db.models import HealthEvent, session_scope
 from tests.test_api import _h, _token, two_users  # noqa: F401  (two_users is a fixture)
 from tests.test_charts import FakeClient, NutritionClient
@@ -34,7 +35,7 @@ def claude(web, monkeypatch):
 
             self.beta = SimpleNamespace(messages=SimpleNamespace(create=create))
 
-    monkeypatch.setattr(meal_tags, "api_key_for_current_user", lambda: "sk-ant-test")
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "sk-ant-test")
     monkeypatch.setattr(meal_tags.anthropic, "Anthropic", Client)
     return seen
 

@@ -7,7 +7,7 @@ nav_order: 5
 
 healthsync runs on one small AWS instance. Setup takes about an hour, most of it waiting for AWS. You need an AWS account, a GitHub account (to fork the repo and deploy from it), and Node.js and Python 3.12 on your computer.
 
-The server can hold one person or several. Accounts are invite only: you are the first admin, and you invite anyone else from the Admin page.
+The server can hold one person or several. You are the first admin. Anyone can create an account at `/signup` once email is set up (a code confirms each address), and you can also invite people from the Admin page.
 
 ## What gets created
 
@@ -62,7 +62,9 @@ The first deploy creates your admin account from `ADMIN_EMAIL` and that password
 | `OURA_CLIENT_ID`, `OURA_CLIENT_SECRET` | For Oura | From your Oura developer app |
 | `TIMEZONE` | No | Time zone of the twice-daily sync schedule (default UTC) |
 | `SYNC_TIMES` | No | Sync times, default `08:00,20:00` |
-| `ANTHROPIC_API_KEY` | No | Used only for admin accounts that have not saved their own key |
+| `ANTHROPIC_API_KEY` | No | Your Claude API key, used for every account's meal help. Without it, meals are saved but not described, grouped or estimated |
+| `AI_DAILY_LIMIT` | No | Claude calls a day for the whole server, all accounts together (default 3000) |
+| `MEAL_TAG_MODEL` | No | The Claude model for meal help (default `claude-opus-5-5`). `AI_MODEL_PHOTO`, `AI_MODEL_TEXT`, `AI_MODEL_ESTIMATE`, `AI_MODEL_TAGS` and `AI_MODEL_NUTRITION` set one task's model |
 | `EMAIL_SENDER` | No | For example `healthsync <no-reply@example.com>`, once SES is verified |
 
 Each person's own details (sex, birth date, height, time zone, medications) are set on their Profile page, not here.
@@ -86,9 +88,9 @@ sudo docker compose --env-file ../.env --profile prod run --rm web healthsync --
 sudo docker compose --env-file ../.env --profile prod run --rm web healthsync --as you@example.com garmin-sync --start 2024-01-01
 ```
 
-## 5. Invite people
+## 5. Add people
 
-Open **Admin**, optionally enter their email, and choose Create invite link. Without email set up, copy the link and send it yourself. Each person brings their own Anthropic API key at sign-up.
+With email set up, people create their own accounts from the sign-in page or the app. To invite someone instead, open **Admin**, optionally enter their email, and choose Create invite link. Without email set up, sign-up is closed, so copy the invite link and send it yourself.
 
 ## Email (optional)
 
@@ -102,4 +104,4 @@ Until then everything works; links are shown for you to copy.
 
 ## Costs
 
-About $15 to $20 a month for the instance, a 30 GB volume, the Elastic IP and a little S3. Claude usage for meal analysis is billed to each person's own Anthropic key, usually cents a month.
+About $15 to $20 a month for the instance, a 30 GB volume, the Elastic IP and a little S3. Claude usage for meal help is billed to your Anthropic key. Each account and the whole server have daily limits, and `ai_usage` counts calls and tokens per person and day. Set a monthly spend limit for the key in the Anthropic Console as a backstop.

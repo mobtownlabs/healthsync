@@ -42,7 +42,7 @@ Talk about it with Claude
 Add healthsync to Claude as a connector and ask questions like "which meals raised my glucose most this month?" or "how did my sleep change when I started running in the morning?". Claude can also add lab results and doses for you.
 
 Private by design
-Accounts are invite only. Your data is kept to your account, you can download all of it or delete your account at any time, and meal analysis runs on your own Anthropic API key.
+Your data is kept to your account, and you can download all of it or delete your account at any time.
 
 Please read before using
 healthsync is not a medical device and does not give medical advice, diagnosis or treatment. Healthy ranges and estimates are for general context; talk to your clinician about your health. healthsync is provided as is by Green Mountain Systems AI Inc., with no guarantee of data security, privacy or compliance with HIPAA or any other law. You use it at your own risk. See the Terms of Use, Privacy Policy and Disclaimer.
@@ -85,7 +85,7 @@ The app contains no ads.
 
 Data is encrypted in transit: Yes (HTTPS only).
 Users can ask for their data to be deleted: Yes (Profile, Delete account; or privacy@greenmountainsystems.ai).
-Data is shared with third parties: No. (Meal descriptions, and photos of meals the user takes or chooses, go to Anthropic only with the user's own API key, at the user's direction; Google treats user-initiated transfers and service providers acting for the developer as not "sharing". Recheck this if that changes.)
+Data is shared with third parties: No. (Meal descriptions, and photos of meals the user takes or chooses, go to Anthropic as a service provider acting for the developer, at the user's direction; Google treats user-initiated transfers and service providers acting for the developer as not "sharing". Recheck this if that changes.)
 
 | Data type                                                                             | Collected                                         | Shared | Required or optional | Purposes                              |
 | ------------------------------------------------------------------------------------- | ------------------------------------------------- | ------ | -------------------- | ------------------------------------- |
