@@ -10,11 +10,15 @@ export type DoseLogged = S['DoseLogged'];
 
 /** One food of a meal, as estimated. */
 export type MealFood = S['MealFood'];
+export type SavedMeal = S['SavedMeal'];
+export type SavedMeals = S['SavedMeals'];
 
 /** A meal with the glucose around it, and what is sent to log one. */
 export type MealResponse = S['MealResponse'];
-export type MealIn = Omit<S['MealIn'], 'more_to_come' | 'timezone' | 'foods'> & {
+export type MealIn = Omit<S['MealIn'], 'more_to_come' | 'timezone' | 'foods' | 'from_meal'> & {
   more_to_come?: boolean;
+  /** An earlier meal this one repeats, so its food tags are reused. */
+  from_meal?: number | null;
   timezone?: string | null;
   foods?: S['MealFoodIn'][] | null;
 };

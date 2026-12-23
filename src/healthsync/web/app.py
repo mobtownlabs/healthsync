@@ -8,6 +8,7 @@ Run locally with `healthsync web`. On AWS, gunicorn serves it behind Caddy.
 from __future__ import annotations
 
 import functools
+import re
 import secrets
 import time
 from datetime import date, datetime, timedelta
@@ -25,7 +26,7 @@ from flask import (
 )
 from markupsafe import Markup
 
-from healthsync import accounts, legal, meals, queries, schedules, tenancy, uploads
+from healthsync import accounts, legal, meals, queries, saved_meals, schedules, tenancy, uploads
 from healthsync import connections as conn
 from healthsync.config import get_settings
 from healthsync.db.models import session_scope
@@ -49,6 +50,7 @@ td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left;font-size:14px}.f
 .cards{display:grid;gap:14px;margin-top:16px}
 .card{border:1px solid #ddd;border-radius:10px;padding:14px 16px}
 .card-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.saved-meal{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 0;border-bottom:1px solid #ddd}.saved-meal form{margin:0}.saved-meals h3{font-size:15px;margin:12px 0 4px}
 .card h2{margin:0;font-size:17px}.card p{margin:8px 0}.muted{color:#666;font-size:14px}
 .light{display:inline-flex;align-items:center;gap:7px;font-size:14px;font-weight:600;white-space:nowrap}
 .light::before{content:"";width:11px;height:11px;border-radius:50%;background:#9a9a9a;box-shadow:0 0 0 3px #9a9a9a33}
@@ -74,6 +76,7 @@ ul.plain{list-style:none;padding:0;margin:8px 0}ul.plain li{margin:6px 0}.card-h
 @media (prefers-color-scheme:dark){.tile{border-color:#383838}.tile-label,.trend.steady{color:#a8a8a8}.tile-asof{color:#8a8a8a}
 .trend.better{color:#3cc552}.trend.worse{color:#f06a6b}.spark polyline{stroke:#338ced}.spark circle{fill:#338ced}}
 @media (prefers-color-scheme:dark){.meter{background:#2c2c2c}.meter span{background:#338ced}.editor fieldset{border-color:#383838}}
+@media (prefers-color-scheme:dark){.saved-meal{border-color:#3a3a3a}}
 @media (prefers-color-scheme:dark){.card{border-color:#383838}.muted,summary{color:#a8a8a8}.problem{background:#3a2020}button.link{background:none;border:none;color:#7fb4f5}}
 </style></head><body>
 {% if signed_in %}<nav><a href="{{ url_for('home') }}">Home</a><a href="{{ url_for('upload') }}">Upload</a>
@@ -357,6 +360,21 @@ MEAL_LOG = """{% macro fields(m) %}<input type=hidden name=csrf value="{{ csrf }
 <div class=row><label>When<br><input type=datetime-local name=when value="{{ m.ts }}" required></label>
 <label>Carbs in grams (optional)<br><input name=carbs_g value="{{ '%g' % m.carbs_g if m.carbs_g is not none else '' }}" inputmode=decimal></label></div>{% endmacro %}
 <section class=card><div class=card-head><h2>Log a meal</h2></div>
+{% macro saved_row(m) %}<li class=saved-meal><form method=post action="{{ url_for('meal_again', meal_id=m.meal_id) }}" class=row>
+<input type=hidden name=csrf value="{{ csrf }}"><strong>{{ m.description }}</strong>{% if m.count > 1 %} <span class=muted>· {{ m.count }}×</span>{% endif %}
+<input type=hidden name=shown value="{{ now }}"><input type=datetime-local name=when value="{{ now }}" aria-label="When, for {{ m.description }}" required><button>Log again</button></form>
+<form method=post action="{{ url_for('saved_meal_hide') }}"><input type=hidden name=csrf value="{{ csrf }}"><input type=hidden name=key value="{{ m.key }}">
+<button class=link aria-label="Don't suggest {{ m.description }}">Don't suggest</button></form></li>{% endmacro %}
+{% if saved and (saved.meals or saved.hidden) %}{% set now_meals = saved.meals|selectattr('group', 'equalto', saved.group_now)|list %}
+<div class=saved-meals><h3>{{ headings[saved.group_now] }}</h3>
+{% if now_meals %}<ul class=plain>{% for m in now_meals %}{{ saved_row(m) }}{% endfor %}</ul>{% else %}<p class=muted>None logged yet at this time of day.</p>{% endif %}
+{% set others = groups|reject('equalto', saved.group_now)|list %}{% if saved.meals|rejectattr('group', 'equalto', saved.group_now)|list %}
+<details><summary>Show {% for g in others %}{{ plurals[g] }}{{ ', ' if not loop.last }}{% endfor %}</summary>{% for g in others %}{% set gm = saved.meals|selectattr('group', 'equalto', g)|list %}{% if gm %}
+<h3>{{ headings[g] }}</h3><ul class=plain>{% for m in gm %}{{ saved_row(m) }}{% endfor %}</ul>{% endif %}{% endfor %}</details>{% endif %}
+{% if saved.hidden %}<details><summary>Hidden meals</summary><ul class=plain>{% for m in saved.hidden %}<li class=saved-meal><span class=muted>{{ m.description }}</span>
+<form method=post action="{{ url_for('saved_meal_unhide') }}"><input type=hidden name=csrf value="{{ csrf }}"><input type=hidden name=key value="{{ m.key }}">
+<button class=link aria-label="Suggest again {{ m.description }}">Suggest again</button></form></li>{% endfor %}</ul></details>{% endif %}</div>
+<p class=muted>Or log something new.</p>{% endif %}
 <form method=post action="{{ url_for('meal_log') }}">{{ fields({'description': '', 'ts': now, 'carbs_g': none}) }}
 <p><button>Log meal</button></p></form>
 <p class=muted>If the same meal also arrives in a Clarity upload, the two are kept as one. You can also tell Claude what you ate. Each day's totals are in the charts below.</p>
@@ -536,11 +554,14 @@ def create_app() -> Flask:
         with session_scope() as s:
             p = charts.page(s, tab)
             logged = meals.recent(s) if tab == "meals" else []
+            saved = saved_meals.saved(s, timefmt.now_local().replace(tzinfo=None)) if tab == "meals" else None
         meal_log = ""
         if tab == "meals":
             meal_log = Markup(render_template_string(
                 MEAL_LOG, csrf=_csrf(), logged=logged, changed=request.args.get("changed"), max_description=meals.MAX_DESCRIPTION,
-                now=timefmt.now_local().strftime("%Y-%m-%dT%H:%M")))
+                now=timefmt.now_local().strftime("%Y-%m-%dT%H:%M"), saved=saved, groups=saved_meals.GROUPS,
+                headings={"breakfast": "Your breakfasts", "lunch": "Your lunches", "snack": "Your snacks", "dinner": "Your dinners"},
+                plurals={"breakfast": "breakfasts", "lunch": "lunches", "snack": "snacks", "dinner": "dinners"}))
         span, synced, specs, empty = p["glucose_span"], p["last_synced"], p["specs"], p["empty_message"]
         return render(
             """<style>body{max-width:960px}</style>
@@ -594,6 +615,44 @@ def create_app() -> Flask:
         except meals.MealError as exc:
             flash(f"Could not change that meal. {exc}", "err")
         return redirect(url_for("charts_page", tab="meals", changed=1))
+
+    @app.post("/meals/again/<int:meal_id>")
+    @login_required
+    def meal_again(meal_id: int):
+        try:
+            # A time left as the page showed it means now: the page may have been open for hours.
+            sent = request.form.get("when", "")
+            when = datetime.fromisoformat(sent) if sent and sent != request.form.get("shown") else None
+            result = saved_meals.log_again(meal_id, when, "web")
+        except (ValueError, meals.MealError) as exc:
+            flash(f"Could not log that meal. {exc}", "err")
+            return redirect(url_for("charts_page", tab="meals"))
+        if result is None:
+            abort(404)
+        flash(result["message"], "err" if result["duplicate"] else "message")
+        return redirect(url_for("charts_page", tab="meals"))
+
+    def _saved_key() -> str:
+        key = request.form.get("key", "")
+        if not re.fullmatch(r"[0-9a-f]{64}", key):
+            abort(400)
+        return key
+
+    @app.post("/meals/saved/hide")
+    @login_required
+    def saved_meal_hide():
+        key = _saved_key()
+        with session_scope() as s:
+            saved_meals.hide(s, key)
+        return redirect(url_for("charts_page", tab="meals"))
+
+    @app.post("/meals/saved/unhide")
+    @login_required
+    def saved_meal_unhide():
+        key = _saved_key()
+        with session_scope() as s:
+            saved_meals.unhide(s, key)
+        return redirect(url_for("charts_page", tab="meals"))
 
     @app.post("/meals/<int:meal_id>/delete")
     @login_required

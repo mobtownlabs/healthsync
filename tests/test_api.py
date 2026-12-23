@@ -924,3 +924,55 @@ def test_admin_passkey_help(web, two_users, monkeypatch):
     events = web.get("/api/v1/admin/events", headers=mine).json
     assert {"passkeys removed", "password sign-in on"} <= {e["action"] for e in events}
     assert sent == [OTHER_EMAIL, OTHER_EMAIL]
+
+
+# ---------------------------------------------------------------- saved meals
+
+
+def _bowl(kcal=150.0):
+    return [{"food": "Greek yogurt", "amount": "1 cup", "kcal": kcal, "carbs_g": 9, "protein_g": 15, "fat_g": 4, "fiber_g": 0},
+            {"food": "Chia seeds", "amount": "1 tbsp", "kcal": 60, "carbs_g": 5, "protein_g": 2, "fat_g": 4, "fiber_g": 4}]
+
+
+def test_saved_meals_list_hide_and_log_again(web, two_users, monkeypatch):
+    monkeypatch.setattr(meal_tags, "api_key_for_current_user", lambda: "")
+    h, other = _h(_token(1)["access"]), _h(_token(two_users)["access"])
+    when = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%dT08:00")
+    first = web.post("/api/v1/meals", headers=h, json={"description": "Yogurt bowl", "when": when, "foods": _bowl()}).json["meal"]
+    with tenancy.as_user(1), session_scope() as s:
+        s.get(HealthEvent, first["id"]).food_tags = ["yogurt bowl"]
+
+    got = web.get("/api/v1/meals/saved", headers=h)
+    assert got.status_code == 200
+    (entry,) = got.json["meals"]
+    assert (entry["meal_id"], entry["description"], entry["count"], entry["group"]) == (first["id"], "Yogurt bowl", 1, "breakfast")
+    assert entry["foods"][0]["food"] == "Greek yogurt" and got.json["group_now"] in ("breakfast", "lunch", "snack", "dinner")
+    assert web.get("/api/v1/meals/saved", headers=other).json["meals"] == []
+    assert web.get("/api/v1/meals/saved").status_code == 401
+
+    again = web.post("/api/v1/meals", headers=h, json={"description": "Yogurt bowl", "foods": _bowl(), "from_meal": first["id"]}).json
+    assert again["logged"]
+    with tenancy.as_user(1), session_scope() as s:
+        assert s.get(HealthEvent, again["meal"]["id"]).food_tags == ["yogurt bowl"]
+    assert web.get("/api/v1/meals/saved", headers=h).json["meals"][0]["count"] == 2
+
+    key = entry["key"]
+    hidden = web.post("/api/v1/meals/saved/hide", headers=h, json={"key": key}).json
+    assert hidden["meals"] == [] and [m["key"] for m in hidden["hidden"]] == [key]
+    shown = web.post("/api/v1/meals/saved/unhide", headers=h, json={"key": key}).json
+    assert [m["key"] for m in shown["meals"]] == [key] and shown["hidden"] == []
+    for bad in ("nothex", "a" * 63, "A" * 64):
+        assert web.post("/api/v1/meals/saved/hide", headers=h, json={"key": bad}).status_code == 400
+
+
+def test_from_meal_of_another_user_copies_nothing(web, two_users, monkeypatch):
+    monkeypatch.setattr(meal_tags, "api_key_for_current_user", lambda: "")
+    h, other = _h(_token(1)["access"]), _h(_token(two_users)["access"])
+    mine = web.post("/api/v1/meals", headers=h, json={"description": "Yogurt bowl", "foods": _bowl(),
+                                                       "when": (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%dT08:00")}).json["meal"]
+    with tenancy.as_user(1), session_scope() as s:
+        s.get(HealthEvent, mine["id"]).food_tags = ["private tag"]
+    theirs = web.post("/api/v1/meals", headers=other, json={"description": "Yogurt bowl", "foods": _bowl(), "from_meal": mine["id"]}).json
+    assert theirs["logged"]
+    with tenancy.as_user(two_users), session_scope() as s:
+        assert s.get(HealthEvent, theirs["meal"]["id"]).food_tags is None

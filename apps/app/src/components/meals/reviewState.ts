@@ -22,6 +22,8 @@ export type Draft = {
   fallback?: MealFood[];
   /** Why there are no numbers, when the estimate failed before the check opened. */
   failed?: string;
+  /** A saved meal this one repeats, sent as from_meal so its food tags are reused. */
+  fromMeal?: number;
 };
 
 export const AFTER_SAVING = ' It will be estimated after saving.';
@@ -55,6 +57,7 @@ export type Item = {
   existing: boolean;
   /** The saved foods and the words they were priced from, kept when a new estimate of them fails. */
   fallback: { description: string; foods: MealFood[] } | null;
+  fromMeal?: number;
 };
 
 export function openItem(d: Draft, key: number): Item {
@@ -70,6 +73,7 @@ export function openItem(d: Draft, key: number): Item {
     was: d.was,
     existing: !!d.existing,
     fallback: d.fallback?.length ? { description: d.description.trim(), foods: d.fallback } : null,
+    fromMeal: d.fromMeal,
   };
   if (d.failed) {
     const priced = { description: d.description.trim(), carbs: d.carbs.trim() };
@@ -217,5 +221,6 @@ export function bodyFor(i: Item): MealIn {
       fiber_g: r.fiber_g,
     }));
   }
+  if (body.foods && i.fromMeal !== undefined) body.from_meal = i.fromMeal;
   return body;
 }

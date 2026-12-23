@@ -78,7 +78,39 @@ const total = (day: string, kcal: number, without_estimate = 0) => ({
 
 type Call = { method: string; path: string; query: string; body: unknown };
 
-type Options = { dayLogged?: boolean; read?: unknown; readFails?: string; refuseMeal?: string };
+type Options = {
+  dayLogged?: boolean;
+  read?: unknown;
+  readFails?: string;
+  refuseMeal?: string;
+  saved?: SavedList;
+};
+
+type SavedList = { group_now: string; meals: SavedEntry[]; hidden: SavedEntry[] };
+type SavedEntry = {
+  key: string;
+  meal_id: number;
+  description: string;
+  foods: typeof FOODS;
+  kcal: number | null;
+  count: number;
+  last_logged: string;
+  group: string;
+};
+const entry = (n: number, description: string, group: string, count: number): SavedEntry => ({
+  key: String(n).repeat(64).slice(0, 64),
+  meal_id: 40 + n,
+  description,
+  foods: FOODS,
+  kcal: 230,
+  count,
+  last_logged: '2026-12-22T07:30',
+  group,
+});
+const BOWL = entry(1, 'Yogurt bowl and cortado', 'breakfast', 21);
+const OATS = entry(2, 'Oatmeal with berries', 'breakfast', 1);
+const SOUP = entry(3, 'Lentil soup', 'lunch', 4);
+const SAVED: SavedList = { group_now: 'breakfast', meals: [BOWL, OATS, SOUP], hidden: [] };
 
 const READ_EGGS = {
   description: 'Eggs',
@@ -94,7 +126,7 @@ const PRICED = {
 
 async function renderMeals(
   refuse?: string,
-  { dayLogged, read, readFails, refuseMeal }: Options = {},
+  { dayLogged, read, readFails, refuseMeal, saved = SAVED }: Options = {},
 ) {
   const calls: Call[] = [];
   const session = new Session(new TokenStore(memoryBackend()), 'http://test.invalid');
@@ -112,6 +144,17 @@ async function renderMeals(
         status: code,
         headers: { 'Content-Type': 'application/json' },
       });
+    if (url.pathname === '/api/v1/meals/saved') return reply(saved);
+    if (url.pathname === '/api/v1/meals/saved/hide') {
+      const key = JSON.parse(text).key as string;
+      const gone = saved.meals.filter((m) => m.key === key);
+      saved = { ...saved, meals: saved.meals.filter((m) => m.key !== key), hidden: gone };
+      return reply(saved);
+    }
+    if (url.pathname === '/api/v1/meals/saved/unhide') {
+      saved = { ...saved, meals: [...saved.hidden, ...saved.meals], hidden: [] };
+      return reply(saved);
+    }
     if (url.pathname === '/api/v1/meals/days')
       return reply([total(YESTERDAY, 1650, 1), total(TODAY, 1240)]);
     if (url.pathname === '/api/v1/meals/estimate')
@@ -167,6 +210,61 @@ async function renderMeals(
 
 // The phone is abroad. New meals say so, and changes keep the time as the list shows it.
 jest.mock('@/lib/phoneZone', () => ({ phoneTimeZone: () => 'Asia/Tokyo' }));
+
+describe('saved meals in the meal form', () => {
+  it('opens on the meal time it is now, with the others a tap away', async () => {
+    await renderMeals();
+    await fireEvent.press(screen.getByText('Log a meal'));
+    const list = await screen.findByTestId('saved-meals');
+    expect(within(list).getByText('Your breakfasts')).toBeTruthy();
+    expect(within(list).getByText('Yogurt bowl and cortado · 21×')).toBeTruthy();
+    expect(within(list).getByText('Oatmeal with berries')).toBeTruthy();
+    expect(within(list).queryByText(/Lentil soup/)).toBeNull();
+    await fireEvent.press(within(list).getByText('Show lunches, snacks, dinners'));
+    expect(within(list).getByText('Your lunches')).toBeTruthy();
+    expect(within(list).getByText('Lentil soup · 4×')).toBeTruthy();
+  });
+
+  it('a saved meal opens the check already priced, and saving sends from_meal', async () => {
+    const calls = await renderMeals();
+    await fireEvent.press(screen.getByText('Log a meal'));
+    await fireEvent.press(await screen.findByText('Yogurt bowl and cortado · 21×'));
+    await fireEvent.press(await screen.findByText('✓ Save meal'));
+    await screen.findByText('Meal logged for Dec 10 12:30.');
+    expect(calls.some((c) => c.path === '/api/v1/meals/estimate')).toBe(false);
+    const post = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/meals');
+    expect(post?.body).toMatchObject({
+      description: 'Yogurt bowl and cortado',
+      from_meal: 41,
+      foods: FOODS,
+      timezone: 'Asia/Tokyo',
+    });
+    expect((post?.body as { when: string }).when).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+  });
+
+  it("Don't suggest hides a meal, and Suggest again brings it back", async () => {
+    const calls = await renderMeals();
+    await fireEvent.press(screen.getByText('Log a meal'));
+    const list = await screen.findByTestId('saved-meals');
+    await fireEvent.press(within(list).getByLabelText("Don't suggest Yogurt bowl and cortado"));
+    await waitFor(() =>
+      expect(within(list).queryByText('Yogurt bowl and cortado · 21×')).toBeNull(),
+    );
+    expect(calls.find((c) => c.path === '/api/v1/meals/saved/hide')?.body).toEqual({
+      key: BOWL.key,
+    });
+    await fireEvent.press(within(list).getByText('Hidden meals'));
+    await fireEvent.press(within(list).getByLabelText('Suggest again Yogurt bowl and cortado'));
+    expect(await within(list).findByText('Yogurt bowl and cortado · 21×')).toBeTruthy();
+  });
+
+  it('shows no list when nothing was logged before', async () => {
+    await renderMeals(undefined, { saved: { group_now: 'lunch', meals: [], hidden: [] } });
+    await fireEvent.press(screen.getByText('Log a meal'));
+    await screen.findByTestId('meal-form');
+    expect(screen.queryByTestId('saved-meals')).toBeNull();
+  });
+});
 
 describe('MealsScreen', () => {
   it('lists every meal, newest first, and only offers changes to those logged here', async () => {
@@ -371,6 +469,7 @@ describe('saying several meals at once', () => {
         carbs_g: null,
         foods: FOODS,
         more_to_come: true,
+        from_meal: null,
         timezone: 'Asia/Tokyo',
       },
       {
@@ -379,6 +478,7 @@ describe('saying several meals at once', () => {
         carbs_g: 15,
         foods: FOODS,
         more_to_come: false,
+        from_meal: null,
         timezone: 'Asia/Tokyo',
       },
     ]);

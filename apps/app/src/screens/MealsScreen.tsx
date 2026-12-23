@@ -1,8 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ApiError, unwrap } from '@/api/client';
-import type { EstimateItem, MealIn, MealPatch, MealResponse } from '@/api/types';
+import type {
+  EstimateItem,
+  MealIn,
+  MealPatch,
+  MealResponse,
+  SavedMeal,
+  SavedMeals,
+} from '@/api/types';
 import { errorMessage, useApi } from '@/api/useApi';
 import { useAuth } from '@/auth/AuthProvider';
 import { ChartHeading, ChartList, type AnySpec } from '@/charts';
@@ -70,6 +77,28 @@ export default function MealsScreen() {
     day < shiftDay(today, -DAYS_BACK) ? day : '',
   );
 
+  // Meals logged before, for the form. Loaded when the form opens, and again after each save.
+  const [saved, setSaved] = useState<SavedMeals | null>(null);
+  useEffect(() => {
+    if (!adding) return;
+    let live = true;
+    unwrap(api.GET('/api/v1/meals/saved')).then(
+      (list) => live && setSaved(list),
+      () => live && setSaved(null), // the form works without it
+    );
+    return () => {
+      live = false;
+    };
+  }, [adding, api, version]);
+  async function changeSaved(action: 'hide' | 'unhide', meal: SavedMeal) {
+    try {
+      const path = action === 'hide' ? '/api/v1/meals/saved/hide' : '/api/v1/meals/saved/unhide';
+      setSaved(await unwrap(api.POST(path, { body: { key: meal.key } })));
+    } catch (err) {
+      setResult({ at: 'form', value: { ok: false, message: errorMessage(err) } });
+    }
+  }
+
   const refreshAll = () => {
     setVersion((v) => v + 1);
     return Promise.all([reload(), charts.reload(), days.reload()]);
@@ -90,7 +119,13 @@ export default function MealsScreen() {
         const more_to_come = done < bodies.length - 1;
         const res = await unwrap(
           api.POST('/api/v1/meals', {
-            body: { ...body, foods: body.foods ?? null, more_to_come, timezone: phoneTimeZone() },
+            body: {
+              ...body,
+              foods: body.foods ?? null,
+              from_meal: body.from_meal ?? null,
+              more_to_come,
+              timezone: phoneTimeZone(),
+            },
           }),
         );
         if (!res.logged) throw new ApiError(res.message, 409, 'duplicate');
@@ -179,6 +214,9 @@ export default function MealsScreen() {
             photo
             onSaveAll={logMeals}
             estimate={estimate}
+            saved={saved}
+            onHide={(m) => void changeSaved('hide', m)}
+            onUnhide={(m) => void changeSaved('unhide', m)}
             read={async (text) =>
               (
                 await unwrap(

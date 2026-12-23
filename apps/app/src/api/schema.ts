@@ -519,6 +519,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/meals/saved": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Meals logged before, to log again
+         * @description Meals logged here with approved foods in the last 90 days, one entry per set of foods and amounts. To log one again, show its foods in the check and send POST /meals with them and from_meal. Nothing here calls Claude.
+         */
+        get: operations["list_saved_meals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meals/saved/hide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop suggesting a saved meal */
+        post: operations["hide_saved_meal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meals/saved/unhide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Suggest a hidden meal again */
+        post: operations["unhide_saved_meal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/meals/describe-photo": {
         parameters: {
             query?: never;
@@ -2717,6 +2771,12 @@ export interface components {
              * @default null
              */
             foods: components["schemas"]["MealFoodIn"][] | null;
+            /**
+             * From Meal
+             * @description An earlier meal this one repeats, from GET /meals/saved. Its food tags are reused when the foods are the same, so grouping makes no Claude call
+             * @default null
+             */
+            from_meal: number | null;
         };
         /** MealLogged */
         MealLogged: {
@@ -3796,6 +3856,68 @@ export interface components {
              * @default
              */
             device: string;
+        };
+        /** SavedMeal */
+        SavedMeal: {
+            /**
+             * Key
+             * @description The meal's identity, from its foods and amounts. Send it to hide or unhide the meal
+             */
+            key: string;
+            /**
+             * Meal Id
+             * @description The latest log of it. Send as from_meal when logging it again
+             */
+            meal_id: number;
+            /** Description */
+            description: string;
+            /**
+             * Foods
+             * @description The approved foods of the latest log, to open the check already priced
+             */
+            foods: components["schemas"]["MealFood"][];
+            /** Kcal */
+            kcal: number | null;
+            /**
+             * Count
+             * @description How many times it was logged in the last 90 days
+             */
+            count: number;
+            /**
+             * Last Logged
+             * @description Local time of the latest log, YYYY-MM-DDTHH:MM
+             */
+            last_logged: string;
+            /**
+             * Group
+             * @description The meal time it is usually eaten at
+             * @enum {string}
+             */
+            group: "breakfast" | "lunch" | "snack" | "dinner";
+        };
+        /** SavedMealKey */
+        SavedMealKey: {
+            /** Key */
+            key: string;
+        };
+        /** SavedMeals */
+        SavedMeals: {
+            /**
+             * Group Now
+             * @description The meal time it is now, on the profile's clock
+             * @enum {string}
+             */
+            group_now: "breakfast" | "lunch" | "snack" | "dinner";
+            /**
+             * Meals
+             * @description Most logged first, at most 20 for each meal time
+             */
+            meals: components["schemas"]["SavedMeal"][];
+            /**
+             * Hidden
+             * @description Meals the person asked not to see, latest first
+             */
+            hidden: components["schemas"]["SavedMeal"][];
         };
         /** Schedule */
         Schedule: {
@@ -5859,6 +5981,119 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MealLogged"];
+                };
+            };
+            /** @description The request is not valid; message says why */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_saved_meals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedMeals"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    hide_saved_meal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedMealKey"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedMeals"];
+                };
+            };
+            /** @description The request is not valid; message says why */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    unhide_saved_meal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedMealKey"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedMeals"];
                 };
             };
             /** @description The request is not valid; message says why */

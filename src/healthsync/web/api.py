@@ -43,6 +43,7 @@ from healthsync import (
     meal_text,
     queries,
     recent,
+    saved_meals,
     schedules,
     setup,
     tenancy,
@@ -615,6 +616,8 @@ class MealIn(Strict):
     more_to_come: bool = Field(False, description="Another meal follows at once. Foods and nutrition are then worked out with the last one")
     timezone: PhoneZone
     foods: list[MealFoodIn] | None = _FOODS
+    from_meal: int | None = Field(None, ge=1, description="An earlier meal this one repeats, from GET /meals/saved. Its food tags "
+                                                         "are reused when the foods are the same, so grouping makes no Claude call")
 
 
 class MealPatch(Strict):
@@ -647,6 +650,27 @@ class MealLogged(BaseModel):
     message: str
     meal: LoggedMeal = Field(description="The meal as stored, or the earlier one when duplicate is true")
     day: MealDay = Field(description="That day's totals with this meal in them")
+
+
+class SavedMeal(BaseModel):
+    key: str = Field(description="The meal's identity, from its foods and amounts. Send it to hide or unhide the meal")
+    meal_id: int = Field(description="The latest log of it. Send as from_meal when logging it again")
+    description: str
+    foods: list[MealFood] = Field(description="The approved foods of the latest log, to open the check already priced")
+    kcal: float | None
+    count: int = Field(description="How many times it was logged in the last 90 days")
+    last_logged: str = Field(description="Local time of the latest log, YYYY-MM-DDTHH:MM")
+    group: Literal["breakfast", "lunch", "snack", "dinner"] = Field(description="The meal time it is usually eaten at")
+
+
+class SavedMeals(BaseModel):
+    group_now: Literal["breakfast", "lunch", "snack", "dinner"] = Field(description="The meal time it is now, on the profile's clock")
+    meals: list[SavedMeal] = Field(description="Most logged first, at most 20 for each meal time")
+    hidden: list[SavedMeal] = Field(description="Meals the person asked not to see, latest first")
+
+
+class SavedMealKey(Strict):
+    key: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 class MealPhotoIn(Strict):
@@ -1305,6 +1329,33 @@ def log_meal(uid, session, body: MealIn):
     """Foods and nutrition are worked out with the person's own Anthropic key. The meal is saved whether or not that
     works, and message says so. A meal already imported from Clarity is joined rather than added twice."""
     return _meal_call(meal_log.log_and_group, **_on_phone_clock(body.model_dump()), source="app")
+
+
+def _saved(db) -> dict:
+    return saved_meals.saved(db, timefmt.now_local().replace(tzinfo=None))
+
+
+@endpoint("GET", "/meals/saved", summary="Meals logged before, to log again", tag="Meals", response=SavedMeals)
+def list_saved_meals(uid, session):
+    """Meals logged here with approved foods in the last 90 days, one entry per set of foods and amounts. To log one
+    again, show its foods in the check and send POST /meals with them and from_meal. Nothing here calls Claude."""
+    with session_scope() as db:
+        return _saved(db)
+
+
+@endpoint("POST", "/meals/saved/hide", summary="Stop suggesting a saved meal", tag="Meals", body=SavedMealKey, response=SavedMeals)
+def hide_saved_meal(uid, session, body: SavedMealKey):
+    with session_scope() as db:
+        saved_meals.hide(db, body.key)
+        return _saved(db)
+
+
+@endpoint("POST", "/meals/saved/unhide", summary="Suggest a hidden meal again", tag="Meals", body=SavedMealKey, response=SavedMeals)
+def unhide_saved_meal(uid, session, body: SavedMealKey):
+    with session_scope() as db:
+        saved_meals.unhide(db, body.key)
+        db.flush()
+        return _saved(db)
 
 
 @endpoint("POST", "/meals/describe-photo", summary="Suggest a meal description from a photo", tag="Meals", body=MealPhotoIn,
