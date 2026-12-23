@@ -12,10 +12,12 @@ batch marks Apple Health synced.
 The second form says how far passkeys.yaml got, in one line starting BRANCH, from the flow's exit
 status, the PASSKEY-STEP lines it logged (found in MAESTRO_OUTPUT, its --test-output-dir) and the
 passkeys on the server. It writes all of it to OUTCOME_JSON, and exits 1 when not even the smaller
-proof holds.
+proof holds. With EXPECT_BRANCH set (full or fallback), it also exits 1 when the flow reached
+another branch, and says both.
 """
 
 import json
+import os
 import re
 import sqlite3
 import sys
@@ -104,6 +106,11 @@ def passkeys_main(folder: Path, maestro_output: Path, flow_status: int, outcome:
         print(f"  {line}")
     print(f"The server holds {rows[0]} passkey(s), {rows[1]} used. The Passkeys page's sheet was {sheet}.")
     print(f"BRANCH {branch}: {why}. {PROVES[branch]}")
+    expected = os.environ.get("EXPECT_BRANCH", "")
+    if expected and expected not in ("full", "fallback"):
+        raise SystemExit(f"Failed, EXPECT_BRANCH must be one of full, fallback, not {expected!r}.")
+    if expected and branch != expected:
+        raise SystemExit(f"Failed, EXPECT_BRANCH is {expected} but the flow reached {branch}.")
     if branch == "none":
         raise SystemExit("Failed, the passkeys flow did not prove even the smaller proof.")
 
