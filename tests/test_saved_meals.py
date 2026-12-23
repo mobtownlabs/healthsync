@@ -221,3 +221,55 @@ def test_double_tap_is_a_duplicate(db, claude):
     assert meals.log_and_group("Yogurt bowl", NOW, None, "app", foods=BOWL, from_meal=first)["logged"]
     out = meals.log_and_group("Yogurt bowl", NOW + timedelta(seconds=40), None, "app", foods=BOWL, from_meal=first)
     assert out["duplicate"] and not out["logged"]
+
+
+# ---------------------------------------------------------------- the website
+
+
+def test_web_lists_saved_meals_and_logs_one_again(web, claude):
+    from tests.test_web import _csrf, login
+
+    login(web)
+    now = datetime.now().replace(second=0, microsecond=0)
+    first = tagged("Yogurt bowl <b>", now - timedelta(days=1), BOWL)
+    page = web.get("/charts/meals").data
+    assert b"Your " in page and b"Yogurt bowl &lt;b&gt;" in page and b"Yogurt bowl <b>" not in page
+    assert web.get("/charts/glucose").data.count(b"Log again") == 0
+
+    url = f"/meals/again/{first}"
+    when = now.strftime("%Y-%m-%dT%H:%M")
+    assert web.post(url, data={"when": when}).status_code == 400  # no CSRF token
+    page = web.post(url, data={"csrf": _csrf(web), "when": when}, follow_redirects=True).data
+    assert b"Meal logged" in page
+    with session_scope() as s:
+        latest = s.scalars(select(HealthEvent).where(HealthEvent.kind == "meal").order_by(HealthEvent.id.desc())).first()
+        assert (latest.detail, latest.source, latest.est_kcal, latest.food_tags) == ("Yogurt bowl <b>", "web", 290, ["yogurt bowl"])
+        assert latest.ts == now
+    assert claude.calls == []
+    assert web.post("/meals/again/999999", data={"csrf": _csrf(web), "when": when}).status_code == 404
+
+
+def test_web_cannot_log_another_users_meal_again(web):
+    from tests.test_web import _csrf, login
+
+    other = accounts.create("sam@example.com", "another made up passphrase", name="Sam Example")
+    with tenancy.as_user(other.id):
+        theirs = tagged("Their bowl", NOW - timedelta(days=1), BOWL)
+    login(web)
+    assert b"Their bowl" not in web.get("/charts/meals").data
+    assert web.post(f"/meals/again/{theirs}", data={"csrf": _csrf(web), "when": "2026-12-23T08:00"}).status_code == 404
+    assert b"Their bowl" not in web.get("/charts/meals").data
+
+
+def test_web_hide_and_unhide(web):
+    from tests.test_web import _csrf, login
+
+    login(web)
+    tagged("Yogurt bowl", datetime.now() - timedelta(days=1), BOWL)
+    key = saved_meals.meal_key(BOWL)
+    assert web.post("/meals/saved/hide", data={"key": key}).status_code == 400  # no CSRF token
+    page = web.post("/meals/saved/hide", data={"csrf": _csrf(web), "key": key}, follow_redirects=True).data
+    assert b"Hidden meals" in page and b"Suggest again" in page and b"Log again" not in page
+    page = web.post("/meals/saved/unhide", data={"csrf": _csrf(web), "key": key}, follow_redirects=True).data
+    assert b"Log again" in page
+    assert web.post("/meals/saved/hide", data={"csrf": _csrf(web), "key": "nothex"}).status_code == 400

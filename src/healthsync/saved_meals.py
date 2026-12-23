@@ -96,3 +96,17 @@ def hide(session: Session, key: str) -> None:
 
 def unhide(session: Session, key: str) -> None:
     session.execute(delete(HiddenMeal).where(HiddenMeal.meal_key == key))
+
+
+def log_again(meal_id: int, when: datetime | None, source: str) -> dict | None:
+    """Log one of the current user's meals again with its approved foods, as the website's Log again does.
+    None when there is no such meal with foods. Counted carbs are not carried over; they belong to one sitting."""
+    from healthsync import meals
+    from healthsync.db.models import session_scope
+
+    with session_scope() as s:
+        earlier = meals._logged_meal(s, meal_id)
+        if earlier is None or not earlier.est_foods:
+            return None
+        description, foods = earlier.detail, list(earlier.est_foods)
+    return meals.log_and_group(description, when, None, source, foods=foods, from_meal=meal_id)
