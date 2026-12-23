@@ -54,12 +54,16 @@ LEGAL_PAGE = """<h1>{{ title }}</h1>
 {% endfor %}{% endfor %}
 <p class=muted>See also the {% for label, href in others %}<a href="{{ href }}">{{ label }}</a>{{ ' and ' if loop.first else '.' }}{% endfor %}</p>"""
 
-RESET = """<h1>Choose a new password</h1><p>For {{ email }}.</p>
+RESET = """{% if password_signin %}<h1>Choose a new password</h1><p>For {{ email }}.</p>
+{% else %}<h1>Sign in with your reset link</h1><p>For {{ email }}. Password sign-in is off for this account.</p>
+<form method=post><input type=hidden name=csrf value="{{ csrf }}">
+<p><button name=action value=continue>Continue</button></p></form>
+<h2>Or choose a password, which turns password sign-in back on</h2>{% endif %}
 <form method=post><input type=hidden name=csrf value="{{ csrf }}">
 <p><label>New password, at least 12 characters<br><input type=password name=password required minlength=12 size=36 autocomplete=new-password></label></p>
 <p><label>New password again<br><input type=password name=password2 required minlength=12 size=36 autocomplete=new-password></label></p>
 <p><button>Save password</button></p></form>
-<p class=muted>Saving signs you out everywhere else, including Claude, which will ask you to sign in again.</p>"""
+<p class=muted>This signs you out everywhere else, including Claude. Your passkeys are kept.</p>"""
 
 FORGOT = """<h1>Forgot your password</h1>
 {% if email_on %}<form method=post><input type=hidden name=csrf value="{{ csrf }}">
@@ -112,6 +116,10 @@ Claude sees these through the my_profile tool.</p>
 <p><input type=password name=password2 required minlength=12 placeholder="New password again" autocomplete=new-password size=30></p>
 <p><button>Change password</button></p></form>
 <p class=muted>Changing it signs you out on your other browsers.</p></section>
+
+<section class=card id=passkeys><h2>Passkeys</h2>
+<p>Sign in with your face, fingerprint or device PIN instead of your password. You can also turn off password sign-in.</p>
+<p><a href="/passkeys">Manage passkeys</a></p></section>
 
 <section class=card id=data><h2>Your data</h2>
 <p>Download everything healthsync stores for you: one spreadsheet file per kind of data, plus your profile, in a zip.</p>
@@ -255,14 +263,18 @@ def register(app, render, login_required, csrf) -> None:
         if request.method == "POST":
             check_csrf()
             try:
-                accounts.redeem_reset_checked(token, request.form.get("password", ""), request.form.get("password2", ""))
+                if request.form.get("action") == "continue":
+                    used = accounts.redeem_reset_without_password(token)
+                else:
+                    used = accounts.redeem_reset_checked(token, request.form.get("password", ""),
+                                                         request.form.get("password2", ""))
             except accounts.AccountError as exc:
                 flash(str(exc), "err")
             else:
-                session.clear()
-                flash("Password saved. Sign in with it now.")
-                return redirect(url_for("login"))
-        return render(RESET, email=user.email)
+                # Read the account again: the reset changed what the session must carry.
+                sign_in(accounts.get(used.id))
+                return redirect("/passkeys?after=reset")
+        return render(RESET, email=user.email, password_signin=user.password_signin)
 
     @app.route("/forgot", methods=["GET", "POST"])
     def forgot():

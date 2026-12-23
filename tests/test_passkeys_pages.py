@@ -444,3 +444,170 @@ def test_throttle_drops_keys_after_the_window():
     assert not t.blocked(ip="10.0.0.1")
     t.fail(ip="10.0.0.1")
     assert t.blocked(ip="10.0.0.1")
+
+
+# ---------------------------------------------------------------- the Passkeys page
+
+SWITCH = "Allow sign-in with a password"
+MAIL_OFF = "Email is not set up, so no notice is sent when passkeys change."
+
+
+def _page_csrf(client) -> str:
+    client.get("/passkeys")
+    with client.session_transaction() as s:
+        return s["csrf"]
+
+
+def _add_on_page(client, name="", ua="Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)") -> SoftAuthenticator:
+    csrf = _page_csrf(client)
+    opts = _post(client, "/passkeys/register/options", csrf=csrf).get_json()
+    auth = SoftAuthenticator()
+    r = client.post("/passkeys/register/verify", json={"ticket": opts["ticket"], "credential": auth.create(opts), "name": name},
+                    headers={"X-CSRF-Token": csrf, "User-Agent": ua})
+    assert r.get_json() == {"redirect": "/passkeys?added=1"}, r.get_json()
+    return auth
+
+
+def _action(client, **form):
+    return client.post("/passkeys", data={"csrf": _page_csrf(client), **form})
+
+
+def test_passkeys_page_needs_sign_in(web):
+    r = web.get("/passkeys")
+    assert r.status_code == 302 and "/login" in r.headers["Location"]
+
+
+def test_passkeys_page_add_rename_remove(web):
+    login(web)
+    page = web.get("/passkeys", headers={"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)"}).text
+    assert "<h1>Passkeys</h1>" in page and "Add a passkey" in page
+    assert 'placeholder="iPhone"' in page
+    assert re.search(r"<button[^>]*data-passkey=\"register\"[^>]*>Add a passkey</button>", page)
+    assert '<script src="/static/passkeys.js"></script>' in page
+    # The script sends the name field's value with the new passkey.
+    assert 'data-name-input="pk-name"' in page and "id=pk-name" in page
+    assert "data-name-input" in web.get("/static/passkeys.js").get_data(as_text=True)
+    _add_on_page(web, name="Work <laptop>")
+    page = web.get("/passkeys?added=1").text
+    assert "Passkey added." in page
+    assert "Work &lt;laptop&gt;" in page and "Work <laptop>" not in page  # names are escaped
+    [row] = _passkey_rows()
+    assert row.credential_id not in page  # neither the credential id nor the key is shown
+    r = _action(web, action="rename", passkey=str(row.id), name="  Home   desktop ")
+    assert r.status_code == 302 and r.headers["Location"] == "/passkeys"
+    page = web.get("/passkeys").text
+    assert "Passkey renamed." in page and "Home desktop" in page
+    r = _action(web, action="rename", passkey=str(row.id), name="   ")
+    assert "Enter a name for the passkey." in web.get("/passkeys").text
+    r = _action(web, action="remove", passkey=str(row.id))
+    assert r.status_code == 302
+    assert "Passkey removed." in web.get("/passkeys").text
+    assert _passkey_rows() == []
+
+
+def test_passkeys_page_default_name_from_user_agent(web):
+    login(web)
+    _add_on_page(web, name="", ua="Mozilla/5.0 (Linux; Android 15)")
+    [row] = _passkey_rows()
+    assert row.name == "Android phone"
+
+
+def test_passkeys_page_actions_need_csrf(web):
+    login(web)
+    _key()
+    [row] = _passkey_rows()
+    for form in ({"action": "rename", "passkey": str(row.id), "name": "x"}, {"action": "remove", "passkey": str(row.id)},
+                 {"action": "password_signin", "on": "0"}):
+        assert web.post("/passkeys", data=form).status_code == 400
+        assert web.post("/passkeys", data={**form, "csrf": "not the token"}).status_code == 400
+    [row] = _passkey_rows()
+    assert row.name == "Test key" and accounts.get(1).password_signin
+
+
+def test_another_users_passkey_is_not_found(web):
+    other = accounts.create("pat@example.com", "a long made-up password")
+    _key(other.id)
+    [theirs] = _passkey_rows()
+    login(web)
+    assert _action(web, action="rename", passkey=str(theirs.id), name="Mine now").status_code == 404
+    assert _action(web, action="remove", passkey=str(theirs.id)).status_code == 404
+    assert _action(web, action="remove", passkey="not a number").status_code == 404
+    [row] = _passkey_rows()
+    assert row.id == theirs.id and row.name == "Test key"
+    assert "Test key" not in web.get("/passkeys").text  # nor listed
+
+
+def test_switch_offered_only_with_a_passkey(web):
+    login(web)
+    assert SWITCH not in web.get("/passkeys").text
+    _action(web, action="password_signin", on="0")
+    assert accounts.get(1).password_signin  # refused without a passkey
+    assert "Add a passkey before turning off password sign-in." in web.get("/passkeys").text
+    _key()
+    page = web.get("/passkeys").text
+    assert SWITCH in page
+    # Before switching off, the page says what else it ends.
+    assert "the healthsync app and Claude" in page
+
+
+def test_switch_off_signs_out_other_browsers(web):
+    import time
+
+    from healthsync.db.models import OAuthGrant
+
+    _key()
+    login(web)
+    other = web.application.test_client()
+    login(other)
+    assert _signed_in(other)
+    with session_scope() as s:
+        s.add(OAuthGrant(token_hash="y" * 64, kind="refresh", client_id="c", data={"user_id": 1}, expires_at=time.time() + 999))
+    r = _action(web, action="password_signin", on="0")
+    assert r.status_code == 302
+    assert not accounts.get(1).password_signin
+    r = other.get("/")
+    assert r.status_code == 302 and "/login" in r.headers["Location"]
+    page = web.get("/passkeys").text  # this browser stays signed in
+    assert "Password sign-in turned off. Your other browsers are signed out." in page
+    assert _signed_in(web)
+    with session_scope() as s:
+        assert s.query(OAuthGrant).count() == 0  # app and Claude sign-ins end too
+    _action(web, action="password_signin", on="1")
+    assert accounts.get(1).password_signin
+    assert "Password sign-in turned on." in web.get("/passkeys").text
+    assert _signed_in(web)
+
+
+def test_removing_last_passkey_turns_password_back_on(web):
+    _key()
+    login(web)
+    _add_on_page(web, name="Second")
+    _action(web, action="password_signin", on="0")
+    first, second = _passkey_rows()
+    _action(web, action="remove", passkey=str(first.id))
+    assert not accounts.get(1).password_signin  # one is left, so still off
+    assert "Passkey removed." in web.get("/passkeys").text
+    _action(web, action="remove", passkey=str(second.id))
+    assert accounts.get(1).password_signin
+    page = web.get("/passkeys").text
+    assert "That was your last passkey, so password sign-in is on again." in page
+    assert SWITCH not in page
+    assert _signed_in(web)  # this browser stays signed in
+
+
+def test_page_says_when_mail_is_off(web, monkeypatch):
+    from healthsync import mailer
+
+    login(web)
+    assert MAIL_OFF in web.get("/passkeys").text
+    monkeypatch.setattr(mailer, "enabled", lambda: True)
+    assert MAIL_OFF not in web.get("/passkeys").text
+
+
+def test_back_to_the_app_only_from_the_app(web):
+    login(web)
+    assert "healthsync://passkeys/done" not in web.get("/passkeys").text
+    with web.session_transaction() as s:
+        s["from_app"] = True
+    page = web.get("/passkeys").text
+    assert '<a href="healthsync://passkeys/done">Back to the app</a>' in page

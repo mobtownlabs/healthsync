@@ -140,9 +140,10 @@ def set_password_signin(user_id: int, on: bool) -> None:
         revoke_claude(user_id)  # a leaked password's app and Claude sign-ins end too
 
 
-def remove_passkey(user_id: int, passkey_id: int) -> None:
+def remove_passkey(user_id: int, passkey_id: int) -> bool:
     """Delete one of a person's passkeys and email a notice. When it was the last and password
-    sign-in is off, password sign-in goes back on."""
+    sign-in is off, password sign-in goes back on (which signs every browser out) and this
+    returns True."""
     from healthsync import passkeys
     from healthsync.db.models import Passkey
     from healthsync.tenancy import unscoped
@@ -162,6 +163,7 @@ def remove_passkey(user_id: int, passkey_id: int) -> None:
     if turned_on:
         end_web_sessions(user_id)
     notify(get(user_id), "passkey removed", name)
+    return turned_on
 
 
 def hide_passkey_offer(user_id: int) -> None:

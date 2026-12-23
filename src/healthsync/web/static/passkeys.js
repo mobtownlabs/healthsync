@@ -9,7 +9,8 @@
  *
  * Buttons with a data-passkey attribute stay hidden unless WebAuthn is available, so the password
  * form is what is left. data-passkey="signin" and data-passkey="register" buttons are wired here,
- * reading data-options-url, data-verify-url, data-csrf (sent as X-CSRF-Token) and data-next.
+ * reading data-options-url, data-verify-url, data-csrf (sent as X-CSRF-Token) and data-next. A
+ * register button's data-name-input names the id of a text field whose value is sent as name.
  * The element with id pk-support gets "yes" or "no".
  */
 (function () {
@@ -193,6 +194,8 @@
         };
         var next = el.getAttribute("data-next");
         if (next) opts.extra.next = next;
+        var nameInput = document.getElementById(el.getAttribute("data-name-input") || "");
+        if (nameInput) opts.extra.name = nameInput.value;
         (kind === "register" ? register(opts) : signIn(opts)).then(function () {
           el.disabled = false;
         });

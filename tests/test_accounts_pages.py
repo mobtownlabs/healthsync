@@ -95,7 +95,7 @@ def test_password_reset_ends_other_sessions_and_claude(web):
     other = web.application.test_client()
     _, csrf = _form(other, f"/reset/{token}")
     r = other.post(f"/reset/{token}", data={"csrf": csrf, "password": NEW_PASSWORD, "password2": NEW_PASSWORD})
-    assert r.status_code == 302
+    assert r.status_code == 302 and r.headers["Location"] == "/passkeys?after=reset"
     assert web.get("/").status_code == 302  # the first browser is signed out
     with models.session_scope() as s:
         assert s.query(OAuthGrant).count() == 0  # Claude must sign in again
@@ -298,3 +298,66 @@ def test_admin_deletes_account(web):
     with tenancy.unscoped(), models.session_scope() as s:
         assert s.query(GlucoseReading).count() == 0
     assert accounts.recent_events()[0].action == "deleted"
+
+
+def test_reset_signs_in_and_offers_passkey(web):
+    token = accounts.create_reset(1)
+    page, csrf = _form(web, f"/reset/{token}")
+    assert "This signs you out everywhere else, including Claude. Your passkeys are kept." in page.text
+    assert "action value=continue" not in page.text  # password sign-in is on, so only the form
+    r = web.post(f"/reset/{token}", data={"csrf": csrf, "password": NEW_PASSWORD, "password2": NEW_PASSWORD})
+    assert r.status_code == 302 and r.headers["Location"] == "/passkeys?after=reset"
+    assert web.get("/").status_code == 200
+    page = web.get("/passkeys?after=reset").text
+    assert "You are signed in. Add a passkey on this device so you can sign in next time." in page
+    assert "You are signed in." not in web.get("/passkeys").text
+
+
+def test_reset_continue_when_password_switched_off(web, monkeypatch):
+    from healthsync import mailer, passkeys
+    from tests.passkey_authenticator import SoftAuthenticator
+
+    sent = []
+    monkeypatch.setattr(mailer, "enabled", lambda: True)
+    monkeypatch.setattr(mailer, "send", lambda to, subject, text: sent.append(subject) or True)
+    auth = SoftAuthenticator()
+    opts = passkeys.registration_options(1, "setup")
+    passkeys.register(1, "setup", opts["ticket"], auth.create(opts), name="Test key")
+    accounts.set_password_signin(1, False)
+    old_hash = accounts.get(1).password_hash
+    sent.clear()
+    token = accounts.create_reset(1)
+    page, csrf = _form(web, f"/reset/{token}")
+    assert "<button name=action value=continue>Continue</button>" in page.text
+    assert "Or choose a password, which turns password sign-in back on" in page.text
+    assert page.text.index("value=continue") < page.text.index("Or choose a password")
+    r = web.post(f"/reset/{token}", data={"csrf": csrf, "action": "continue"})
+    assert r.status_code == 302 and r.headers["Location"] == "/passkeys?after=reset"
+    assert web.get("/").status_code == 200
+    user = accounts.get(1)
+    assert user.password_hash == old_hash and not user.password_signin  # password unchanged, still off
+    with tenancy.unscoped():
+        assert passkeys.count(1) == 1  # passkeys kept
+    assert sent == ["Your healthsync reset link was used"]
+    assert web.get(f"/reset/{token}").status_code == 410  # used once
+
+
+def test_reset_password_form_when_switched_off_turns_it_on(web):
+    from healthsync import passkeys
+    from tests.passkey_authenticator import SoftAuthenticator
+
+    opts = passkeys.registration_options(1, "setup")
+    passkeys.register(1, "setup", opts["ticket"], SoftAuthenticator().create(opts), name="Test key")
+    accounts.set_password_signin(1, False)
+    token = accounts.create_reset(1)
+    _, csrf = _form(web, f"/reset/{token}")
+    r = web.post(f"/reset/{token}", data={"csrf": csrf, "password": NEW_PASSWORD, "password2": NEW_PASSWORD})
+    assert r.headers["Location"] == "/passkeys?after=reset"
+    assert web.get("/").status_code == 200
+    assert accounts.get(1).password_signin and accounts.password_sign_in(TEST_EMAIL, NEW_PASSWORD)
+
+
+def test_profile_links_to_passkeys(web):
+    login(web)
+    page = web.get("/profile").text
+    assert 'id=passkeys' in page and 'href="/passkeys"' in page
