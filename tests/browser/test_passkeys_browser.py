@@ -308,6 +308,10 @@ def test_mcp_login_passkey_for_the_app(server, page, authenticator):
     expect(page.get_by_text(EMAIL)).to_be_visible()
     page.get_by_role("button", name="Add a passkey").click()
     code = code_from(page, seen, first)
+    # Chrome may not open the app from a script, so the page also offers a link to tap.
+    back = page.get_by_role("link", name="Return to the app")
+    expect(back).to_be_visible()
+    assert back.get_attribute("href") == seen[-1]
     assert server.token(code, first.verifier)["access_token"]
     rows = server.passkeys()
     assert len(rows) == 1 and rows[0][1] is None

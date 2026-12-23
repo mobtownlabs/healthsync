@@ -457,6 +457,32 @@ def test_passkey_script_sends_the_offer_in_the_body():
     assert "Object.assign({}, opts.body || {}, opts.extra || {}" in js
 
 
+def test_passkey_script_shows_a_return_link_for_an_app_scheme():
+    """Chrome on Android may refuse to open healthsync:// from a script with no recent tap, so for a
+    redirect that is not http(s) the script also shows a link to it, after trying the redirect."""
+    from pathlib import Path
+
+    import healthsync.web
+
+    js = (Path(healthsync.web.__file__).parent / "static" / "passkeys.js").read_text()
+    assert "showReturnLink(res.data.redirect)" in js
+    assert js.index("window.location.assign(res.data.redirect)") < js.index("showReturnLink(res.data.redirect)")
+    assert 'a.textContent = "Return to the app"' in js
+    assert '/^https?:$/.test(protocol)' in js  # http and https pages get no link
+    assert '/^(javascript|data|vbscript):$/.test(protocol)' in js  # and nothing that runs code
+
+
+@pytest.mark.parametrize("kind", ["claude", "app"])
+def test_mcp_passkey_success_carries_the_redirect(mcp, kind):
+    auth = _key()
+    flow = Flow(mcp, kind)
+    opts = flow.options().json()
+    r = flow.verify(opts["ticket"], auth.get(opts))
+    assert r.status_code == 200 and set(r.json()) == {"redirect"}
+    assert r.json()["redirect"].startswith(flow.redirect + "?")
+    assert r.json()["redirect"].startswith("healthsync://") == (kind == "app")
+
+
 def test_mcp_offer_names_the_account_escaped(mcp):
     with session_scope() as s:
         s.get(User, 1).email = "o&b<i>@example.com"

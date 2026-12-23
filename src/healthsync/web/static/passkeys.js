@@ -5,7 +5,8 @@
  *
  * It POSTs body (or {}) as JSON to optionsUrl, hands the options to navigator.credentials.get or
  * create, then POSTs { ...body, ...extra, ticket, credential } to verifyUrl. The answer is { "redirect": url }, which it follows,
- * or { "error": message }, which it shows in the element with id pk-error.
+ * or { "error": message }, which it shows in the element with id pk-error. A redirect to an app's
+ * scheme also gets a "Return to the app" link, in case the browser does not open the app itself.
  *
  * Buttons with a data-passkey attribute stay hidden unless WebAuthn is available, so the password
  * form is what is left. data-passkey="signin" and data-passkey="register" buttons are wired here,
@@ -159,6 +160,7 @@
       .then(function (res) {
         if (res.ok && res.data.redirect) {
           window.location.assign(res.data.redirect);
+          showReturnLink(res.data.redirect);
           return;
         }
         throw serverError(res.data.error || failed);
@@ -168,6 +170,31 @@
         else if (err && (err.name === "NotAllowedError" || err.name === "AbortError")) showError(CANCELLED);
         else showError(failed);
       });
+  }
+
+  // Chrome on Android may refuse to open an app's scheme (healthsync://) from a script with no
+  // recent tap, which would leave the page stuck. So for a redirect that is not http(s), a link
+  // to it is shown as well, for the person to tap. Nothing that runs code gets a link.
+  function showReturnLink(target) {
+    var protocol;
+    try {
+      protocol = new URL(target, window.location.href).protocol;
+    } catch (e) {
+      return;
+    }
+    if (/^https?:$/.test(protocol) || /^(javascript|data|vbscript):$/.test(protocol)) return;
+    var a = document.getElementById("pk-return");
+    if (!a) {
+      a = document.createElement("a");
+      a.id = "pk-return";
+      a.textContent = "Return to the app";
+      var p = document.createElement("p");
+      p.appendChild(a);
+      var near = document.getElementById("pk-error");
+      if (near && near.parentNode) near.parentNode.insertBefore(p, near);
+      else document.body.appendChild(p);
+    }
+    a.href = target;
   }
 
   function signIn(opts) {
