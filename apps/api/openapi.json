@@ -1758,6 +1758,161 @@
         }
       }
     },
+    "/api/v1/meals/saved": {
+      "get": {
+        "operationId": "list_saved_meals",
+        "summary": "Meals logged before, to log again",
+        "tags": [
+          "Meals"
+        ],
+        "description": "Meals logged here with approved foods in the last 90 days, one entry per set of foods and amounts. To log one again, show its foods in the check and send POST /meals with them and from_meal. Nothing here calls Claude.",
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedMeals"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meals/saved/hide": {
+      "post": {
+        "operationId": "hide_saved_meal",
+        "summary": "Stop suggesting a saved meal",
+        "tags": [
+          "Meals"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedMealKey"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedMeals"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid; message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meals/saved/unhide": {
+      "post": {
+        "operationId": "unhide_saved_meal",
+        "summary": "Suggest a hidden meal again",
+        "tags": [
+          "Meals"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedMealKey"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedMeals"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid; message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/meals/describe-photo": {
       "post": {
         "operationId": "describe_meal_photo",
@@ -8515,6 +8670,20 @@
             "default": null,
             "description": "The estimate the person approved, food by food. It is stored as the meal's estimate and Claude is not asked to price the meal. Without it the meal is estimated as before",
             "title": "Foods"
+          },
+          "from_meal": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "An earlier meal this one repeats, from GET /meals/saved. Its food tags are reused when the foods are the same, so grouping makes no Claude call",
+            "title": "From Meal"
           }
         },
         "required": [
@@ -11319,6 +11488,129 @@
           "start"
         ],
         "title": "Sample",
+        "type": "object"
+      },
+      "SavedMeal": {
+        "properties": {
+          "key": {
+            "description": "The meal's identity, from its foods and amounts. Send it to hide or unhide the meal",
+            "title": "Key",
+            "type": "string"
+          },
+          "meal_id": {
+            "description": "The latest log of it. Send as from_meal when logging it again",
+            "title": "Meal Id",
+            "type": "integer"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "foods": {
+            "description": "The approved foods of the latest log, to open the check already priced",
+            "items": {
+              "$ref": "#/components/schemas/MealFood"
+            },
+            "title": "Foods",
+            "type": "array"
+          },
+          "kcal": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kcal"
+          },
+          "count": {
+            "description": "How many times it was logged in the last 90 days",
+            "title": "Count",
+            "type": "integer"
+          },
+          "last_logged": {
+            "description": "Local time of the latest log, YYYY-MM-DDTHH:MM",
+            "title": "Last Logged",
+            "type": "string"
+          },
+          "group": {
+            "description": "The meal time it is usually eaten at",
+            "enum": [
+              "breakfast",
+              "lunch",
+              "snack",
+              "dinner"
+            ],
+            "title": "Group",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "meal_id",
+          "description",
+          "foods",
+          "kcal",
+          "count",
+          "last_logged",
+          "group"
+        ],
+        "title": "SavedMeal",
+        "type": "object"
+      },
+      "SavedMealKey": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "SavedMealKey",
+        "type": "object"
+      },
+      "SavedMeals": {
+        "properties": {
+          "group_now": {
+            "description": "The meal time it is now, on the profile's clock",
+            "enum": [
+              "breakfast",
+              "lunch",
+              "snack",
+              "dinner"
+            ],
+            "title": "Group Now",
+            "type": "string"
+          },
+          "meals": {
+            "description": "Most logged first, at most 20 for each meal time",
+            "items": {
+              "$ref": "#/components/schemas/SavedMeal"
+            },
+            "title": "Meals",
+            "type": "array"
+          },
+          "hidden": {
+            "description": "Meals the person asked not to see, latest first",
+            "items": {
+              "$ref": "#/components/schemas/SavedMeal"
+            },
+            "title": "Hidden",
+            "type": "array"
+          }
+        },
+        "required": [
+          "group_now",
+          "meals",
+          "hidden"
+        ],
+        "title": "SavedMeals",
         "type": "object"
       },
       "Schedule": {
