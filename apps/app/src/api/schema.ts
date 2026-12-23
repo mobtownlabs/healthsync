@@ -186,6 +186,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/passkeys/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A short link to the Passkeys page
+         * @description A single-use link for this account, valid for two minutes, that opens the website's Passkeys page in the app's browser sheet. It starts a web session that reaches only the Passkeys page and ends after 15 minutes. The page's Back to the app link opens healthsync://passkeys/done.
+         */
+        post: operations["passkeys_session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/invites/{token}": {
         parameters: {
             query?: never;
@@ -3022,6 +3042,19 @@ export interface components {
             /** State */
             state: string;
         };
+        /** PasskeysLink */
+        PasskeysLink: {
+            /**
+             * Url
+             * @description Open it at once in the browser sheet the app signs in with. It works once
+             */
+            url: string;
+            /**
+             * Expires In
+             * @description Seconds until the link stops working
+             */
+            expires_in: number;
+        };
         /** PasswordChange */
         PasswordChange: {
             /** Current Password */
@@ -5121,6 +5154,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing, expired or wrong access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    passkeys_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeysLink"];
                 };
             };
             /** @description Missing, expired or wrong access token */

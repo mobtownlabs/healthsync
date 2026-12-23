@@ -997,6 +997,11 @@ class LinkOut(BaseModel):
     link: str | None = Field(description="Set when it was not emailed. Show it once for the admin to copy")
 
 
+class PasskeysLink(BaseModel):
+    url: str = Field(description="Open it at once in the browser sheet the app signs in with. It works once")
+    expires_in: int = Field(description="Seconds until the link stops working")
+
+
 # ---------------------------------------------------------------- auth and account
 
 
@@ -1102,6 +1107,18 @@ def delete_me(uid, session, body: DeleteAccount):
     """Needs the account's own email and password. Cannot be undone; every sign-in ends."""
     accounts.delete_confirmed(uid, body.email, body.password)
     return {"message": "Your account and its data are deleted."}
+
+
+@endpoint("POST", "/passkeys/session", summary="A short link to the Passkeys page", tag="Account", response=PasskeysLink)
+def passkeys_session(uid, session):
+    """A single-use link for this account, valid for two minutes, that opens the website's Passkeys page
+    in the app's browser sheet. It starts a web session that reaches only the Passkeys page and ends
+    after 15 minutes. The page's Back to the app link opens healthsync://passkeys/done."""
+    from healthsync import passkeys
+    from healthsync.config import get_settings
+
+    url = get_settings().public_url.rstrip("/") + "/passkeys/open/" + passkeys.app_link(uid)
+    return {"url": url, "expires_in": passkeys.APP_LINK_SECONDS}
 
 
 # ---------------------------------------------------------------- public: invites, reset, legal

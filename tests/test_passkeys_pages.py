@@ -611,3 +611,200 @@ def test_back_to_the_app_only_from_the_app(web):
         s["from_app"] = True
     page = web.get("/passkeys").text
     assert '<a href="healthsync://passkeys/done">Back to the app</a>' in page
+
+
+# ---------------------------------------------------------------- the app's link to the Passkeys page
+
+LINK_EXPIRED = "This link has expired. Go back to the app and open Passkeys again."
+
+
+def _app_link(web, user_id: int = 1) -> str:
+    """A link from POST /api/v1/passkeys/session with the app's token for the user, as a path."""
+    from urllib.parse import urlsplit
+
+    from tests.test_api import _h, _token
+
+    r = web.post("/api/v1/passkeys/session", headers=_h(_token(user_id)["access"]))
+    assert r.status_code == 200, r.text
+    return urlsplit(r.json["url"]).path
+
+
+def _open(client, path):
+    r = client.get(path)
+    assert r.status_code == 302 and r.headers["Location"] == "/passkeys", (r.status_code, r.headers.get("Location"))
+    return r
+
+
+def _session(client) -> dict:
+    with client.session_transaction() as s:
+        return dict(s)
+
+
+def _goes_to_login(r) -> bool:
+    return r.status_code == 302 and "/login" in r.headers["Location"]
+
+
+def test_app_link_opens_passkeys_page_once(web):
+    path = _app_link(web)
+    assert re.fullmatch(r"/passkeys/open/[A-Za-z0-9_-]{32,}", path), path
+    r = _open(web, path)
+    assert r.headers.get("Referrer-Policy") == "no-referrer"
+    page = web.get("/passkeys")
+    assert page.status_code == 200 and "<h1>Passkeys</h1>" in page.text
+    s = _session(web)
+    assert s["user_id"] == 1 and s["scope"] == "passkeys" and s["from_app"] is True
+    other = web.application.test_client()
+    again = other.get(path)
+    assert again.status_code == 410 and LINK_EXPIRED in again.text
+    assert "user_id" not in _session(other)
+
+
+def test_app_link_replaces_whatever_session_was_there(web):
+    login(web)  # someone else's full session in this browser, say
+    with web.session_transaction() as s:
+        s["oura_state"] = "left over"
+    _open(web, _app_link(web))
+    s = _session(web)
+    assert "oura_state" not in s and s["scope"] == "passkeys"
+    assert _goes_to_login(web.get("/"))
+
+
+def test_app_link_signs_in_only_its_own_user(web):
+    other = accounts.create("sam@example.com", "sam's long test password", name="Sam Example")
+    _open(web, _app_link(web, other.id))
+    assert _session(web)["user_id"] == other.id
+    page = web.get("/passkeys").text
+    assert "sam@example.com" in page and TEST_EMAIL not in page
+
+
+def test_app_link_expires_after_two_minutes(web, monkeypatch):
+    import time
+
+    path = _app_link(web)
+    real = time.time()
+    monkeypatch.setattr(time, "time", lambda: real + 121)
+    r = web.get(path)
+    assert r.status_code == 410 and LINK_EXPIRED in r.text
+    assert "user_id" not in _session(web)
+
+
+def test_app_link_works_just_inside_two_minutes(web, monkeypatch):
+    import time
+
+    path = _app_link(web)
+    real = time.time()
+    monkeypatch.setattr(time, "time", lambda: real + 115)
+    _open(web, path)
+
+
+def test_app_link_bad_token(web):
+    for path in ("/passkeys/open/nope", "/passkeys/open/" + "A" * 43):
+        r = web.get(path)
+        assert r.status_code == 410 and LINK_EXPIRED in r.text
+
+
+def test_app_link_session_opens_only_the_passkeys_page(web):
+    for path in ("/", "/profile", "/profile/export", "/admin", "/upload", "/readout", "/connections", "/passkeys/offer"):
+        _open(web, _app_link(web))
+        assert web.get("/passkeys").status_code == 200
+        assert _goes_to_login(web.get(path)), path
+        # Treated as signed out, so the short session is gone, not upgraded.
+        assert "user_id" not in _session(web)
+        assert _goes_to_login(web.get("/passkeys"))
+
+
+def test_app_link_session_is_not_a_full_sign_in(web):
+    _open(web, _app_link(web))
+    page = web.get("/passkeys").text
+    assert 'href="/profile"' not in page and "Sign out" not in page  # no site navigation
+    # A POST elsewhere is refused too, CSRF token or not.
+    csrf = _session(web)["csrf"]
+    r = web.post("/logout", data={"csrf": csrf})
+    assert _goes_to_login(r)
+    assert web.get("/api/v1/me").status_code == 401  # the API never reads the cookie
+
+
+def test_app_link_session_can_use_the_passkeys_page(web):
+    _open(web, _app_link(web))
+    _add_on_page(web, name="From the app")
+    assert [p.name for p in _passkey_rows()] == ["From the app"]
+    r = _action(web, action="rename", passkey=str(_passkey_rows()[0].id), name="Phone")
+    assert r.status_code == 302 and _passkey_rows()[0].name == "Phone"
+    assert web.get("/passkeys").status_code == 200
+
+
+def test_app_link_session_ends_after_15_minutes(web, monkeypatch):
+    import time
+
+    _open(web, _app_link(web))
+    real = time.time()
+    monkeypatch.setattr(time, "time", lambda: real + 890)
+    assert web.get("/passkeys").status_code == 200
+    monkeypatch.setattr(time, "time", lambda: real + 901)
+    assert _goes_to_login(web.get("/passkeys"))
+    csrf = _session(web).get("csrf", "")
+    assert _goes_to_login(_post(web, "/passkeys/register/options", csrf=csrf))
+
+
+def test_app_link_session_is_not_kept_after_the_browser_closes(web):
+    r = _open(web, _app_link(web))
+    cookie = r.headers["Set-Cookie"]
+    assert "Expires=" not in cookie and "Max-Age" not in cookie
+
+
+def test_app_link_session_ends_with_other_sessions(web):
+    _open(web, _app_link(web))
+    assert web.get("/passkeys").status_code == 200
+    accounts.end_web_sessions(1)
+    assert _goes_to_login(web.get("/passkeys"))
+
+
+def test_app_link_refused_for_a_dormant_user(web):
+    other = accounts.create("sam@example.com", "sam's long test password", name="Sam Example")
+    path = _app_link(web, other.id)
+    with tenancy.unscoped(), session_scope() as s:
+        s.get(User, other.id).disabled_at = datetime.now(UTC)
+    r = web.get(path)
+    assert r.status_code == 410 and LINK_EXPIRED in r.text
+    assert "user_id" not in _session(web)
+
+
+def test_app_link_session_refused_once_dormant(web):
+    other = accounts.create("sam@example.com", "sam's long test password", name="Sam Example")
+    _open(web, _app_link(web, other.id))
+    with tenancy.unscoped(), session_scope() as s:
+        s.get(User, other.id).disabled_at = datetime.now(UTC)
+    assert _goes_to_login(web.get("/passkeys"))
+
+
+def test_app_link_session_with_an_unknown_scope_is_refused(web):
+    login(web)
+    with web.session_transaction() as s:
+        s["scope"] = "something else"
+        s["until"] = 9e12
+    assert _goes_to_login(web.get("/passkeys"))
+
+
+def test_app_link_shows_back_to_the_app(web):
+    _open(web, _app_link(web))
+    page = web.get("/passkeys").text
+    assert '<a href="healthsync://passkeys/done">Back to the app</a>' in page
+    assert TEST_EMAIL in page  # names the account, so a link sent by someone else is noticed
+
+
+def test_app_link_token_is_stored_hashed(web):
+    from healthsync.db.models import OAuthGrant
+
+    token = _app_link(web).rsplit("/", 1)[1]
+    with session_scope() as s:
+        rows = [g for g in s.query(OAuthGrant) if g.kind == "pk_link"]
+        assert len(rows) == 1 and rows[0].token_hash != token and rows[0].data == {"user_id": 1}
+
+
+def test_caddy_keeps_the_app_link_out_of_the_access_log():
+    from pathlib import Path
+
+    caddyfile = (Path(__file__).parent.parent / "deploy" / "Caddyfile").read_text()
+    # Once in Caddy's own log (failed requests are written there with their URI) and once in the access log.
+    rule = r"request>uri regexp \^/passkeys/open/\S+ /passkeys/open/REDACTED"
+    assert len(re.findall(rule, caddyfile)) == 2, caddyfile

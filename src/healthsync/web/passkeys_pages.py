@@ -7,6 +7,12 @@ passkeys_login_required and csrf helpers. The browser side is `static/passkeys.j
 JSON with the CSRF token in the `X-CSRF-Token` header and follows `{"redirect": url}` or shows
 `{"error": message}`.
 
+The app opens the Passkeys page through `/passkeys/open/<token>`, a link from
+`POST /api/v1/passkeys/session` (`passkeys.app_link`). The token is used once and at once: the
+browser gets a fresh session limited to the Passkeys page (`scope`, `until`) and a redirect to the
+clean `/passkeys`, so the token is not left in history or a Referer. Caddy's access log replaces it
+(deploy/Caddyfile).
+
 Each challenge is bound to the browser's session through a random `pk_bind` kept in it, so a
 challenge made in one browser cannot be answered from another. Failed passkey sign-ins count per IP
 and per credential id (`security.throttle`), never globally.
@@ -15,6 +21,7 @@ and per credential id (`security.throttle`), never globally.
 from __future__ import annotations
 
 import secrets
+import time
 from urllib.parse import urlsplit
 
 from flask import abort, flash, jsonify, redirect, request, session
@@ -24,6 +31,7 @@ from healthsync.security import client_ip, throttle
 
 TOO_MANY = passkeys.TOO_MANY
 PAGE_EXPIRED = "This page expired. Reload it and try again."
+LINK_EXPIRED = "This link has expired. Go back to the app and open Passkeys again."
 
 OFFER = """<h1>Add a passkey for next time</h1>
 <p>A passkey lets you sign in with your face, fingerprint or device PIN instead of your password.
@@ -40,7 +48,8 @@ data-verify-url="{{ url_for('passkey_register_verify') }}" data-csrf="{{ csrf }}
 
 PAGE = """<h1>Passkeys</h1>
 {% if after_reset %}<p class=flash>You are signed in. Add a passkey on this device so you can sign in next time.</p>{% endif %}
-{% if from_app %}<p><a href="healthsync://passkeys/done">Back to the app</a></p>{% endif %}
+{% if from_app %}<p>Signed in as {{ account }}, for this page only.</p>
+<p><a href="healthsync://passkeys/done">Back to the app</a></p>{% endif %}
 <p>A passkey lets you sign in with your face, fingerprint or device PIN instead of your password.
 It stays on your device or in your password manager, and it cannot be guessed or phished.</p>
 {% if not email_on %}<p class=muted>Email is not set up, so no notice is sent when passkeys change.</p>{% endif %}
@@ -148,8 +157,20 @@ def register(app, render, login_required, passkeys_login_required, csrf) -> None
         session.update(user_id=user.id, email=user.email, pwv=accounts.password_version(user))
         return jsonify({"redirect": safe_next(request.args.get("next"))})
 
+    @app.get("/passkeys/open/<token>")
+    def passkeys_open(token: str):
+        """The app's link. Spends the token, then starts a session for the Passkeys page only."""
+        user = passkeys.open_app_link(token)
+        if user is None:
+            return render("<h1>Passkeys</h1><p>{{ message }}</p>", message=LINK_EXPIRED), 410
+        session.clear()
+        session.permanent = False  # a browser-session cookie, so closing the browser also ends it
+        session.update(user_id=user.id, email=user.email, pwv=accounts.password_version(user), scope=passkeys.APP_SCOPE,
+                       until=time.time() + passkeys.APP_SESSION_SECONDS, from_app=True)
+        return redirect("/passkeys")
+
     @app.route("/passkeys/offer", methods=["GET", "POST"])
-    @passkeys_login_required
+    @login_required
     def passkey_offer():
         nxt = safe_next(request.args.get("next"))
         if request.method == "POST":
@@ -192,7 +213,7 @@ def register(app, render, login_required, passkeys_login_required, csrf) -> None
             return _change(uid)
         user = accounts.get(uid)
         return render(PAGE, rows=passkeys.list_for(uid), password_signin=user.password_signin,
-                      email_on=mailer.enabled(), from_app=bool(session.get("from_app")),
+                      email_on=mailer.enabled(), from_app=bool(session.get("from_app")), account=user.email,
                       after_reset=request.args.get("after") == "reset", name_max=passkeys.NAME_MAX,
                       default_name=passkeys.default_name(request.headers.get("User-Agent", "")))
 

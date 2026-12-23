@@ -1,3 +1,16 @@
+{
+	# Caddy's own log, where a failed request (an unreachable upstream, say) is written with its URI
+	# and headers. Filtered as the access log below is, so neither secret reaches it.
+	log default {
+		output stderr
+		format filter {
+			wrap json
+			request>headers>X-Csrf-Token delete
+			request>uri regexp ^/passkeys/open/[^?#]+ /passkeys/open/REDACTED
+		}
+	}
+}
+
 {$HEALTHSYNC_DOMAIN} {
 	encode gzip
 
@@ -21,9 +34,11 @@
 		output stdout
 		# Request headers are logged, and Caddy redacts only Cookie and Authorization. The website's
 		# CSRF token rides X-CSRF-Token, so it is left out (Go canonicalises the name to X-Csrf-Token).
+		# The app's single-use link to the Passkeys page carries its token in the path, so it is replaced.
 		format filter {
 			wrap console
 			request>headers>X-Csrf-Token delete
+			request>uri regexp ^/passkeys/open/[^?#]+ /passkeys/open/REDACTED
 		}
 	}
 }

@@ -566,6 +566,45 @@
         }
       }
     },
+    "/api/v1/passkeys/session": {
+      "post": {
+        "operationId": "passkeys_session",
+        "summary": "A short link to the Passkeys page",
+        "tags": [
+          "Account"
+        ],
+        "description": "A single-use link for this account, valid for two minutes, that opens the website's Passkeys page in the app's browser sheet. It starts a web session that reaches only the Passkeys page and ends after 15 minutes. The page's Back to the app link opens healthsync://passkeys/done.",
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeysLink"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/invites/{token}": {
       "get": {
         "operationId": "invite",
@@ -9317,6 +9356,26 @@
           "state"
         ],
         "title": "OuraFinish",
+        "type": "object"
+      },
+      "PasskeysLink": {
+        "properties": {
+          "url": {
+            "description": "Open it at once in the browser sheet the app signs in with. It works once",
+            "title": "Url",
+            "type": "string"
+          },
+          "expires_in": {
+            "description": "Seconds until the link stops working",
+            "title": "Expires In",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "url",
+          "expires_in"
+        ],
+        "title": "PasskeysLink",
         "type": "object"
       },
       "PasswordChange": {

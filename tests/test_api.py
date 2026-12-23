@@ -222,6 +222,30 @@ def test_each_token_sees_only_its_own_data(web, two_users):
         assert {d.drug for d in s.query(MedicationDose)} == {"examplemed"}
 
 
+def test_passkeys_session_link(web, two_users):
+    mine = web.post("/api/v1/passkeys/session", headers=_h(_token(1)["access"]))
+    assert mine.status_code == 200, mine.json
+    assert mine.json["expires_in"] == 120
+    assert re.fullmatch(r"https://health\.test/passkeys/open/[A-Za-z0-9_-]{32,}", mine.json["url"]), mine.json["url"]
+    # Only the app's token makes one: no token, Claude's token or a website cookie gets 401.
+    claude = _token(1, client_id="claude-client", resource="https://health.test/mcp")["access"]
+    for headers in ({}, _h(claude)):
+        r = web.post("/api/v1/passkeys/session", headers=headers)
+        assert r.status_code == 401 and r.json["error"]["code"] == "unauthorized"
+    from tests.test_web import login
+
+    login(web)
+    assert web.post("/api/v1/passkeys/session").status_code == 401
+    # Per user: each token's link opens a session for that token's user, and each link is new.
+    theirs = web.post("/api/v1/passkeys/session", headers=_h(_token(two_users)["access"])).json["url"]
+    assert theirs != mine.json["url"]
+    for url, uid in ((theirs, two_users), (mine.json["url"], 1)):
+        client = web.application.test_client()
+        assert client.get(urllib.parse.urlsplit(url).path).status_code == 302
+        with client.session_transaction() as s:
+            assert s["user_id"] == uid
+
+
 def test_admin_endpoints_need_an_admin(web, two_users):
     theirs = _h(_token(two_users)["access"])
     for method, path in (("get", "/api/v1/admin/users"), ("get", "/api/v1/admin/invites"), ("post", "/api/v1/admin/invites"),

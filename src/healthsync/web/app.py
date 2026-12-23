@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import functools
 import secrets
+import time
 from datetime import date, datetime, timedelta
 
 from flask import (
@@ -401,8 +402,8 @@ def create_app() -> Flask:
     def render(body: str, **ctx) -> str:
         ctx.setdefault("csrf", _csrf())  # every form on the page needs it, the login form included
         return render_template_string(
-            PAGE, body=render_template_string(body, **ctx), signed_in=session.get("user_id"), csrf=_csrf(), copyright=COPYRIGHT,
-            me=session.get("email", ""), is_admin=_is_admin()
+            PAGE, body=render_template_string(body, **ctx), signed_in=_full_session(), csrf=_csrf(), copyright=COPYRIGHT,
+            me=session.get("email", ""), is_admin=_full_session() and _is_admin()
         )
 
     def _is_admin() -> bool:
@@ -415,11 +416,29 @@ def create_app() -> Flask:
             session["csrf"] = secrets.token_urlsafe(24)
         return session["csrf"]
 
-    def login_required(view):
+    def _full_session() -> bool:
+        """Signed in with no limit. The short session the app's link opens (scope "passkeys") is not."""
+        return bool(session.get("user_id")) and "scope" not in session
+
+    def _signed_in_user(allow_app_link: bool):
+        """The session's account, or None when the session must be treated as signed out: no
+        account, a dormant one, a password_version that no longer matches (a reset, a password change
+        or end_web_sessions), or a limited session where it is not allowed or past its time."""
+        user = accounts.get(session["user_id"]) if session.get("user_id") else None
+        if user is None or user.dormant or session.get("pwv") != accounts.password_version(user):
+            return None
+        if "scope" in session:
+            from healthsync.passkeys import APP_SCOPE
+
+            until = session.get("until")
+            if not allow_app_link or session["scope"] != APP_SCOPE or not isinstance(until, (int, float)) or until <= time.time():
+                return None
+        return user
+
+    def _require(view, allow_app_link: bool):
         @functools.wraps(view)
         def wrapped(*args, **kwargs):
-            user = accounts.get(session["user_id"]) if session.get("user_id") else None
-            if user is None or user.dormant or session.get("pwv") != accounts.password_version(user):
+            if _signed_in_user(allow_app_link) is None:
                 session.clear()
                 return redirect(url_for("login", next=request.path))
             # Forms send the token as a field, the passkey script (static/passkeys.js) as a header.
@@ -431,10 +450,14 @@ def create_app() -> Flask:
 
         return wrapped
 
+    def login_required(view):
+        """A full sign-in. The short session opened by the app's link counts as signed out here."""
+        return _require(view, allow_app_link=False)
+
     def passkeys_login_required(view):
-        """For the passkey pages. The same as login_required for now; the app's short passkey
-        session (opened from the app's Profile) will be accepted here and nowhere else."""
-        return login_required(view)
+        """For the Passkeys page and its own endpoints: a full sign-in, or the short session the app's
+        link opens (web/passkeys_pages.py), until its time runs out."""
+        return _require(view, allow_app_link=True)
 
     @app.before_request
     def bind_user():
@@ -720,7 +743,7 @@ def create_app() -> Flask:
             from healthsync.web.api import too_large as api_too_large
 
             return api_too_large()
-        if session.get("user_id"):
+        if _full_session():
             uploads.record_too_large(request.content_length)
             flash(f"That file is larger than the {MAX_UPLOAD_MB} MB limit. Nothing was imported.", "err")
             return redirect(url_for("upload"))

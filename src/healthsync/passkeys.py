@@ -9,6 +9,11 @@ and it must match the owner of the credential. Only public keys are stored. Noth
 challenges or credential ids.
 
 Removing a passkey lives in `accounts.remove_passkey`, because it touches the password switch.
+
+The app has no WebAuthn of its own, so it opens the website's Passkeys page in its browser sheet
+with `app_link`: a random single-use token (an `oauth_grants` row of kind `pk_link`, stored
+hashed) that lives `APP_LINK_SECONDS`. `open_app_link` uses it up and gives the account, and the
+page then opens a web session limited to the Passkeys page for `APP_SESSION_SECONDS`.
 """
 
 from __future__ import annotations
@@ -46,11 +51,15 @@ from healthsync.config import get_settings
 from healthsync.db.models import Passkey, User, session_scope
 
 CHALLENGE_SECONDS = 300
+APP_LINK_SECONDS = 120
+APP_SESSION_SECONDS = 900
+APP_SCOPE = "passkeys"  # the website session's scope for a session opened from the app's link
 TIMEOUT_MS = 60000
 RP_NAME = "healthsync"
 NAME_MAX = 64
 CREDENTIAL_ID_MAX = 1023  # bytes, the WebAuthn limit; base64url makes it 1364 characters
 _KIND = "pk_challenge"
+_LINK_KIND = "pk_link"
 _TRANSPORTS = {t.value for t in AuthenticatorTransport}
 
 DID_NOT_WORK = "That passkey did not work. Try again, or sign in another way."
@@ -290,3 +299,25 @@ def count(user_id: int) -> int:
     account (an admin) wraps the call in tenancy.unscoped()."""
     with session_scope() as s:
         return s.scalar(select(func.count()).select_from(Passkey).where(Passkey.user_id == user_id)) or 0
+
+
+def app_link(user_id: int) -> str:
+    """A new single-use token for the app's link to the Passkeys page, for this user only."""
+    from healthsync.mcp_server.oauth import stash
+
+    token = secrets.token_urlsafe(32)
+    stash(_LINK_KIND, token, {"user_id": int(user_id)}, APP_LINK_SECONDS)
+    return token
+
+
+def open_app_link(token: str) -> User | None:
+    """Use up an app link token and return its account. None when the token is unknown, expired,
+    already used or the account is gone or dormant."""
+    from healthsync import accounts
+    from healthsync.mcp_server.oauth import take
+
+    data = take(_LINK_KIND, token) if isinstance(token, str) else None
+    if not data or not isinstance(data.get("user_id"), int):
+        return None
+    user = accounts.get(data["user_id"])
+    return None if user is None or user.dormant else user
