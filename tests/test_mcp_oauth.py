@@ -29,6 +29,10 @@ def client(db, monkeypatch):
     from healthsync.security import throttle
 
     throttle.failures.clear()
+    # These tests cover the password path; the passkey offer it can show has its own tests (test_mcp_passkeys.py).
+    from healthsync import accounts
+
+    accounts.hide_passkey_offer(1)
     app = build_server().streamable_http_app(host="0.0.0.0")
     with TestClient(app, base_url="https://health.test") as c:
         yield c

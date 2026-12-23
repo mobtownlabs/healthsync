@@ -15,13 +15,13 @@ from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, Re
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, RedirectResponse, Response
+from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
-from healthsync import accounts, legal, queries
+from healthsync import accounts, queries
 from healthsync.config import get_settings
 from healthsync.db.models import session_scope
 from healthsync.labs import LabRow
-from healthsync.mcp_server import visit_report_tool
+from healthsync.mcp_server import passkey_login, visit_report_tool
 from healthsync.mcp_server.oauth import APP_CLIENT_ID, SCOPE, OwnerOAuthProvider
 from healthsync.security import client_ip, throttle
 from healthsync.vitals import BPReading
@@ -84,42 +84,83 @@ def build_server() -> MCPServer:
     @server.custom_route("/mcp-login", methods=["GET", "POST"])
     async def mcp_login(request: Request) -> Response:
         request_id = request.query_params.get("request", "")
-        error = ""
-        if request.method == "POST":
+        ip = client_ip(request.headers.get("x-forwarded-for"), request.client.host if request.client else "")
+        headers = {"Cache-Control": "no-store", "X-Frame-Options": "DENY"}
+        errors: list[str] = []
+        status = 200
+        step = request.query_params.get("passkey", "") if request.method == "POST" else ""
+        if step in ("options", "verify", "register-options", "register-verify"):
+            return await _passkey_json(request, request_id, step, ip)
+        if step == "continue":
+            form = await request.form()
+            try:
+                return RedirectResponse(passkey_login.finish(request_id, form.get("offer"), form.get("not_now") == "1"),
+                                        status_code=302)
+            except passkey_login.PasskeyError as exc:
+                errors, status = [str(exc)], 400
+        elif request.method == "POST":
             form = await request.form()
             email = str(form.get("email", ""))
-            ip = client_ip(request.headers.get("x-forwarded-for"), request.client.host if request.client else "")
             blocked = throttle.blocked(email, ip)
-            user = None if blocked else accounts.authenticate(email, str(form.get("password", "")))
+            # password_sign_in refuses a switched-off or dormant account's right password exactly as a wrong one.
+            user = None if blocked else accounts.password_sign_in(email, str(form.get("password", "")))
             if blocked:
-                error = "Too many attempts. Try again in 15 minutes."
+                errors = [passkey_login.TOO_MANY, passkey_login.HINT]
+            elif user and provider.pending_client(request_id) is None:
+                errors = [passkey_login.EXPIRED]
+            elif user and accounts.passkey_offer_due(user):
+                offer = passkey_login.start_offer(request_id, user.id)
+                return HTMLResponse(passkey_login.offer_html(request_id, offer), headers=headers)
             elif user:
                 try:
                     return RedirectResponse(provider.complete_authorization(request_id, user.id), status_code=302)
                 except AuthorizeError as exc:
-                    error = exc.error_description or "Login request expired."
+                    errors = [exc.error_description or passkey_login.EXPIRED]
             else:
                 throttle.fail(email, ip)
-                error = "That email and password do not match."
+                errors = [passkey_login.NO_MATCH, passkey_login.HINT]
         # The same page signs in Claude connectors and the healthsync app; only the wording differs.
         if provider.pending_client(request_id) == APP_CLIENT_ID:
             heading, lede, button = ("Sign in to the healthsync app", "Sign in with your healthsync account.", "Sign in")
         else:
             heading, lede, button = ("Connect Claude to your health data",
                                      "Sign in with your healthsync account to let this Claude client read your data.", "Allow")
-        page = f"""<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1">
-<title>healthsync sign in</title><style>body{{font:16px system-ui;max-width:360px;margin:15vh auto;padding:0 16px}}
-input,button{{font:inherit;width:100%;padding:10px;margin-top:8px;box-sizing:border-box}}.e{{color:#b00}}</style></head>
-<body><h2>{heading}</h2><p>{lede}</p>{f'<p class=e>{html.escape(error)}</p>' if error else ''}
-<form method=post action="/mcp-login?request={html.escape(request_id)}">
+        here = passkey_login.url(request_id)
+        problems = "".join(f"<p class=e>{html.escape(e)}</p>" for e in errors)
+        body = f"""<h2>{heading}</h2><p>{lede}</p>{problems}
+<p><button type=button data-passkey="signin" data-options-url="{html.escape(passkey_login.url(request_id, 'options'))}"
+data-verify-url="{html.escape(passkey_login.url(request_id, 'verify'))}" hidden>Sign in with a passkey</button></p>
+<p id="pk-error" class=e role=alert hidden></p>
+<span id="pk-support" hidden></span>
+<p class=m data-passkey="or" hidden>Or sign in with your email and password</p>
+<form method=post action="{html.escape(here)}">
 <input type=email name=email placeholder=Email autofocus autocomplete=username required>
 <input type=password name=password placeholder=Password autocomplete=current-password required>
 <button>{button}</button></form>
-<p style="margin-top:24px;font-size:13px;background:#fbeaea;padding:8px 10px;border-radius:6px">{html.escape(legal.DISCLAIMER_SHORT)}
-<a href="/disclaimer" target=_blank>Read the disclaimer</a>. By signing in you agree to the
-<a href="/terms" target=_blank>Terms of Use</a> and <a href="/privacy" target=_blank>Privacy Policy</a>.</p>
-<p style="margin-top:16px;font-size:13px;color:#666">{legal.COPYRIGHT}</p></body></html>"""
-        return HTMLResponse(page, headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"})
+<script src="/static/passkeys.js"></script>"""
+        return HTMLResponse(passkey_login.page(body), status_code=status, headers=headers)
+
+    async def _passkey_json(request: Request, request_id: str, step: str, ip: str) -> Response:
+        """The passkey script's JSON steps: {"redirect": url} or {"error": message}."""
+        try:
+            body = await request.json() if step in ("verify", "register-verify") else {}
+        except ValueError:
+            body = {}
+        offer = request.headers.get("x-csrf-token", "")
+        try:
+            if step == "options":
+                return JSONResponse(passkey_login.options(request_id))
+            if step == "verify":
+                return JSONResponse({"redirect": passkey_login.verify(request_id, body, ip)})
+            if step == "register-options":
+                return JSONResponse(passkey_login.register_options(request_id, offer))
+            passkey_login.register_verify(request_id, offer, body, request.headers.get("user-agent", ""))
+            # The passkey is added; finish the sign-in, as Continue does.
+            return JSONResponse({"redirect": passkey_login.finish(request_id, offer, not_now=False)})
+        except passkey_login.TooMany as exc:
+            return JSONResponse({"error": str(exc)}, status_code=429)
+        except passkey_login.PasskeyError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
 
     @server.custom_route("/healthz", methods=["GET"])
     async def healthz(request: Request) -> Response:

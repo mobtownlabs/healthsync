@@ -22,7 +22,7 @@ from flask import abort, flash, jsonify, redirect, request, session
 from healthsync import accounts, mailer, passkeys
 from healthsync.security import client_ip, throttle
 
-TOO_MANY = "Too many attempts. Try again in 15 minutes."
+TOO_MANY = passkeys.TOO_MANY
 PAGE_EXPIRED = "This page expired. Reload it and try again."
 
 OFFER = """<h1>Add a passkey for next time</h1>
@@ -117,13 +117,6 @@ def _error(message: str, status: int = 400):
     return jsonify({"error": message}), status
 
 
-def _credential_key(credential) -> str:
-    """The credential id to count failures under, or "" when the body has none worth keeping."""
-    cid = credential.get("id") if isinstance(credential, dict) else None
-    limit = (passkeys.CREDENTIAL_ID_MAX * 4 + 2) // 3  # base64url length of the largest allowed id
-    return cid if isinstance(cid, str) and 0 < len(cid) <= limit else ""
-
-
 def register(app, render, login_required, passkeys_login_required, csrf) -> None:
     @app.post("/login/passkey/options")
     def passkey_signin_options():
@@ -139,7 +132,7 @@ def register(app, render, login_required, passkeys_login_required, csrf) -> None
         body = body if isinstance(body, dict) else {}
         credential = body.get("credential")
         ip = client_ip(request.headers.get("X-Forwarded-For"), request.remote_addr)
-        cred_key = _credential_key(credential)
+        cred_key = passkeys.credential_key(credential)
         # A blocked attempt records nothing, so unknown ids sent after a block cannot grow the table.
         if throttle.blocked(ip=ip, credential=cred_key):
             return _error(TOO_MANY, 429)

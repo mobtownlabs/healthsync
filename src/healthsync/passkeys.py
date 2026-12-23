@@ -58,6 +58,7 @@ EXPIRED = "This sign-in expired. Start again."
 NOT_ADDED = "That passkey could not be added. Try again."
 NOT_FOUND = "That passkey was not found."
 NO_NAME = "Enter a name for the passkey."
+TOO_MANY = "Too many attempts. Try again in 15 minutes."
 
 
 class PasskeyError(AccountError):
@@ -202,6 +203,14 @@ def authentication_options(bind: str) -> dict:
         rp_id=rp()[0], timeout=TIMEOUT_MS, user_verification=UserVerificationRequirement.REQUIRED)
     ticket = _new_ticket({"purpose": "signin", "bind": bind}, opts.challenge)
     return {**json.loads(options_to_json(opts)), "ticket": ticket}
+
+
+def credential_key(credential) -> str:
+    """The credential id in a sign-in answer to count failures under, or "" when it has none worth
+    keeping (missing, not text, or longer than any id this server accepts)."""
+    cid = credential.get("id") if isinstance(credential, dict) else None
+    limit = (CREDENTIAL_ID_MAX * 4 + 2) // 3  # base64url length of the largest allowed id
+    return cid if isinstance(cid, str) and 0 < len(cid) <= limit else ""
 
 
 def _same_handle(sent, stored: str | None) -> bool:

@@ -88,6 +88,7 @@ def _authorize(mcp, redirect=APP_REDIRECT, client_id=APP_CLIENT_ID, resource=Non
 
 
 def test_app_sign_in_end_to_end(web, mcp):
+    accounts.hide_passkey_offer(1)  # the offer on /mcp-login is covered in test_mcp_passkeys.py
     r, verifier = _authorize(mcp)
     assert r.status_code == 302, r.text
     login = urllib.parse.urlparse(r.headers["location"])
