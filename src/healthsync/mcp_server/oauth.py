@@ -138,6 +138,15 @@ def purge_expired() -> int:
         return s.execute(delete(OAuthGrant).where(OAuthGrant.expires_at < time.time())).rowcount or 0
 
 
+def keep_pending(request_id: str, seconds: int) -> None:
+    """Keep a sign-in request waiting at least this long from now, for a sign-up started from it
+    (whose emailed code lives longer than PENDING_TTL)."""
+    with session_scope() as s:
+        g = s.get(OAuthGrant, token_hash(request_id)) if request_id else None
+        if g is not None and g.kind == "pending" and g.expires_at >= time.time():
+            g.expires_at = max(g.expires_at, time.time() + seconds)
+
+
 def stash(kind: str, secret: str, data: dict, ttl: int) -> None:
     """Keep a short-lived server-side value under a hashed secret (e.g. an Oura sign-in state)."""
     _put(kind, secret, APP_CLIENT_ID, data, ttl)

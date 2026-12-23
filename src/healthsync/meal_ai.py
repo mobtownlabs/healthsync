@@ -44,6 +44,9 @@ def ask(task: Task, system: str, schema: dict, content: str | list) -> dict:
 
     from healthsync import ai, meal_tags
 
+    if not ai.available():  # before counting, so a server without a key uses up no one's limit
+        log.error("%s: meal help is not set up (no operator key)", task.name)
+        raise MealHelpError(503, "unavailable", f"{task.doing} is not available right now. You can still {task.otherwise}.")
     try:
         ai.allow(task.task)  # counted before the call, because a call that fails may still be billed
     except ai.Limited as exc:

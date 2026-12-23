@@ -59,58 +59,72 @@ def available() -> bool:
     return settings.ai_provider == "anthropic" and bool(settings.anthropic_api_key)
 
 
-def _session(session):
-    """The caller's session when it has one (its transaction may hold writes that a second
-    connection would wait on), else a new one."""
-    from contextlib import nullcontext
+def _today_row(s, uid: int, task: str) -> AiUsage:
+    """Today's row for the person and task, made when missing. Raises IntegrityError when another
+    request made it at the same moment; allow and record then try once more."""
+    row = s.scalar(select(AiUsage).where(AiUsage.user_id == uid, AiUsage.day == date.today(), AiUsage.task == task)
+                   .with_for_update())
+    if row is None:
+        row = AiUsage(user_id=uid, day=date.today(), task=task, calls=0, input_tokens=0, output_tokens=0)
+        s.add(row)
+        s.flush()
+    return row
 
-    return nullcontext(session) if session is not None else session_scope()
 
+def _counted(change) -> None:
+    """Run change(session, uid) in its own short transaction, committed at once, so a count survives
+    whatever the caller's transaction does and no lock is held while Claude answers. A race for the
+    day's first row is tried again once."""
+    from sqlalchemy.exc import IntegrityError
 
-def allow(task: str, session=None) -> None:
-    """Count a call for the current user, or raise Limited when today's limit is reached. Counted
-    before the call is made. With a session, the count is part of its transaction."""
     from healthsync.tenancy import require_user_id, unscoped
 
+    uid = require_user_id()
+    for attempt in (1, 2):
+        try:
+            with unscoped(), session_scope() as s:
+                change(s, uid)
+            return
+        except IntegrityError:
+            if attempt == 2:
+                raise
+
+
+def allow(task: str) -> None:
+    """Count a call for the current user, or raise Limited when today's limit is reached. Counted
+    before the call is made, and committed at once. Callers holding a database session commit their
+    own writes first (meal_tags does), so this never waits on them."""
     if task not in TASKS:
         raise ValueError(f"Unknown task {task!r}")
-    today = date.today()
-    uid = require_user_id()
-    with unscoped(), _session(session) as s:
-        everyone = s.scalar(select(func.coalesce(func.sum(AiUsage.calls), 0)).where(AiUsage.day == today))
+
+    def count(s, uid):
+        everyone = s.scalar(select(func.coalesce(func.sum(AiUsage.calls), 0)).where(AiUsage.day == date.today()))
         if everyone >= get_settings().ai_daily_limit:
             raise Limited(per_person=False)
-        row = s.scalar(select(AiUsage).where(AiUsage.user_id == uid, AiUsage.day == today, AiUsage.task == task)
-                       .with_for_update())
-        if row is None:
-            row = AiUsage(user_id=uid, day=today, task=task, calls=0, input_tokens=0, output_tokens=0)
-            s.add(row)
+        row = _today_row(s, uid, task)
         if row.calls >= LIMITS[task]:
             raise Limited(per_person=True)
         row.calls += 1
-        s.flush()
+
+    _counted(count)
 
 
-def record(task: str, usage, session=None) -> None:
+def record(task: str, usage) -> None:
     """Add a response's token counts (cache reads and writes included) to today's row. Called in the
-    thread that owns the session, never from worker threads."""
-    from healthsync.tenancy import require_user_id, unscoped
-
+    thread that owns the request, never from worker threads."""
     if usage is None:
         return
     count_in = sum(getattr(usage, f, 0) or 0 for f in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
     count_out = getattr(usage, "output_tokens", 0) or 0
     if not isinstance(count_in, int) or not isinstance(count_out, int):
         return  # a test double without real counts
-    uid = require_user_id()
-    with unscoped(), _session(session) as s:
-        row = s.scalar(select(AiUsage).where(AiUsage.user_id == uid, AiUsage.day == date.today(), AiUsage.task == task))
-        if row is None:
-            row = AiUsage(user_id=uid, day=date.today(), task=task, calls=0, input_tokens=0, output_tokens=0)
-            s.add(row)
+
+    def add(s, uid):
+        row = _today_row(s, uid, task)
         row.input_tokens += count_in
         row.output_tokens += count_out
-        s.flush()
+
+    _counted(add)
 
 
 def forget_api_keys(delete: bool) -> int:

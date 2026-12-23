@@ -31,7 +31,7 @@ Connection credentials. Sign-in tokens for Oura, your Garmin API key and the tok
 
 Logs. Like most websites, the servers record the network address, time, requested page and browser details of requests, and the results and errors of each sync. Failed sign-in attempts are counted by email and network address to slow down password guessing.
 
-If someone invites you by email, your email address is stored with the invite. When you create an account yourself, your email is used to send you a code that confirms it, and what you typed is kept for 15 minutes until you enter the code.
+If someone invites you by email, your email address is stored with the invite. When you create an account yourself, your email is used to send you a code that confirms it. What you typed is kept until you enter the code, and deleted within a day if you never do.
 
 Meal help. For each request to describe a photo, read a sentence, or estimate or group a meal, we keep a count of requests and of the amount of text processed, per day. Never what was sent.
 
@@ -47,8 +47,8 @@ We may disclose data if we believe in good faith that the law, a court order or 
 
 Your data is handled by these services:
 
-- Amazon Web Services, in the United States. The database is on an AWS server with an encrypted disk. Uploaded files and nightly database backups are in a private, encrypted S3 bucket. Tokens and API keys are stored as encrypted SSM SecureString parameters, kept separately for each account. Invite and password reset emails are sent through Amazon SES and carry only the link.
-- Anthropic, under our agreement with it. Meal descriptions, and any carb count you logged with a meal, are sent to group meals into foods and estimate nutrition. No dates, glucose readings, names or other data go with them. If you choose to have a meal described from a photo, the photo is sent too, after its location and other metadata are removed. Anything visible in the photo is part of what is sent. The Service does not store the photo, and it keeps the description only if you save the meal. Our agreement with Anthropic governs how it handles what it receives, and Anthropic does not use it to train its models. If what you type or say for a meal in the app names a time or several meals, those words are sent as you wrote them, so that the meals and times can be filled in for you to check.
+- Amazon Web Services, in the United States. The database is on an AWS server with an encrypted disk. Uploaded files and nightly database backups are in a private, encrypted S3 bucket. Tokens and API keys are stored as encrypted SSM SecureString parameters, kept separately for each account. Sign-up codes, invites, password reset links and sign-in notices are emailed through Amazon SES and carry only the code, the link or the notice.
+- Anthropic, under our agreement with it. Meal descriptions, and any carb count you logged with a meal, are sent to group meals into foods and estimate nutrition. No dates, glucose readings, names or other data go with them. If you choose to have a meal described from a photo, the photo is sent too, after its location and other metadata are removed. Anything visible in the photo is part of what is sent. The Service does not store the photo, and it keeps the description only if you save the meal. Our agreement with Anthropic governs how it handles what it receives. If what you type or say for a meal in the app names a time or several meals, those words are sent as you wrote them, so that the meals and times can be filled in for you to check.
 - Claude, when you use the connector. Whatever the healthsync tools return for your questions goes to Claude. That is governed by your Claude account and its data settings.
 - Oura and Garmin. Only the requests needed to fetch your data, signed with your own credentials.
 - GitHub. The code and the documentation site (GitHub Pages) are hosted on GitHub. No health data is stored there. Issues you open on the repository are public.
@@ -68,7 +68,7 @@ Deleting your account does not delete copies held by other services, such as you
 
 ## Security
 
-The Service tries to protect your data. New accounts confirm their email first, passwords are hashed, every database query is limited to the signed-in person, the SQL tool Claude can use is read-only and sees only your own rows, forms are protected against forgery, repeated wrong passwords are slowed, and data is encrypted on disk and in transit.
+The Service tries to protect your data. Accounts made on the sign-up page confirm their email first, passwords are hashed, every database query is limited to the signed-in person, the SQL tool Claude can use is read-only and sees only your own rows, forms are protected against forgery, repeated wrong passwords are slowed, and data is encrypted on disk and in transit.
 
 These are efforts, not guarantees. No system is perfectly secure, and the Service may be breached, misconfigured or fail. As the Terms of Use explain, GMS does not guarantee the security of your data and is not liable for any breach, unauthorized access, loss or disclosure. If the law requires us to tell you about a breach, we will do so as the law requires.
 

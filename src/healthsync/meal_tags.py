@@ -142,13 +142,14 @@ def group_tags(session, client: anthropic.Anthropic, model: str) -> int:
         + "\n\nFood tags to assign, one per line:\n"
         + "\n".join(unmapped)
     )
-    ai.allow("tags", session)
+    session.commit()  # the count below is its own transaction, so nothing of ours may hold a write lock
+    ai.allow("tags")
     usage: list = []
     try:
         data = _structured(client, model, GROUP_SYSTEM, GROUP_SCHEMA, prompt, usage=usage)
     finally:
         for u in usage:
-            ai.record("tags", u, session)
+            ai.record("tags", u)
     wanted = set(unmapped)
     count = 0
     for item in data["tags"]:
@@ -200,13 +201,17 @@ def tag_meals(session, client: anthropic.Anthropic | None = None, limit: int | N
     try:
         for i in range(0, len(pending), BATCH):
             batch = pending[i : i + BATCH]
-            ai.allow("tags", session)
+            vocabulary = existing_tags(session)
+            # Each batch's tags are committed before the next call is counted: counts are their own
+            # transactions (ai.py) and must not wait on ours, and tags already paid for are kept.
+            session.commit()
+            ai.allow("tags")
             usage: list = []
             try:
-                result = _ask(client, model, existing_tags(session), batch, usage)
+                result = _ask(client, model, vocabulary, batch, usage)
             finally:
                 for u in usage:
-                    ai.record("tags", u, session)
+                    ai.record("tags", u)
             for meal in batch:
                 if meal.id in result:
                     meal.food_tags = result[meal.id]
@@ -315,10 +320,11 @@ def estimate_nutrition(session, client: anthropic.Anthropic | None = None, redo:
     model = ai.model("nutrition")
     by_id = {m.id: m for m in pending}
     batches = [{m.id: _nutrition_line(m) for m in pending[i : i + NUTRITION_BATCH]} for i in range(0, len(pending), NUTRITION_BATCH)]
+    session.commit()  # counts are their own transactions (ai.py), so ours must hold no write lock
     allowed = []
     for lines in batches:  # counted here, before the threads, which touch no database
         try:
-            ai.allow("nutrition", session)
+            ai.allow("nutrition")
         except ai.Limited:
             break
         allowed.append(lines)
@@ -336,7 +342,7 @@ def estimate_nutrition(session, client: anthropic.Anthropic | None = None, redo:
                 failed = exc
                 log.warning("nutrition estimate failed: %s", type(exc).__name__)  # the message could quote a meal
     for u in usage:  # recorded here: the threads touch no database
-        ai.record("nutrition", u, session)
+        ai.record("nutrition", u)
     if failed is not None and not found:
         raise failed
     for meal_id, foods in found.items():

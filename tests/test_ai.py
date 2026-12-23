@@ -98,3 +98,52 @@ def test_forget_api_keys_counts_first_and_deletes_only_when_asked(people):
     assert ai.forget_api_keys(delete=True) == 2
     assert not any(tenancy.user_token_store(uid).load(ai.OLD_KEY_NAME) for uid in people)
     assert ai.forget_api_keys(delete=False) == 0
+
+
+def test_a_call_stays_counted_when_the_callers_work_is_rolled_back(people):
+    """A failed call may still be billed, so its count is committed on its own, whatever the caller does."""
+    with tenancy.as_user(people[1]):
+        with pytest.raises(RuntimeError), session_scope():
+            ai.allow("tags")
+            ai.record("tags", SimpleNamespace(input_tokens=10, output_tokens=5))
+            raise RuntimeError("Claude failed and the meal code rolled back")
+        with session_scope() as s:
+            row = s.scalar(select(AiUsage).where(AiUsage.task == "tags"))
+            assert (row.calls, row.input_tokens, row.output_tokens) == (1, 10, 5)
+
+
+def test_the_first_call_of_the_day_survives_a_race_for_the_row(people, monkeypatch):
+    """Two first calls at once both insert the day's row; the loser counts on the winner's row."""
+    with tenancy.as_user(people[1]):
+        real = ai._today_row
+        raced = []
+
+        def racing(s, uid, task):
+            if not raced:
+                raced.append(1)
+                with session_scope() as other:  # the other request inserts first
+                    other.add(AiUsage(user_id=uid, day=date.today(), task=task, calls=1, input_tokens=0, output_tokens=0))
+            return real(s, uid, task)
+
+        monkeypatch.setattr(ai, "_today_row", racing)
+        ai.allow("photo")
+        with session_scope() as s:
+            assert s.scalar(select(AiUsage.calls).where(AiUsage.task == "photo")) == 2
+
+
+def test_tagging_counts_every_call_even_when_one_fails(db, monkeypatch):
+    from datetime import datetime
+
+    from healthsync import meal_tags
+    from healthsync.db.models import HealthEvent
+
+    with session_scope() as s:
+        s.add(HealthEvent(ts=datetime(2026, 12, 1, 8), kind="meal", detail="Soup", source="web"))
+
+    class Failing:
+        beta = SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: (_ for _ in ()).throw(RuntimeError("down"))))
+
+    with pytest.raises(RuntimeError), session_scope() as s:
+        meal_tags.process_meals(s, client=Failing())
+    with session_scope() as s:
+        assert s.scalar(select(AiUsage.calls).where(AiUsage.task == "tags")) == 1

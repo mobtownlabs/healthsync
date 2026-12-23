@@ -108,6 +108,7 @@ def group_meals(
     with session_scope() as session:
         if redo:
             meal_tags.reset(session)
+            session.commit()
         result = meal_tags.tag_meals(session, limit=limit or None)
         result.update(meal_tags.estimate_nutrition(session, redo=redo))
     typer.echo(json.dumps(result))

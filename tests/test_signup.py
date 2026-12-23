@@ -153,3 +153,61 @@ def test_the_apps_sign_in_page_has_a_dark_mode(mcp):  # noqa: F811
     dark = re.search(r"@media \(prefers-color-scheme:dark\)\{([^@]*)\}", page)
     assert dark and "background:#191919" in dark.group(1) and "input" in dark.group(1)
     assert "background:#fbeaea" not in page.split("<body>")[1]  # the notice's colour comes from the styles
+
+
+def test_a_claude_connector_still_asks_for_allow_after_sign_up(web, mail):
+    """Only the healthsync app's own request is finished by sign-up. A Claude client goes back to its
+    sign-in page, where the person reads what it may do and presses Allow."""
+    from healthsync.mcp_server import oauth
+
+    oauth._put("pending", "claude-request", "some-claude-client", {"redirect_uri": "https://claude.test/cb"}, 600)
+    page = web.get("/signup?request=claude-request")
+    assert "/mcp-login?request=claude-request" in page.text  # "Already have an account? Sign in" goes back there
+    r = start(web, "?request=claude-request")
+    r = confirm(web, r.headers["Location"], code_in(mail))
+    assert r.status_code == 302 and r.headers["Location"] == "/mcp-login?request=claude-request"
+    assert oauth.OwnerOAuthProvider().pending_client("claude-request") == "some-claude-client"  # not used up
+
+
+def test_the_apps_request_waits_for_a_slow_sign_up(web, mcp, mail, monkeypatch):  # noqa: F811
+    import time
+
+    r, verifier = _authorize(mcp)
+    request_id = urllib.parse.parse_qs(urllib.parse.urlparse(r.headers["location"]).query)["request"][0]
+    where = start(web, f"?request={request_id}").headers["Location"]
+    later = time.time() + 14 * 60  # past the sign-in request's own 10 minutes, inside the code's 15
+    monkeypatch.setattr(time, "time", lambda: later)
+    r = confirm(web, where, code_in(mail))
+    assert r.status_code == 302 and r.headers["Location"].startswith(APP_REDIRECT + "?code=")
+
+
+def test_an_existing_address_costs_the_same_work(web, mail, monkeypatch):
+    from healthsync import security
+
+    hashed = []
+    real = security.hash_passphrase
+    monkeypatch.setattr(security, "hash_passphrase", lambda p: hashed.append(1) or real(p))
+    start(web)
+    start(web, email="owner@example.com")
+    assert len(hashed) == 2  # the password is hashed for both, so the time taken says nothing
+
+
+def test_open_sign_up_never_makes_an_owner(web, mail):
+    from healthsync.db.models import User, session_scope
+
+    with session_scope() as s:
+        s.query(User).delete()
+    r = start(web)
+    confirm(web, r.headers["Location"], code_in(mail))
+    assert accounts.find("new.person@example.com").role == "member"
+
+
+def test_two_sign_ups_for_one_address_at_once(web, mail, monkeypatch):
+    first = start(web).headers["Location"]
+    first_code = code_in(mail)
+    second = start(web).headers["Location"]
+    second_code = code_in(mail)
+    assert confirm(web, first, first_code).status_code == 302
+    monkeypatch.setattr(accounts, "find", lambda email: None)  # as if both passed the check at once
+    r = confirm(web, second, second_code)
+    assert r.status_code in (400, 410) and "already exists" in r.text

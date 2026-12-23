@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from healthsync.db.models import User, session_scope
 from healthsync.security import LoginThrottle, hash_passphrase, verify_passphrase
@@ -384,9 +385,9 @@ def start_signup(email: str, name: str, password: str, password2: str, accepted:
     import secrets
     import time
 
-    from healthsync import mailer
-    from healthsync.mcp_server.oauth import stash
-    from healthsync.security import hash_passphrase, new_token, token_hash
+    from healthsync import mailer, security
+    from healthsync.mcp_server.oauth import keep_pending, stash
+    from healthsync.security import new_token, token_hash
 
     email = _check_new_account(email, password, password2, accepted)
     if signup_throttle.blocked(email, ip):
@@ -394,9 +395,12 @@ def start_signup(email: str, name: str, password: str, password2: str, accepted:
     signup_throttle.fail(email, ip)
     code = f"{secrets.randbelow(10**6):06d}"
     existing = find(email) is not None
+    password_hash = security.hash_passphrase(password)  # for an existing address too, so the time taken says nothing
     pending = new_token(24)
+    if request_id:
+        keep_pending(request_id, SIGNUP_MINUTES * 60 + 60)
     stash("signup", pending, {"email": email, "name": " ".join((name or "").split())[:100],
-                              "password_hash": "" if existing else hash_passphrase(password),
+                              "password_hash": "" if existing else password_hash,
                               "code_hash": "" if existing else token_hash(code), "tries": 0,
                               "request": request_id or "", "until": time.time() + SIGNUP_MINUTES * 60},
           SIGNUP_MINUTES * 60)
@@ -439,16 +443,19 @@ def confirm_signup(pending: str, code: str) -> tuple[User, str]:
             raise AccountError("That code is not right, and that was the last try. Start again.")
         stash("signup", pending, data, max(1, int(data["until"] - time.time())))
         raise AccountError(f"That code is not right. {left} {'try' if left == 1 else 'tries'} left.")
+    taken = AccountError("An account with that email already exists. Sign in instead.")
     if find(data["email"]):
-        raise AccountError("An account with that email already exists. Sign in instead.")
-    with session_scope() as s:
-        first = s.scalar(select(func.count()).select_from(User)) == 0  # a new server's first account owns it
-        user = User(email=data["email"], password_hash=data["password_hash"], name=data["name"],
-                    role="owner" if first else "member",
-                    timezone="UTC", terms_accepted_at=datetime.now(timezone.utc), terms_version=legal.TERMS_VERSION)
-        s.add(user)
-        s.flush()
-        s.expunge(user)
+        raise taken
+    try:
+        # Never the owner, even on a new server: the operator's own account is made with ADMIN_EMAIL.
+        with session_scope() as s:
+            user = User(email=data["email"], password_hash=data["password_hash"], name=data["name"], role="member",
+                        timezone="UTC", terms_accepted_at=datetime.now(timezone.utc), terms_version=legal.TERMS_VERSION)
+            s.add(user)
+            s.flush()
+            s.expunge(user)
+    except IntegrityError:  # another sign-up for the address won the race
+        raise taken from None
     return _finish_new_account(user), data["request"]
 
 

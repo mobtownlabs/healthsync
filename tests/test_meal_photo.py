@@ -269,3 +269,14 @@ def test_a_started_meal_is_described_as_served(send, claude):
     assert r.status_code == 200, r.text
     assert r.json["description"] == "Burger with fries"
     assert "as it was served" in claude.calls[0]["system"]
+
+
+def test_without_a_key_nothing_is_counted(send, claude, monkeypatch):
+    from sqlalchemy import select as sel
+
+    from healthsync.db.models import AiUsage
+
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "")
+    assert send(photo()).status_code == 503
+    with tenancy.unscoped(), session_scope() as s:
+        assert s.scalar(sel(AiUsage)) is None

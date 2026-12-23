@@ -254,15 +254,18 @@ def register(app, render, login_required, csrf) -> None:
     def signup_open() -> bool:
         return mailer.enabled() or settings.signup_code_on_page
 
-    def sign_in_request(request_id: str) -> str:
-        """A sign-in request from the app or Claude that is still waiting, or empty."""
-        from healthsync.mcp_server.oauth import OwnerOAuthProvider
+    def sign_in_request(request_id: str) -> tuple[str, bool]:
+        """A sign-in request from the app or Claude that is still waiting (or empty), and whether it is
+        the healthsync app's. Only the app's is finished by signing up: a Claude client must be
+        allowed on its own sign-in page, which says what it may read."""
+        from healthsync.mcp_server.oauth import APP_CLIENT_ID, OwnerOAuthProvider
 
-        return request_id if request_id and OwnerOAuthProvider().pending_client(request_id) else ""
+        client = OwnerOAuthProvider().pending_client(request_id) if request_id else None
+        return (request_id, client == APP_CLIENT_ID) if client else ("", False)
 
     @app.route("/signup", methods=["GET", "POST"])
     def open_signup():
-        request_id = sign_in_request(request.args.get("request", ""))
+        request_id, _ = sign_in_request(request.args.get("request", ""))
         signin_url = f"/mcp-login?request={request_id}" if request_id else url_for("login")
         if not signup_open():
             return render(SIGNUP_CLOSED), (403 if request.method == "POST" else 200)
@@ -300,19 +303,22 @@ def register(app, render, login_required, csrf) -> None:
             try:
                 user, request_id = accounts.confirm_signup(pending, request.form.get("code", ""))
             except accounts.AccountError as exc:
+                flash(str(exc), "err")
                 if accounts.signup_pending(pending) is None:
                     return render(SIGNUP_GONE, restart=restart), 410
-                flash(str(exc), "err")
                 return render(SIGNUP_CODE, email=info["email"], minutes=accounts.SIGNUP_MINUTES, shown=shown,
                               restart=restart), 400
             session.pop("signup_shown", None)
-            if sign_in_request(request_id):
+            waiting, is_app = sign_in_request(request_id)
+            if waiting and is_app:
                 from healthsync.mcp_server.oauth import AuthorizeError, OwnerOAuthProvider
 
                 try:
                     return redirect(OwnerOAuthProvider().complete_authorization(request_id, user.id))
                 except AuthorizeError:
                     pass  # the app gave up waiting; the account exists, so sign in to the website instead
+            elif waiting:
+                return redirect(f"/mcp-login?request={waiting}")  # Claude asks for Allow there
             sign_in(user)
             return redirect(url_for("profile", welcome=1))
         return render(SIGNUP_CODE, email=info["email"], minutes=accounts.SIGNUP_MINUTES, shown=shown, restart=restart)
