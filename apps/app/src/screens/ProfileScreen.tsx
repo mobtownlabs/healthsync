@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { unwrap } from '@/api/client';
 import type { Me, ProfilePatch } from '@/api/types';
@@ -18,6 +18,7 @@ import {
 import { TimezonePicker } from '@/components/TimezonePicker';
 import { confirmAction } from '@/lib/confirm';
 import { exportMyData } from '@/lib/exportData';
+import { openPasskeysPage } from '@/lib/passkeys';
 import { radius, space, useTheme } from '@/theme';
 
 const SEXES: { value: '' | 'female' | 'male'; label: string }[] = [
@@ -34,6 +35,7 @@ export default function ProfileScreen() {
         <>
           {/* Keyed on the saved values, so the form starts over from them after each save. */}
           <ProfileForm key={JSON.stringify(me)} me={me} onSaved={reloadMe} />
+          <PasskeysCard />
           <PasswordForm />
           <ApiKeyForm hasKey={me.has_api_key} onSaved={reloadMe} />
           <YourData me={me} />
@@ -154,6 +156,45 @@ function ProfileForm({ me, onSaved }: { me: Me; onSaved: () => Promise<void> }) 
       <FeedbackBanner value={feedback} />
       <Button title="Save profile" onPress={save} loading={busy} />
     </Card>
+  );
+}
+
+/**
+ * Passkeys are managed on the website's page, in the secure browser sheet. The web build has no
+ * sheet to open (it would replace the person's own website session), so it shows nothing.
+ */
+function PasskeysCard() {
+  const { api } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  if (Platform.OS === 'web') return null;
+
+  async function manage() {
+    setFeedback(null);
+    setBusy(true);
+    try {
+      // Closing the sheet, or Back to the app, both land here on Profile with nothing to say.
+      await openPasskeysPage(api);
+    } catch (err) {
+      setFeedback({ ok: false, message: errorMessage(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <SectionHeader title="Sign-in" />
+      <Card>
+        <AppText variant="subheading">Passkeys</AppText>
+        <AppText variant="small" tone="secondary">
+          Sign in with Face ID, a fingerprint or your device PIN instead of a password. Passkeys are
+          managed in a secure browser page.
+        </AppText>
+        <FeedbackBanner value={feedback} />
+        <Button title="Manage passkeys" variant="secondary" onPress={manage} loading={busy} />
+      </Card>
+    </>
   );
 }
 

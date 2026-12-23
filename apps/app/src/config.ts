@@ -8,6 +8,8 @@ export const PUBLISHER = 'Green Mountain Systems AI Inc.';
 export const NATIVE_AUTH_REDIRECT = 'healthsync://auth/callback';
 export const OURA_RETURN_URL = 'healthsync://oura/callback';
 export const STRAVA_RETURN_URL = 'healthsync://strava/callback';
+/** Where the website's Passkeys page sends the person back (Back to the app). */
+export const PASSKEYS_RETURN_URL = 'healthsync://passkeys/done';
 
 export const OFFLINE_LEGAL =
   'Could not load this page from the server. Check your connection, or read it on the healthsync website.';
