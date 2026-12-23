@@ -1,7 +1,15 @@
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import type { EstimateItem, MealEstimated, MealIn, MealRead, MealSuggestion } from '@/api/types';
+import type {
+  EstimateItem,
+  MealEstimated,
+  MealIn,
+  MealRead,
+  MealSuggestion,
+  SavedMeal,
+  SavedMeals as SavedList,
+} from '@/api/types';
 import { errorMessage } from '@/api/useApi';
 import { AppText, Button, DateTimeField, ErrorBanner, Notice, TextField } from '@/components/ui';
 import { localNowIso } from '@/lib/format';
@@ -10,6 +18,7 @@ import { space } from '@/theme';
 
 import { MealPhoto } from './MealPhoto';
 import { MealReview, asDraft, type Draft } from './MealReview';
+import { SavedMeals } from './SavedMeals';
 
 /** The most the server takes (meals.py). */
 const MAX_DESCRIPTION = 500;
@@ -38,6 +47,9 @@ export function MealForm({
   onSaveAll,
   estimate,
   onCancel,
+  saved,
+  onHide,
+  onUnhide,
 }: {
   photo?: boolean;
   read?: (text: string) => Promise<MealRead[]>;
@@ -45,6 +57,10 @@ export function MealForm({
   /** Prices meals for the check. */
   estimate: (items: EstimateItem[]) => Promise<MealEstimated[]>;
   onCancel: () => void;
+  /** Meals logged before. A tap opens the check with their foods already priced. */
+  saved?: SavedList | null;
+  onHide?: (meal: SavedMeal) => void;
+  onUnhide?: (meal: SavedMeal) => void;
 }) {
   const [description, setDescription] = useState('');
   const [when, setWhen] = useState(() => localNowIso());
@@ -125,6 +141,25 @@ export function MealForm({
 
   return (
     <View style={styles.wrap} testID="meal-form">
+      {saved ? (
+        <SavedMeals
+          saved={saved}
+          onPick={(m) =>
+            setFound([
+              {
+                description: m.description,
+                when: localNowIso(),
+                sure: true,
+                carbs: '',
+                foods: m.foods,
+                fromMeal: m.meal_id,
+              },
+            ])
+          }
+          onHide={(m) => onHide?.(m)}
+          onUnhide={(m) => onUnhide?.(m)}
+        />
+      ) : null}
       {photo ? <MealPhoto onSuggest={suggest} /> : null}
       <TextField
         label="What you ate"
