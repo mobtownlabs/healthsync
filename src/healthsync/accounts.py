@@ -394,10 +394,12 @@ def issue_reset_link(actor_id: int, target_id: int, link_for) -> dict:
     from healthsync import mailer
 
     hours = RESET_HOURS if mailer.enabled() else ADMIN_COPY_RESET_HOURS
-    url = link_for(admin_reset_link(actor_id, target_id, hours))
+    token = admin_reset_link(actor_id, target_id, hours)  # marked as shown to the admin until it is sent
+    url = link_for(token)
     target = get(target_id)
     life = reset_life(hours)
     if mailer.send(target.email, "Reset your healthsync password", mailer.reset_text(url, life)):
+        _mark_reset_emailed(token)
         return {"sent_to": target.email, "link": None, "email": target.email, "life": life}
     # Mail was on but failed: the link is shown, and it lasts as long as it was made to.
     return {"sent_to": None, "link": url, "email": target.email, "life": life}
@@ -520,8 +522,9 @@ def revoke_invite(token_hash_value: str) -> None:
             s.delete(inv)
 
 
-def create_reset(user_id: int, hours: int = RESET_HOURS) -> str:
-    """A one-time password reset link token for a user. Only its hash is stored."""
+def create_reset(user_id: int, hours: int = RESET_HOURS, shown_to_admin: bool = False) -> str:
+    """A one-time password reset link token for a user. Only its hash is stored. A link shown to an
+    admin must set a new password and is never proof of who the person is."""
     import time
 
     from healthsync.db.models import PasswordReset
@@ -529,8 +532,28 @@ def create_reset(user_id: int, hours: int = RESET_HOURS) -> str:
 
     token = new_token()
     with session_scope() as s:
-        s.add(PasswordReset(token_hash=token_hash(token), user_id=user_id, expires_at=time.time() + hours * 3600))
+        s.add(PasswordReset(token_hash=token_hash(token), user_id=user_id, expires_at=time.time() + hours * 3600,
+                            shown_to_admin=shown_to_admin))
     return token
+
+
+def _mark_reset_emailed(token: str) -> None:
+    """The link went only to the person's inbox, so the admin never saw it."""
+    from healthsync.db.models import PasswordReset
+    from healthsync.security import token_hash
+
+    with session_scope() as s:
+        s.get(PasswordReset, token_hash(token)).shown_to_admin = False
+
+
+def reset_shown_to_admin(token: str) -> bool:
+    """Whether an admin may have seen this reset link. True for a link that does not exist."""
+    from healthsync.db.models import PasswordReset
+    from healthsync.security import token_hash
+
+    with session_scope() as s:
+        r = s.get(PasswordReset, token_hash(token or ""))
+        return r is None or bool(r.shown_to_admin)
 
 
 def reset_user(token: str) -> User | None:
@@ -583,12 +606,12 @@ def redeem_reset(token: str, password: str) -> User:
 
 def redeem_reset_without_password(token: str) -> User:
     """Use a reset link for an account with password sign-in off. The link is the proof of the
-    email, so nothing is chosen. Password and passkeys stay; every other browser and Claude
+    email, so nothing is chosen. A link an admin was shown cannot be used this way. Password and passkeys stay; every other browser and Claude
     sign out. The caller signs the person in."""
     user = reset_user(token)
     if user is None or user.dormant:  # a dormant account never signs in
         raise AccountError(_LINK_GONE)
-    if user.password_signin:
+    if user.password_signin or reset_shown_to_admin(token):  # an admin may have seen a copied link
         raise AccountError("Choose a new password with this link.")
     _use_reset(token)
     end_web_sessions(user.id)
@@ -854,7 +877,7 @@ def admin_reset_link(actor_id: int, target_id: int, hours: int = RESET_HOURS) ->
     actor, target = _actor_and_target(actor_id, target_id)
     if not can_manage(actor, target):
         raise PermissionDenied("You cannot send that account a reset link.")
-    token = create_reset(target.id, hours)
+    token = create_reset(target.id, hours, shown_to_admin=True)
     log_event(actor, target, "reset link")
     return token
 

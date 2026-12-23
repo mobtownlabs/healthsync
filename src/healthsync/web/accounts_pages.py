@@ -202,14 +202,16 @@ def register(app, render, login_required, csrf) -> None:
         if not expected or not secrets.compare_digest(request.form.get("csrf", ""), expected):
             abort(400, "Form expired. Reload the page and try again.")
 
-    def sign_in(user) -> None:
+    def sign_in(user, proved: bool = True) -> None:
         session.clear()
         session.permanent = True
         session.update(user_id=user.id, email=user.email, pwv=accounts.password_version(user))
-        # A new account's password or a reset link is fresh proof, so a passkey can be added right after.
-        from healthsync.web.passkeys_pages import mark_proved
+        # A new account's password or an emailed reset link is fresh proof, so a passkey can be added
+        # right after. A reset link an admin was shown is not.
+        if proved:
+            from healthsync.web.passkeys_pages import mark_proved
 
-        mark_proved()
+            mark_proved()
 
     def admin_required(view):
         @functools.wraps(view)
@@ -268,6 +270,7 @@ def register(app, render, login_required, csrf) -> None:
         user = accounts.reset_user(token)
         if user is None:
             return render("<h1>This reset link has expired</h1><p>It was already used or is too old. Ask for a new one.</p>"), 410
+        shown_to_admin = accounts.reset_shown_to_admin(token)
         if request.method == "POST":
             check_csrf()
             try:
@@ -280,9 +283,10 @@ def register(app, render, login_required, csrf) -> None:
                 flash(str(exc), "err")
             else:
                 # Read the account again: the reset changed what the session must carry.
-                sign_in(accounts.get(used.id))
+                sign_in(accounts.get(used.id), proved=not shown_to_admin)
                 return redirect("/passkeys?after=reset")
-        return render(RESET, email=user.email, password_signin=user.password_signin)
+        # A link an admin was shown must set a new password, so it offers no Continue.
+        return render(RESET, email=user.email, password_signin=user.password_signin or shown_to_admin)
 
     @app.route("/forgot", methods=["GET", "POST"])
     def forgot():

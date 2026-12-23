@@ -128,6 +128,9 @@ class PasswordReset(Base):
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)
     expires_at: Mapped[float] = mapped_column(Float)
     used: Mapped[bool] = mapped_column(Boolean, default=False)
+    # An admin may have seen the link (it was shown to copy), so it must set a new password and is
+    # never proof that the person is who they say.
+    shown_to_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa.false())
 
 
 class UserOwned:

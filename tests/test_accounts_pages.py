@@ -357,6 +357,75 @@ def test_reset_password_form_when_switched_off_turns_it_on(web):
     assert accounts.get(1).password_signin and accounts.password_sign_in(TEST_EMAIL, NEW_PASSWORD)
 
 
+def _register_options(client):
+    page = client.get("/passkeys").text
+    csrf = re.search(r'name=csrf value="([^"]*)"', page).group(1)
+    return client.post("/passkeys/register/options", headers={"X-CSRF-Token": csrf})
+
+
+def _locked_member():
+    """A member who signs in only with a passkey (made-up rows), password sign-in off."""
+    member = _member()
+    _give_passkeys(member.id, 1, password_signin=False)
+    return member
+
+
+def test_admin_copied_reset_link_must_set_a_password(web):
+    from healthsync import mailer
+
+    assert not mailer.enabled()  # email off, so the admin gets the link to copy
+    member = _locked_member()
+    old_hash = accounts.get(member.id).password_hash
+    sent = accounts.issue_reset_link(1, member.id, lambda t: f"https://example.test/reset/{t}")
+    token = sent["link"].rsplit("/", 1)[1]
+    client = web.application.test_client()
+    page, csrf = _form(client, f"/reset/{token}")
+    assert "value=continue" not in page.text and "<h1>Choose a new password</h1>" in page.text
+    r = client.post(f"/reset/{token}", data={"csrf": csrf, "action": "continue"})
+    assert r.status_code == 200 and "Choose a new password with this link." in r.text
+    assert client.get("/").status_code == 302  # not signed in
+    user = accounts.get(member.id)
+    assert user.password_hash == old_hash and not user.password_signin and accounts.reset_user(token) is not None
+    _, csrf = _form(client, f"/reset/{token}")
+    r = client.post(f"/reset/{token}", data={"csrf": csrf, "password": NEW_PASSWORD, "password2": NEW_PASSWORD})
+    assert r.status_code == 302 and r.headers["Location"] == "/passkeys?after=reset"
+    assert accounts.get(member.id).password_signin  # a new password turns password sign-in on
+    assert client.get("/").status_code == 200
+    with client.session_transaction() as s:
+        assert "proved_at" not in s  # an admin saw this link, so it is not proof
+    assert "Confirm it is you" in client.get("/passkeys").text
+    r = _register_options(client)
+    assert r.status_code == 403 and r.get_json() == {"error": "Confirm it is you first."}
+
+
+def test_admin_link_that_was_emailed_keeps_continue(web, monkeypatch):
+    from healthsync import mailer
+
+    sent = []
+    monkeypatch.setattr(mailer, "enabled", lambda: True)
+    monkeypatch.setattr(mailer, "send", lambda to, subject, text: sent.append(text) or True)
+    member = _locked_member()
+    assert accounts.issue_reset_link(1, member.id, lambda t: f"https://example.test/reset/{t}")["link"] is None
+    token = re.search(r"https://example.test/reset/(\S+)", sent[0]).group(1)
+    client = web.application.test_client()
+    page, csrf = _form(client, f"/reset/{token}")
+    assert "<button name=action value=continue>Continue</button>" in page.text
+    r = client.post(f"/reset/{token}", data={"csrf": csrf, "action": "continue"})
+    assert r.headers["Location"] == "/passkeys?after=reset"
+    assert _register_options(client).status_code == 200  # an emailed link is still proof
+
+
+def test_admin_link_shown_when_email_fails_must_set_a_password(web, monkeypatch):
+    from healthsync import mailer
+
+    monkeypatch.setattr(mailer, "enabled", lambda: True)
+    monkeypatch.setattr(mailer, "send", lambda to, subject, text: False)
+    member = _locked_member()
+    token = accounts.issue_reset_link(1, member.id, lambda t: t)["link"]
+    with pytest.raises(accounts.AccountError, match="Choose a new password"):
+        accounts.redeem_reset_without_password(token)
+
+
 def test_profile_links_to_passkeys(web):
     login(web)
     page = web.get("/profile").text
