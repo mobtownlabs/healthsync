@@ -63,6 +63,16 @@ def first(nodes: list[Node], *labels: str, pkg: str = "") -> Node | None:
 # ---------------------------------------------------------------- the steps
 
 
+def home_after_sign_in(p: Phone, timeout: float) -> None:
+    """Home, through the walkthrough a sign-in opens while a setup step is missing (on a fresh
+    emulator Health Connect is never connected). One tap on Skip setup must be enough."""
+    seen = p.wait("Home, or the walkthrough a sign-in opens", lambda ns: first(ns, "Hello, Testy", "Skip setup", pkg=APP), timeout)
+    if seen.says("Skip setup"):
+        p.save("walkthrough-after-sign-in")
+        p.tap(seen)
+        p.wait("Home after one tap on Skip setup", lambda ns: first(ns, "Hello, Testy", pkg=APP), 30)
+
+
 def sign_in(p: Phone) -> None:
     """Through the real browser tab, with Chrome's own first-run questions."""
     p.open_app()
@@ -88,7 +98,7 @@ def sign_in(p: Phone) -> None:
     p.save("sign-in-page")
     p.tap(p.wait("the page's Sign in button", lambda ns: next(
         (n for n in ns if n.pkg == CHROME and n.says("Sign in") and "Button" in n.cls), None)))
-    p.wait("Home with the account's name", lambda ns: first(ns, "Hello, Testy", pkg=APP), 60)
+    home_after_sign_in(p, 60)
     if not rows("select 1 from oauth_grants where client_id = 'healthsync-app' and kind = 'refresh'"):
         raise Failed("the server has no sign-in for the app")
 

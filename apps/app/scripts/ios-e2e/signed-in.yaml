@@ -54,8 +54,19 @@ appId: ai.greenmountainsystems.healthsync
 # While the sign-in sheet closes, one Maestro read of the screen can hang for about 90 s (its
 # query of the closing Safari view times out), so the wait outlasts one such read.
 - extendedWaitUntil:
-    visible: 'Hello, Testy'
+    visible: 'Hello, Testy|Skip setup'
     timeout: 180000
+# A sign-in opens the walkthrough while a setup step is missing (Apple Health is not connected on a
+# new simulator). One tap on Skip setup must reach Home.
+- runFlow:
+    when:
+      visible: 'Skip setup'
+    commands:
+      - takeScreenshot: walkthrough-after-sign-in
+      - tapOn: 'Skip setup'
+- extendedWaitUntil:
+    visible: 'Hello, Testy'
+    timeout: 60000
 - takeScreenshot: home
 
 # The Apple Health card, and no Health Connect on an iPhone. iOS reads a pressable row or tab as

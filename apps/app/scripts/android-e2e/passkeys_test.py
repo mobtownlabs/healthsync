@@ -414,7 +414,7 @@ def run(p: Phone, rec: Record) -> tuple[str, list[str]]:
         if login and add_authenticator(login, rec, credential):
             def with_passkey() -> None:
                 p.tap(offered)
-                p.wait("Home after the passkey sign-in", lambda ns: base.first(ns, "Hello, Testy", pkg=APP), 60)
+                base.home_after_sign_in(p, 60)
                 used = base.rows("select count(*) from passkeys where last_used_at is not null")[0][0]
                 if used != 1:
                     raise Failed(f"Home opened, but the server has {used} used passkeys, not 1")
