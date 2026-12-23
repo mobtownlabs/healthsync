@@ -79,12 +79,20 @@ def sign_in(p: Phone) -> None:
     p.tap(p.wait("the Sign in button", lambda ns: first(ns, "Sign in", pkg=APP)))
 
     asked = set()
+    since: dict[str, float] = {}
 
     def login_page(nodes: list[Node]) -> Node | None:
         field = next((n for n in nodes if n.pkg == CHROME and "EditText" in n.cls and not n.password), None)
         heading = next((n for n in nodes if n.has("Sign in to the healthsync app")), None)
         if field and heading:
-            return field
+            # The page shows "Sign in with a passkey" a moment after it loads, which moves the form
+            # down, and a tap meant for the email field then lands on that button and opens Android's
+            # passkey sheet. So the field counts once the button is in, or after 3 s without it.
+            settled = any(n.has("Or sign in with your email and password") for n in nodes)
+            since.setdefault("field", time.monotonic())
+            if settled or time.monotonic() - since["field"] > 3:
+                return field
+            return None
         question = first(nodes, "Use without an account", "Stay signed out", "Accept & continue", "No thanks", "Not now", "Got it",
                          pkg=CHROME)
         if question:
