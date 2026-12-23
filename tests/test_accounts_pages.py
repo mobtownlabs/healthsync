@@ -395,10 +395,14 @@ def outbox(monkeypatch):
 
 def test_admin_remove_passkeys(web, outbox):
     member = _member()
-    _give_passkeys(member.id, 2, password_signin=False)
-    _give_passkeys(1, 1)  # the owner's own passkey must stay
     member_client = web.application.test_client()
-    login(member_client, password=NEW_PASSWORD, email=member.email)
+    assert login(member_client, password=NEW_PASSWORD, email=member.email).status_code == 302
+    _give_passkeys(member.id, 2, password_signin=False)  # then they switch password sign-in off
+    _give_passkeys(1, 1)  # the owner's own passkey must stay
+    with models.session_scope() as s:  # app and Claude sign-ins for the member and for the admin
+        for uid in (member.id, 1):
+            s.add(OAuthGrant(token_hash=f"g{uid}".ljust(64, "0"), kind="refresh", client_id="c", data={"user_id": uid}, expires_at=9e12))
+    assert member_client.get("/profile").status_code == 200
     login(web)
     page, csrf = _form(web, "/admin")
     assert "2 passkeys" in page.text and "Password sign-in off" in page.text
@@ -414,15 +418,18 @@ def test_admin_remove_passkeys(web, outbox):
     assert [m[0] for m in outbox] == [member.email]
     assert "removed your passkeys" in outbox[0][2]
     assert member_client.get("/profile").status_code == 302  # their other browsers are signed out
+    with models.session_scope() as s:  # their app and Claude sign-ins ended, the admin's did not
+        assert [g.data["user_id"] for g in s.query(OAuthGrant)] == [1]
     assert web.get("/profile").status_code == 200  # the admin's own session is untouched
     assert accounts.get(1).session_version == 0
 
 
 def test_admin_turns_password_signin_on(web, outbox):
     member = _member()
-    _give_passkeys(member.id, 1, password_signin=False)
     member_client = web.application.test_client()
-    login(member_client, password=NEW_PASSWORD, email=member.email)
+    assert login(member_client, password=NEW_PASSWORD, email=member.email).status_code == 302
+    _give_passkeys(member.id, 1, password_signin=False)
+    assert member_client.get("/profile").status_code == 200
     login(web)
     _, csrf = _form(web, "/admin")
     web.post("/admin", data={"csrf": csrf, "action": "password_signin_on", "user": member.id})
@@ -488,3 +495,40 @@ def test_admin_actions_on_nothing_to_do(web):
         accounts.admin_remove_passkeys(1, member.id)
     with pytest.raises(accounts.AccountError, match="already on"):
         accounts.admin_password_signin_on(1, member.id)
+
+
+def test_admin_buttons_hidden_when_nothing_to_do(web):
+    _member()
+    login(web)
+    page = web.get("/admin").text
+    assert "Remove passkeys" not in page and "Turn on password sign-in" not in page
+
+
+def test_admin_page_escapes_hostile_email(web):
+    """A hostile address must never reach inline script. The confirm text sits in a data attribute."""
+    from healthsync.db.models import User
+
+    hostile = "x');alert(1);('@a.b"
+    with models.session_scope() as s:  # create() refuses it now, so plant it as an old account would be
+        s.add(User(email=hostile, password_hash="!", name="x", role="member"))
+    login(web)
+    page = web.get("/admin").text
+    assert "');alert(1)" not in page
+    for attr in re.findall(r' on\w+="([^"]*)"', page):
+        assert "alert" not in attr and "x&#39;" not in attr
+    assert "data-confirm=" in page and "x&#39;);alert(1);(&#39;@a.b" in page
+
+
+@pytest.mark.parametrize("bad", ["x');alert(1);('@a.b", "a<b@c.de", 'a"b@c.de', "a b@c.de", "a(b)@c.de", "a;b@c.de",
+                                 "a\x01b@c.de", "a`b@c.de", "a@b", "@c.de", "a@@c.de", "a\\b@c.de"])
+def test_hostile_email_refused(db, bad):
+    with pytest.raises(accounts.AccountError, match="valid email"):
+        accounts.create(bad, NEW_PASSWORD)
+    with pytest.raises(accounts.AccountError, match="valid email"):
+        accounts.create_invite(1, bad)
+
+
+def test_normal_emails_still_work(db):
+    for good in ("a+b@mail.example.co.uk", "Pat_1-2@Example.com"):
+        assert accounts.create(good, NEW_PASSWORD).email == good.lower()
+    assert accounts.create_invite(1, "new.person@example.com")

@@ -169,15 +169,15 @@ Links work once and expire after {{ invite_days }} days. Each person adds their 
 <td>{% if can_manage(me, u) %}
 <form method=post style="display:inline"><input type=hidden name=csrf value="{{ csrf }}"><input type=hidden name=user value="{{ u.id }}">
 <button class=link name=action value=reset>Reset link</button> ·
-{% if passkey_counts[u.id] %}<button class=link name=action value=remove_passkeys onclick="return confirm('Remove all passkeys for {{ u.email }}? Their other browsers are signed out and password sign-in is turned on. They get an email.')">Remove passkeys</button> ·{% endif %}
+{% if passkey_counts[u.id] %}<button class=link name=action value=remove_passkeys onclick="return confirm(this.dataset.confirm)" data-confirm="Remove all passkeys for {{ u.email }}? Their other browsers are signed out and password sign-in is turned on. They get an email.">Remove passkeys</button> ·{% endif %}
 {% if not u.password_signin %}<button class=link name=action value=password_signin_on>Turn on password sign-in</button> ·{% endif %}
 {% if u.dormant %}<button class=link name=action value=reactivate>Reactivate</button>{% else %}
-<button class=link name=action value=dormant onclick="return confirm('Make {{ u.email }} dormant? They are signed out, cannot sign in, and their syncs and Claude access stop. Their data is kept.')">Make dormant</button>{% endif %}</form>
+<button class=link name=action value=dormant onclick="return confirm(this.dataset.confirm)" data-confirm="Make {{ u.email }} dormant? They are signed out, cannot sign in, and their syncs and Claude access stop. Their data is kept.">Make dormant</button>{% endif %}</form>
 <details><summary>Delete</summary><form method=post><input type=hidden name=csrf value="{{ csrf }}">
 <input type=hidden name=action value=delete><input type=hidden name=user value="{{ u.id }}">
 <p class=muted>Deletes the account and all of its data. This cannot be undone.</p>
 <input type=email name=confirm_email required placeholder="Type {{ u.email }}" autocomplete=off>
-<button onclick="return confirm('Delete {{ u.email }} and all of their data?')">Delete account</button></form></details>
+<button onclick="return confirm(this.dataset.confirm)" data-confirm="Delete {{ u.email }} and all of their data?">Delete account</button></form></details>
 {% endif %}</td></tr>{% endfor %}</table>
 <p class=muted>Owners change roles and manage anyone; admins invite people and manage members. Nobody, owners included,
 can see another person's health data. Dormant accounts keep their data but cannot sign in, sync or use Claude.

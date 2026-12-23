@@ -6,6 +6,8 @@ admin's passphrase keeps working as their password. Emails are stored lowercase.
 
 from __future__ import annotations
 
+import re
+
 from sqlalchemy import func, select
 
 from healthsync.db.models import User, session_scope
@@ -26,6 +28,17 @@ class PermissionDenied(AccountError):
 
 def normalize_email(email: str) -> str:
     return (email or "").strip().lower()
+
+
+_EMAIL_BAD = re.compile(r"[\s\x00-\x1f\x7f'\"`<>();,\\]")
+
+
+def valid_email(email: str) -> bool:
+    """A plain address: one @, a dot in the domain, and none of the characters that can break out of
+    HTML or script (quotes, angle brackets, parentheses, semicolons, spaces, control characters)."""
+    local, _, domain = (email or "").partition("@")
+    return bool(local and "." in domain and "@" not in domain and not _EMAIL_BAD.search(email)
+                and not domain.startswith(".") and not domain.endswith("."))
 
 
 def find(email: str) -> User | None:
@@ -97,7 +110,7 @@ def create(email: str, password: str, name: str = "", is_admin: bool = False, ro
     """Create an account. The very first account is the owner; otherwise `role` or, for older
     callers, is_admin (admin) decides, and the default is member."""
     email = normalize_email(email)
-    if "@" not in email or "." not in email.split("@")[-1]:
+    if not valid_email(email):
         raise AccountError("Enter a valid email address.")
     if len(password or "") < MIN_PASSWORD:
         raise AccountError(f"Use a password of at least {MIN_PASSWORD} characters.")
@@ -366,7 +379,7 @@ def issue_invite(created_by: int, email: str, link_for) -> dict:
     to be copied. link_for(token) builds the sign-up URL."""
     from healthsync import mailer
 
-    token = create_invite(created_by, email)
+    token = create_invite(created_by, email)  # refuses an address that is not valid
     url = link_for(token)
     email = normalize_email(email)
     me = get(created_by)
@@ -445,6 +458,8 @@ def create_invite(created_by: int, email: str = "", days: int = INVITE_DAYS) -> 
     from healthsync.security import new_token, token_hash
 
     email = normalize_email(email)
+    if email and not valid_email(email):
+        raise AccountError("Enter a valid email address.")
     if email and find(email):
         raise AccountError("That email already has an account.")
     token = new_token()
@@ -817,6 +832,7 @@ def admin_remove_passkeys(actor_id: int, target_id: int) -> int:
         user.password_signin = True
         n = len(rows)
     end_web_sessions(target.id)
+    revoke_claude(target.id)  # the usual reason is a lost device, so app and Claude sign-ins end too
     log_event(actor, target, "passkeys removed", f"{n} passkey{'s' if n != 1 else ''}")
     notify(get(target.id), "admin changed", "removed your passkeys", _admin_name(actor))
     return n
