@@ -526,17 +526,18 @@ describe('app.config.ts', () => {
   });
 
   it('reads Apple Health, never writes, with background delivery', () => {
-    const { plugins = [], ios } = appConfig({ config: {} } as never);
+    const { plugins = [] } = appConfig({ config: {} } as never);
     const hk = plugins.find(
       (p) => Array.isArray(p) && p[0] === '@kingstinct/react-native-healthkit',
     );
     expect(hk).toBeDefined();
     const opts = (hk as [string, Record<string, unknown>])[1];
-    expect(opts.NSHealthUpdateUsageDescription).toBe(false);
+    // App Store Connect refuses a HealthKit build without this string (ITMS-90683), even read only.
+    expect(String(opts.NSHealthUpdateUsageDescription)).toMatch(/never writes/);
+    expect(String(opts.NSHealthUpdateUsageDescription)).not.toMatch(/:| -- /);
     expect(opts.background).toBe(true);
     expect(String(opts.NSHealthShareUsageDescription)).toMatch(/^healthsync reads/);
     expect(String(opts.NSHealthShareUsageDescription)).not.toMatch(/:| -- /);
-    expect(JSON.stringify(ios?.infoPlist ?? {})).not.toContain('NSHealthUpdateUsageDescription');
     expect(plugins).toContain('expo-background-task');
   });
 
