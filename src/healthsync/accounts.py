@@ -136,6 +136,8 @@ def set_password_signin(user_id: int, on: bool) -> None:
             raise AccountError("Add a passkey before turning off password sign-in.")
         user.password_signin = on
     end_web_sessions(user_id)
+    if not on:
+        revoke_claude(user_id)  # a leaked password's app and Claude sign-ins end too
 
 
 def remove_passkey(user_id: int, passkey_id: int) -> None:
@@ -529,16 +531,32 @@ def reset_user(token: str) -> User | None:
         return user
 
 
-def redeem_reset(token: str, password: str) -> User:
+_LINK_GONE = "This reset link has expired or was already used. Ask for a new one."
+
+
+def _use_reset(token: str) -> None:
+    """Mark a reset link used, once. Raises when another request used it first."""
+    from sqlalchemy import update
+
     from healthsync.db.models import PasswordReset
     from healthsync.security import token_hash
 
+    with session_scope() as s:
+        won = s.execute(update(PasswordReset).where(PasswordReset.token_hash == token_hash(token), PasswordReset.used.is_(False))
+                        .values(used=True)).rowcount
+    if not won:
+        raise AccountError(_LINK_GONE)
+
+
+def redeem_reset(token: str, password: str) -> User:
     user = reset_user(token)
     if user is None:
-        raise AccountError("This reset link has expired or was already used. Ask for a new one.")
+        raise AccountError(_LINK_GONE)
+    if len(password or "") < MIN_PASSWORD:  # a short password must not use the link up
+        raise AccountError(f"Use a password of at least {MIN_PASSWORD} characters.")
+    _use_reset(token)  # before anything changes, so only one of two racing requests goes on
     set_password(user.id, password)
     with session_scope() as s:
-        s.get(PasswordReset, token_hash(token)).used = True
         s.get(User, user.id).password_signin = True  # a new password is a choice to use one
     end_web_sessions(user.id)
     revoke_claude(user.id)  # a reset may follow a leaked password, so Claude must sign in again
@@ -550,21 +568,12 @@ def redeem_reset_without_password(token: str) -> User:
     """Use a reset link for an account with password sign-in off. The link is the proof of the
     email, so nothing is chosen. Password and passkeys stay; every other browser and Claude
     sign out. The caller signs the person in."""
-    from sqlalchemy import update
-
-    from healthsync.db.models import PasswordReset
-    from healthsync.security import token_hash
-
     user = reset_user(token)
-    if user is None:
-        raise AccountError("This reset link has expired or was already used. Ask for a new one.")
+    if user is None or user.dormant:  # a dormant account never signs in
+        raise AccountError(_LINK_GONE)
     if user.password_signin:
         raise AccountError("Choose a new password with this link.")
-    with session_scope() as s:  # only one of two racing requests gets to use the link
-        won = s.execute(update(PasswordReset).where(PasswordReset.token_hash == token_hash(token), PasswordReset.used.is_(False))
-                        .values(used=True)).rowcount
-    if not won:
-        raise AccountError("This reset link has expired or was already used. Ask for a new one.")
+    _use_reset(token)
     end_web_sessions(user.id)
     revoke_claude(user.id)
     notify(user, "reset used")

@@ -80,9 +80,11 @@ def test_switch_changes_end_other_browsers(db):
 def test_removing_last_passkey_turns_password_back_on(db):
     first = _add_key(name="One")
     accounts.set_password_signin(1, False)
+    version = _user().session_version
     accounts.remove_passkey(1, first.id)
     assert passkeys.count(1) == 0
     assert _user().password_signin is True
+    assert _user().session_version == version + 1
 
 
 def test_removing_one_of_two_passkeys_keeps_switch_off(db):
@@ -260,3 +262,67 @@ def test_notify_admin_changed(db, sent):
     assert accounts.notify(_user(), "admin changed", "removed your passkeys", admin="An Admin") is True
     assert sent[0][1] == "An admin changed how you sign in to healthsync"
     assert "removed your passkeys" in sent[0][2] and "An Admin" in sent[0][2]
+
+
+def test_reset_without_password_refused_for_dormant_account(db):
+    from datetime import UTC, datetime
+
+    _add_key()
+    accounts.set_password_signin(1, False)
+    token = accounts.create_reset(1)
+    with session_scope() as s:
+        s.get(User, 1).disabled_at = datetime.now(UTC)
+    with pytest.raises(accounts.AccountError) as err:
+        accounts.redeem_reset_without_password(token)
+    assert str(err.value) == "This reset link has expired or was already used. Ask for a new one."
+    from healthsync.security import token_hash
+
+    with session_scope() as s:
+        assert s.get(PasswordReset, token_hash(token)).used is False
+
+
+def test_second_redeem_of_one_reset_fails_and_sends_one_notice(db, sent):
+    token = accounts.create_reset(1)
+    accounts.redeem_reset(token, "a brand new passphrase")
+    with pytest.raises(accounts.AccountError):
+        accounts.redeem_reset(token, "another new passphrase")
+    assert accounts.authenticate(TEST_EMAIL, "a brand new passphrase")
+    assert len(sent) == 1
+
+
+def test_redeem_reset_loses_the_race_cleanly(db, sent, monkeypatch):
+    """Both requests pass the check; only the one that marks the token used may set a password."""
+    token = accounts.create_reset(1)
+    first = accounts.reset_user(token)
+    monkeypatch.setattr(accounts, "reset_user", lambda t: first)  # a second request that checked before the first finished
+    accounts.redeem_reset(token, "a brand new passphrase")
+    with pytest.raises(accounts.AccountError):
+        accounts.redeem_reset(token, "another new passphrase")
+    assert accounts.authenticate(TEST_EMAIL, "a brand new passphrase") and not accounts.authenticate(TEST_EMAIL, "another new passphrase")
+    assert len(sent) == 1
+
+
+def test_switching_off_ends_app_and_claude_sign_ins_but_switching_on_does_not(db):
+    _add_key()
+
+    def grant():
+        with session_scope() as s:
+            s.add(OAuthGrant(token_hash="y" * 64, kind="refresh", client_id="c", data={"user_id": 1}, expires_at=time.time() + 999))
+
+    def grants():
+        with session_scope() as s:
+            return s.query(OAuthGrant).count()
+
+    grant()
+    accounts.set_password_signin(1, False)
+    assert grants() == 0
+    grant()
+    accounts.set_password_signin(1, True)
+    assert grants() == 1
+
+
+def test_short_password_does_not_use_up_the_reset_link(db):
+    token = accounts.create_reset(1)
+    with pytest.raises(accounts.AccountError):
+        accounts.redeem_reset(token, "short")
+    assert accounts.reset_user(token) is not None
