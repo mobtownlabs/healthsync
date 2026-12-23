@@ -55,7 +55,7 @@ def test_anyone_can_create_an_account_on_the_website(web, mail):
     (to, subject, text), = mail
     assert to == "new.person@example.com" and "code" in subject.lower() and "15 minutes" in text
     r = confirm(web, r.headers["Location"], code_in(mail))
-    assert r.status_code == 302
+    assert r.status_code == 302 and r.headers["Location"].endswith("/profile?welcome=1")  # as after an invite
     user = accounts.find("new.person@example.com")
     assert user and user.role == "member" and user.name == "New Person" and user.terms_version == legal.TERMS_VERSION
     assert user.setup_done_at is None  # a new account starts with the walkthrough
@@ -145,3 +145,11 @@ def test_an_unknown_request_on_the_form_is_ignored(web, mail):
     r = start(web, "?request=made-up")
     r = confirm(web, r.headers["Location"], code_in(mail))
     assert r.status_code == 302 and "/signup" not in r.headers["Location"] and APP_REDIRECT not in r.headers["Location"]
+
+
+def test_the_apps_sign_in_page_has_a_dark_mode(mcp):  # noqa: F811
+    r, _ = _authorize(mcp)
+    page = mcp.get(r.headers["location"]).text
+    dark = re.search(r"@media \(prefers-color-scheme:dark\)\{([^@]*)\}", page)
+    assert dark and "background:#191919" in dark.group(1) and "input" in dark.group(1)
+    assert "background:#fbeaea" not in page.split("<body>")[1]  # the notice's colour comes from the styles

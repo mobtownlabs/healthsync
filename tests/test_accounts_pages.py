@@ -178,7 +178,7 @@ def test_throttle_is_per_email(web):
 def test_forgot_password(web, monkeypatch):
     from healthsync import mailer
 
-    assert b"Ask the person who invited you" in web.get("/forgot").data
+    assert b"Ask an admin of this healthsync server" in web.get("/forgot").data
     sent = []
     monkeypatch.setattr(mailer, "enabled", lambda: True)
     monkeypatch.setattr(mailer, "send", lambda to, subject, text: sent.append((to, text)) or True)

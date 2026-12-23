@@ -92,8 +92,9 @@ export default function SetupScreen() {
         // The root layout opens Home only once the account says setup is done. The server has it
         // now, so the app says so too, even when reading the account again failed.
         await reloadMe();
-        noteSetupDone();
       }
+      // Also ends the walkthrough a sign-in opened for an account that had finished it before.
+      noteSetupDone();
       // From More or the Home card, Home is already below. Replacing would stack a second set of tabs.
       if (router.canGoBack()) router.dismissTo('/');
       else router.replace('/');

@@ -22,17 +22,17 @@ function Logo() {
 /** What a signed-out person sees. The footer carries the copyright and the legal links. */
 export default function WelcomeScreen() {
   const { signIn } = useAuth();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'signIn' | 'create' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function start() {
+  async function start(create: boolean) {
     setError(null);
-    setBusy(true);
+    setBusy(create ? 'create' : 'signIn');
     try {
-      const result = await signIn();
+      const result = await signIn({ create });
       if (!result.ok && !result.cancelled) setError(result.message);
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
@@ -47,9 +47,23 @@ export default function WelcomeScreen() {
           </AppText>
         </View>
         {error ? <ErrorBanner message={error} /> : null}
-        <Button title="Sign in" onPress={start} loading={busy} testID="sign-in" />
+        <Button
+          title="Sign in"
+          onPress={() => void start(false)}
+          loading={busy === 'signIn'}
+          disabled={busy !== null}
+          testID="sign-in"
+        />
+        <Button
+          title="Create an account"
+          variant="secondary"
+          onPress={() => void start(true)}
+          loading={busy === 'create'}
+          disabled={busy !== null}
+          testID="create-account"
+        />
         <AppText variant="small" tone="secondary" style={styles.center}>
-          Sign in with your healthsync email and password. New accounts start from an invite link.
+          New to healthsync? Create an account with your email. We send you a code to confirm it.
         </AppText>
       </View>
     </Screen>

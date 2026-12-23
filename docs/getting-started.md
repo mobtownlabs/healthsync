@@ -5,28 +5,29 @@ nav_order: 2
 
 # Getting started
 
-This page is for someone invited to a healthsync server. If you are setting up your own server, start with [Self-hosting](self-hosting.html) and come back here afterwards.
+This page is for someone joining a healthsync server. If you are setting up your own server, start with [Self-hosting](self-hosting.html) and come back here afterwards.
 
 > **Use at your own risk.** healthsync is open-source software provided as is, with no warranty. Green Mountain Systems AI Inc. does not guarantee the security or privacy of your data and makes no claim of HIPAA or other privacy-law compliance. Do not assume your health data is safe here. You use it at your own risk. See the [full disclaimer](disclaimer.html).
 
 ## 1. Create your account
 
-Open the invite link you were sent. It works once and expires after seven days.
+On the website, choose **Create an account** on the sign-in page. In the iPhone or Android app, choose **Create an account** on the welcome screen. If someone sent you an invite link, you can open that instead. It works once and expires after seven days.
 
-You need four things:
+You need three things:
 
 - your email (some invites are locked to one address)
 - a password of at least 12 characters
 - your name
-- an **Anthropic API key**
 
 You also tick a box agreeing to the [Terms of Use](terms.html) and the [Privacy Policy](privacy-policy.html) and accepting the [disclaimer](disclaimer.html).
 
-healthsync uses Claude to group your meals into foods and estimate their nutrition, and that runs on your own key, so the cost is billed to you rather than to whoever runs the server. It is usually a few cents a month. To make a key, sign in at [console.anthropic.com](https://console.anthropic.com/settings/keys), open Settings, then API keys, and create one. healthsync checks the key works before creating your account, stores it encrypted, and never shows it again.
+healthsync then emails you a 6-digit code. Enter it within 15 minutes to create the account. An invite link skips this step.
+
+healthsync uses Claude to group your meals into foods and estimate their nutrition. That runs on the server's own key, so there is nothing to set up or pay for. Each person has a daily limit on photos, sentences and estimates.
 
 ## 2. Fill in your profile
 
-After sign-up you land on the Profile page. Add your sex, birth date, height and time zone. The charts use them to pick healthy ranges for you (for example, HDL cholesterol and body fat ranges differ by sex, and VO2 max ranges by age), and times show in your own time zone.
+After sign-up on the website you land on the Profile page. The app walks you through these steps instead. Add your sex, birth date, height and time zone. The charts use them to pick healthy ranges for you (for example, HDL cholesterol and body fat ranges differ by sex, and VO2 max ranges by age), and times show in your own time zone.
 
 You can also list your medications and other names for them (a brand and its generic), so doses logged under either name count as one.
 

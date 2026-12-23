@@ -139,11 +139,11 @@ describe('MealReview', () => {
     expect(onSave.mock.calls[0]?.[0][0]).not.toHaveProperty('foods');
   });
 
-  it('with no key, the check shows the server message alone', async () => {
+  it('when meal help is off, the check shows the server message alone', async () => {
     const message =
-      'Estimating calories needs your own Anthropic API key. Add one on the Profile page, or save it without an estimate.';
+      'Estimating calories is not available right now. You can still save it without an estimate.';
     const estimate = async (): Promise<MealEstimated[]> => {
-      throw new ApiError(message, 400, 'no_api_key');
+      throw new ApiError(message, 503, 'unavailable');
     };
     await open([draft()], estimate);
     expect(await screen.findByText(message)).toBeTruthy();

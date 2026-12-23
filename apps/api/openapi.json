@@ -1706,7 +1706,7 @@
         "tags": [
           "Meals"
         ],
-        "description": "Foods and nutrition are worked out with the person's own Anthropic key. The meal is saved whether or not that works, and message says so. A meal already imported from Clarity is joined rather than added twice.",
+        "description": "Foods and nutrition are worked out with Claude, within the person's daily limits. The meal is saved whether or not that works, and message says so. A meal already imported from Clarity is joined rather than added twice.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1920,7 +1920,7 @@
         "tags": [
           "Meals"
         ],
-        "description": "Asks Claude with the person's own Anthropic key, and logs nothing. Show the description in a form, then save it with POST /meals. The photo is not stored, and its location and other metadata are removed before it is sent.",
+        "description": "Asks Claude, within the person's daily limit, and logs nothing. Show the description in a form, then save it with POST /meals. The photo is not stored, and its location and other metadata are removed before it is sent.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2019,7 +2019,7 @@
         "tags": [
           "Meals"
         ],
-        "description": "Asks Claude with the person's own Anthropic key, and logs nothing. Show the meals for the person to check, then save each with POST /meals. Only the text is sent, and the server works out the dates.",
+        "description": "Asks Claude, within the person's daily limit, and logs nothing. Show the meals for the person to check, then save each with POST /meals. Only the text is sent, and the server works out the dates.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2108,7 +2108,7 @@
         "tags": [
           "Meals"
         ],
-        "description": "Asks Claude with the person's own Anthropic key, and stores nothing. Show the foods for the person to check, then save with POST /meals. Send foods to have exactly those priced. A meal Claude gave no usable foods for has empty foods.",
+        "description": "Asks Claude, within the person's daily limit, and stores nothing. Show the foods for the person to check, then save with POST /meals. Send foods to have exactly those priced. A meal Claude gave no usable foods for has empty foods.",
         "requestBody": {
           "required": true,
           "content": {

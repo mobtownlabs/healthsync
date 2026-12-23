@@ -5,13 +5,13 @@ nav_order: 10
 
 # Terms of Use
 
-Effective December 17, 2026. Version 2026-12-17.2.
+Effective December 23, 2026. Version 2026-12-23.1.
 
 <!-- Generated from src/healthsync/legal.py by `python -m healthsync.legal --write-docs`. Edit that file, not this one. -->
 
 ## Agreement to these terms
 
-These Terms of Use are an agreement between you and Green Mountain Systems AI Inc. (“GMS”, “we” or “us”). They cover the healthsync server that GMS runs for people it invites (the “Service”) and the healthsync software published at <https://github.com/mobtownlabs/healthsync> (the “Software”).
+These Terms of Use are an agreement between you and Green Mountain Systems AI Inc. (“GMS”, “we” or “us”). They cover the healthsync server that GMS runs (the “Service”) and the healthsync software published at <https://github.com/mobtownlabs/healthsync> (the “Software”).
 
 By creating an account, ticking the acceptance box, signing in, connecting Claude or otherwise using the Service, you agree to these terms. The Privacy Policy and the Disclaimer are part of these terms. If you do not agree, do not use the Service.
 
@@ -19,9 +19,9 @@ The Software is also licensed under the PolyForm Noncommercial License 1.0.0. Th
 
 ## Who may use the Service
 
-You must be at least 18 years old. The Service is by invitation only, and an invitation is personal to you.
+You must be at least 18 years old. Anyone who meets that age may create an account, and an account is personal to you. We may close sign-up, or an account, at any time.
 
-You may use the Service only to keep and look at your own health data, for your own personal and noncommercial purposes. Give accurate account details, keep your password secret, and tell the person who invited you if you think someone else has used your account. You are responsible for everything done through your account, including by Claude or any other tool you connect to it.
+You may use the Service only to keep and look at your own health data, for your own personal and noncommercial purposes. Give accurate account details, keep your password secret, and tell us at security@greenmountainsystems.ai if you think someone else has used your account. You are responsible for everything done through your account, including by Claude or any other tool you connect to it.
 
 ## Not medical advice and not a medical device
 
@@ -81,7 +81,7 @@ Keep your own copies of anything that matters to you. GMS has no duty to store, 
 
 The Service works with services run by other companies, including Oura, Garmin, Dexcom, Anthropic (Claude and the Anthropic API), Amazon Web Services, GitHub, Google and Apple (for example through your browser, phone, email or app accounts). Each is governed by its own terms and privacy policy, between you and that company. GMS does not control them and is not responsible for what they do, how they handle your data, whether they are available, or any change they make that stops healthsync working.
 
-Anything you send to Claude through the healthsync connector, and anything Claude says back, is governed by your agreement with Anthropic and your Claude account’s settings. Meal descriptions sent to Anthropic for food grouping use your own API key and are governed by your agreement with Anthropic.
+Anything you send to Claude through the healthsync connector, and anything Claude says back, is governed by your agreement with Anthropic and your Claude account’s settings. Meal descriptions and photos sent to Anthropic for meal help go under our agreement with Anthropic, as the Privacy Policy describes.
 
 ## Servers run by others
 

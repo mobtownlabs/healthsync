@@ -19,7 +19,7 @@ import {
 import { radius, space, useTheme } from '@/theme';
 
 export const PHOTO_NOTICE =
-  'Your photo is sent to Anthropic, using your own API key, so Claude can describe the meal. healthsync does not store the photo. You check the description before anything is saved.';
+  'Your photo is sent to Anthropic so Claude can describe the meal. healthsync does not store the photo. You check the description before anything is saved.';
 export const CAMERA_NOTICE =
   'Your phone will ask to let healthsync use the camera. It is used only when you take a photo of a meal.';
 const CAMERA_OFF =

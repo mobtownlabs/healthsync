@@ -78,7 +78,7 @@ FORGOT = """<h1>Forgot your password</h1>
 {% if email_on %}<form method=post><input type=hidden name=csrf value="{{ csrf }}">
 <p>Enter your email and we will send a link to choose a new password.</p>
 <div class=row><input type=email name=email required autocomplete=username placeholder=Email><button>Send link</button></div></form>
-{% else %}<p>Ask the person who invited you to healthsync for a password reset link.</p>{% endif %}
+{% else %}<p>Ask an admin of this healthsync server for a password reset link.</p>{% endif %}
 <p><a href="{{ url_for('login') }}">Back to sign in</a></p>"""
 
 PROFILE = """{% if welcome %}<p class=flash>Welcome to healthsync. Add a few details so your charts can show healthy ranges for you, then
@@ -150,7 +150,7 @@ ADMIN = """<h1>Admin</h1>
 <div class=row><input type=email name=email placeholder="Their email (optional, locks the invite to it)" autocomplete=off>
 <button>Create invite link</button></div></form>
 <p class=muted>{% if email_on %}With an email, the link is sent to them.{% else %}Email is not set up, so copy the link and send it yourself.{% endif %}
-Links work once and expire after {{ invite_days }} days. Each person adds their own Anthropic API key when signing up.</p>
+Links work once and expire after {{ invite_days }} days. Anyone can also create an account at /signup without one.</p>
 {% if invites %}<table><tr><th>Invite for</th><th>Expires</th><th></th></tr>
 {% for i in invites %}<tr><td>{{ i.email or 'anyone with the link' }}</td><td>{{ i.expires|local(false) }}</td>
 <td><form method=post><input type=hidden name=csrf value="{{ csrf }}"><input type=hidden name=action value=revoke>
@@ -294,6 +294,7 @@ def register(app, render, login_required, csrf) -> None:
         restart = url_for("open_signup", request=(info or {}).get("request") or None)
         if info is None:
             return render(SIGNUP_GONE, restart=restart), 410
+        shown = (session.get("signup_shown") or {}).get(pending, "") if not mailer.enabled() else ""
         if request.method == "POST":
             check_csrf()
             try:
@@ -302,7 +303,7 @@ def register(app, render, login_required, csrf) -> None:
                 if accounts.signup_pending(pending) is None:
                     return render(SIGNUP_GONE, restart=restart), 410
                 flash(str(exc), "err")
-                return render(SIGNUP_CODE, email=info["email"], minutes=accounts.SIGNUP_MINUTES, shown="",
+                return render(SIGNUP_CODE, email=info["email"], minutes=accounts.SIGNUP_MINUTES, shown=shown,
                               restart=restart), 400
             session.pop("signup_shown", None)
             if sign_in_request(request_id):
@@ -313,8 +314,7 @@ def register(app, render, login_required, csrf) -> None:
                 except AuthorizeError:
                     pass  # the app gave up waiting; the account exists, so sign in to the website instead
             sign_in(user)
-            return redirect(url_for("home"))
-        shown = (session.get("signup_shown") or {}).get(pending, "") if not mailer.enabled() else ""
+            return redirect(url_for("profile", welcome=1))
         return render(SIGNUP_CODE, email=info["email"], minutes=accounts.SIGNUP_MINUTES, shown=shown, restart=restart)
 
     @app.get("/disclaimer")

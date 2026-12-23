@@ -1184,7 +1184,7 @@ def forgot(body: EmailIn):
     ip = client_ip(request.headers.get("X-Forwarded-For"), request.remote_addr)
     accounts.request_reset(body.email, ip, lambda t: _link("reset_password", t))
     if not mailer.enabled():
-        return {"message": "Ask the person who invited you to healthsync for a password reset link."}
+        return {"message": "Ask an admin of this healthsync server for a password reset link."}
     return {"message": "If that email has an account, a link to reset the password is on its way."}
 
 
@@ -1327,7 +1327,7 @@ def _meal_id(value: str) -> int:
 
 @endpoint("POST", "/meals", summary="Log a meal", tag="Meals", body=MealIn, response=MealLogged)
 def log_meal(uid, session, body: MealIn):
-    """Foods and nutrition are worked out with the person's own Anthropic key. The meal is saved whether or not that
+    """Foods and nutrition are worked out with Claude, within the person's daily limits. The meal is saved whether or not that
     works, and message says so. A meal already imported from Clarity is joined rather than added twice."""
     return _meal_call(meal_log.log_and_group, **_on_phone_clock(body.model_dump()), source="app")
 
@@ -1362,7 +1362,7 @@ def unhide_saved_meal(uid, session, body: SavedMealKey):
 @endpoint("POST", "/meals/describe-photo", summary="Suggest a meal description from a photo", tag="Meals", body=MealPhotoIn,
           response=MealSuggestion, max_body=meal_photo.MAX_BODY, too_large=meal_photo.TOO_LARGE, errors=[413, 429, 502, 504])
 def describe_meal_photo(uid, session, body: MealPhotoIn):
-    """Asks Claude with the person's own Anthropic key, and logs nothing. Show the description in a form, then save it
+    """Asks Claude, within the person's daily limit, and logs nothing. Show the description in a form, then save it
     with POST /meals. The photo is not stored, and its location and other metadata are removed before it is sent."""
     try:
         return meal_photo.describe(body.image)
@@ -1373,7 +1373,7 @@ def describe_meal_photo(uid, session, body: MealPhotoIn):
 @endpoint("POST", "/meals/read-text", summary="Read meals and their times from a sentence", tag="Meals", body=MealTextIn,
           response=MealsRead, errors=[429, 502, 504])
 def read_meal_text(uid, session, body: MealTextIn):
-    """Asks Claude with the person's own Anthropic key, and logs nothing. Show the meals for the person to check, then
+    """Asks Claude, within the person's daily limit, and logs nothing. Show the meals for the person to check, then
     save each with POST /meals. Only the text is sent, and the server works out the dates."""
     try:
         return {"meals": meal_text.read(body.text, ZoneInfo(body.timezone) if body.timezone else None)}
@@ -1384,7 +1384,7 @@ def read_meal_text(uid, session, body: MealTextIn):
 @endpoint("POST", "/meals/estimate", summary="Estimate the foods and calories of meals", tag="Meals", body=MealEstimateIn,
           response=MealsEstimated, errors=[429, 502, 504])
 def estimate_meals(uid, session, body: MealEstimateIn):
-    """Asks Claude with the person's own Anthropic key, and stores nothing. Show the foods for the person to check, then
+    """Asks Claude, within the person's daily limit, and stores nothing. Show the foods for the person to check, then
     save with POST /meals. Send foods to have exactly those priced. A meal Claude gave no usable foods for has empty foods."""
     try:
         priced = meal_estimate.estimate([m.model_dump() for m in body.meals])

@@ -16,9 +16,10 @@ type Auth = {
   state: 'loading' | 'signedIn' | 'signedOut';
   me: { setup_done: boolean } | null;
   meLoaded: boolean;
+  setupWanted?: boolean;
 };
 
-const auth: Auth = { state: 'signedIn', me: null, meLoaded: false };
+const auth: Auth = { state: 'signedIn', me: null, meLoaded: false, setupWanted: false };
 
 jest.mock('@/auth/AuthProvider', () => ({
   AuthProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -55,7 +56,16 @@ function set(next: Partial<Auth>) {
 }
 
 describe('the setup gate in the root layout', () => {
-  beforeEach(() => set({ state: 'signedIn', me: null, meLoaded: false }));
+  beforeEach(() => set({ state: 'signedIn', me: null, meLoaded: false, setupWanted: false }));
+
+  it('a sign-in with a step still missing opens setup, even for an account that finished it', async () => {
+    set({ me: { setup_done: true }, meLoaded: true, setupWanted: true });
+    await act(async () => {
+      renderRouter(routes(), { initialUrl: '/' });
+    });
+    expect(screen.getByText('Setup')).toBeTruthy();
+    expect(screen.queryByText('Home')).toBeNull();
+  });
 
   it('existing account goes straight Home', async () => {
     set({ me: { setup_done: true }, meLoaded: true });

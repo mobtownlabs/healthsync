@@ -33,7 +33,7 @@ export default function RootLayout() {
 }
 
 function Navigation() {
-  const { state, me, meLoaded } = useAuth();
+  const { state, me, meLoaded, setupWanted } = useAuth();
   const theme = useTheme();
   const signedIn = state === 'signedIn';
   // Signed in, the account decides between Home and setup, so wait for it rather than flash Home.
@@ -59,8 +59,9 @@ function Navigation() {
   };
 
   if (waiting) return null;
-  // A new account goes through setup first. When the account could not be read, Home it is.
-  const needsSetup = me?.setup_done === false;
+  // A new account goes through setup first, and so does a sign-in with a step still missing (this
+  // phone's health data included). When the account could not be read, Home it is.
+  const needsSetup = me?.setup_done === false || setupWanted;
 
   return (
     <ThemeProvider value={navTheme}>
