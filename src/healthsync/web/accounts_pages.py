@@ -206,6 +206,10 @@ def register(app, render, login_required, csrf) -> None:
         session.clear()
         session.permanent = True
         session.update(user_id=user.id, email=user.email, pwv=accounts.password_version(user))
+        # A new account's password or a reset link is fresh proof, so a passkey can be added right after.
+        from healthsync.web.passkeys_pages import mark_proved
+
+        mark_proved()
 
     def admin_required(view):
         @functools.wraps(view)

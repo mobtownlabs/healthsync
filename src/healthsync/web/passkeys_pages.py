@@ -13,6 +13,11 @@ browser gets a fresh session limited to the Passkeys page (`scope`, `until`) and
 clean `/passkeys`, so the token is not left in history or a Referer. Caddy's access log replaces it
 (deploy/Caddyfile).
 
+Adding a passkey, removing one and turning password sign-in off need a recent proof of who the person
+is, `proved_at` in the session, set by a password or passkey sign-in, a reset link, or confirming on
+the Passkeys page, and good for `STEP_UP_SECONDS`. The app's link never sets it, so a stolen app
+token cannot turn into a passkey that outlives a reset.
+
 Each challenge is bound to the browser's session through a random `pk_bind` kept in it, so a
 challenge made in one browser cannot be answered from another. Failed passkey sign-ins count per IP
 and per credential id (`security.throttle`), never globally.
@@ -32,6 +37,12 @@ from healthsync.security import client_ip, throttle
 TOO_MANY = passkeys.TOO_MANY
 PAGE_EXPIRED = "This page expired. Reload it and try again."
 LINK_EXPIRED = "This link has expired. Go back to the app and open Passkeys again."
+STEP_UP = "Confirm it is you first."
+CONFIRMED = "Thanks. You can change your passkeys for the next 10 minutes."
+NO_MATCH = "That email and password do not match."
+HINT = "If you turned off password sign-in, use your passkey or the reset link."
+NOT_ME = "You are signed out of this page. Go back to the app and sign in with your own account."
+STEP_UP_SECONDS = 600
 
 OFFER = """<h1>Add a passkey for next time</h1>
 <p>A passkey lets you sign in with your face, fingerprint or device PIN instead of your password.
@@ -49,11 +60,22 @@ data-verify-url="{{ url_for('passkey_register_verify') }}" data-csrf="{{ csrf }}
 PAGE = """<h1>Passkeys</h1>
 {% if after_reset %}<p class=flash>You are signed in. Add a passkey on this device so you can sign in next time.</p>{% endif %}
 {% if from_app %}<p>Signed in as {{ account }}, for this page only.</p>
-<p><a href="healthsync://passkeys/done">Back to the app</a></p>{% endif %}
+<p><a href="healthsync://passkeys/done">Back to the app</a></p>
+<div class=row><form method=post action="/passkeys/not-me"><input type=hidden name=csrf value="{{ csrf }}"><button>This is not me</button></form>
+<form method=post action="/logout"><input type=hidden name=csrf value="{{ csrf }}"><button>Sign out</button></form></div>{% endif %}
 <p>A passkey lets you sign in with your face, fingerprint or device PIN instead of your password.
 It stays on your device or in your password manager, and it cannot be guessed or phished.</p>
 {% if not email_on %}<p class=muted>Email is not set up, so no notice is sent when passkeys change.</p>{% endif %}
 <div class=cards>
+{% if not recent %}<section class=card id=confirm><h2>Confirm it is you</h2>
+<p>Before you add a passkey, remove one or turn off password sign-in, confirm it is you.</p>
+{% if password_signin %}<form method=post action="/passkeys/confirm"><input type=hidden name=csrf value="{{ csrf }}">
+<input type=email name=email value="{{ account }}" autocomplete=username hidden>
+<div class=row><input type=password name=password placeholder=Password autocomplete=current-password required aria-label=Password>
+<button>Confirm with your password</button></div></form>{% endif %}
+{% if rows %}<p><button type=button data-passkey="signin" data-options-url="{{ url_for('passkey_confirm_options') }}"
+data-verify-url="{{ url_for('passkey_confirm_verify') }}" data-csrf="{{ csrf }}" hidden>Confirm with a passkey</button></p>{% endif %}
+</section>{% endif %}
 <section class=card id=list><h2>Your passkeys</h2>
 {% if rows %}<table><tr><th>Name</th><th>Added</th><th>Last used</th><th>Actions</th></tr>
 {% for p in rows %}<tr><td>{{ p.name }}</td><td>{{ p.created_at|local(false) }}</td>
@@ -72,11 +94,11 @@ It stays on your device or in your password manager, and it cannot be guessed or
 <section class=card id=add><h2>Add a passkey</h2>
 <p id="pk-error" class="problem" role="alert" hidden></p>
 <span id="pk-support" hidden></span>
-<div data-passkey="add" hidden>
+{% if recent %}<div data-passkey="add" hidden>
 <p><label>Name, so you can tell your passkeys apart<br><input id=pk-name maxlength={{ name_max }} placeholder="{{ default_name }}" autocomplete=off></label></p>
 <p><button type=button data-passkey="register" data-options-url="{{ url_for('passkey_register_options') }}"
 data-verify-url="{{ url_for('passkey_register_verify') }}" data-csrf="{{ csrf }}" data-name-input="pk-name" hidden>Add a passkey</button></p>
-</div>
+</div>{% else %}<p class=muted>Confirm it is you above, then add a passkey here.</p>{% endif %}
 <noscript><p class=muted>Adding a passkey needs JavaScript.</p></noscript></section>
 
 {% if rows %}<section class=card id=password-signin><h2>Allow sign-in with a password</h2>
@@ -108,6 +130,16 @@ def safe_next(nxt: str | None) -> str:
     if parts.scheme or parts.netloc or not parts.path.startswith("/") or parts.path.startswith("//"):
         return "/"
     return nxt
+
+
+def mark_proved() -> None:
+    """The person just proved who they are in this session (a sign-in, a reset link or confirming)."""
+    session["proved_at"] = time.time()
+
+
+def recently_proved() -> bool:
+    at = session.get("proved_at")
+    return isinstance(at, (int, float)) and 0 <= time.time() - at <= STEP_UP_SECONDS
 
 
 def _bind() -> str:
@@ -155,19 +187,82 @@ def register(app, render, login_required, passkeys_login_required, csrf) -> None
         session.clear()
         session.permanent = True
         session.update(user_id=user.id, email=user.email, pwv=accounts.password_version(user))
+        mark_proved()
         return jsonify({"redirect": safe_next(request.args.get("next"))})
 
     @app.get("/passkeys/open/<token>")
     def passkeys_open(token: str):
         """The app's link. Spends the token, then starts a session for the Passkeys page only."""
-        user = passkeys.open_app_link(token)
+        try:
+            # The token is spent first, so if anything after that fails it cannot be used again.
+            user = passkeys.open_app_link(token)
+        except Exception:
+            # Logged without the request path, which holds the token.
+            app.logger.exception("Opening a link from the app failed")
+            user = None
         if user is None:
             return render("<h1>Passkeys</h1><p>{{ message }}</p>", message=LINK_EXPIRED), 410
         session.clear()
         session.permanent = False  # a browser-session cookie, so closing the browser also ends it
         session.update(user_id=user.id, email=user.email, pwv=accounts.password_version(user), scope=passkeys.APP_SCOPE,
-                       until=time.time() + passkeys.APP_SESSION_SECONDS, from_app=True)
+                       until=time.time() + passkeys.APP_SESSION_SECONDS, from_app=True)  # no proved_at
         return redirect("/passkeys")
+
+    @app.post("/passkeys/not-me")
+    @passkeys_login_required
+    def passkeys_not_me():
+        """The app's link opened someone else's account here. End this session at once."""
+        session.clear()
+        return render("<h1>Passkeys</h1><p>{{ message }}</p>", message=NOT_ME)
+
+    @app.post("/passkeys/confirm")
+    @passkeys_login_required
+    def passkey_confirm():
+        """Confirm with the account's password, throttled and worded like a sign-in."""
+        user = accounts.get(session["user_id"])
+        ip = client_ip(request.headers.get("X-Forwarded-For"), request.remote_addr)
+        blocked = throttle.blocked(user.email, ip)
+        ok = None if blocked else accounts.password_sign_in(user.email, request.form.get("password", ""))
+        if ok is not None and ok.id == user.id:
+            mark_proved()
+            flash(CONFIRMED, "message")
+            return redirect("/passkeys")
+        if blocked:
+            flash(TOO_MANY, "err")
+        else:
+            throttle.fail(user.email, ip)
+            flash(NO_MATCH, "err")
+        flash(HINT, "err")
+        return redirect("/passkeys")
+
+    @app.post("/passkeys/confirm/options")
+    @passkeys_login_required
+    def passkey_confirm_options():
+        return jsonify(passkeys.authentication_options(_bind()))
+
+    @app.post("/passkeys/confirm/verify")
+    @passkeys_login_required
+    def passkey_confirm_verify():
+        """Confirm with one of the account's own passkeys. Failures count as passkey sign-in failures."""
+        body = request.get_json(silent=True)
+        body = body if isinstance(body, dict) else {}
+        credential = body.get("credential")
+        ip = client_ip(request.headers.get("X-Forwarded-For"), request.remote_addr)
+        cred_key = passkeys.credential_key(credential)
+        if throttle.blocked(ip=ip, credential=cred_key):
+            return _error(TOO_MANY, 429)
+        try:
+            if not isinstance(credential, dict):
+                raise passkeys.PasskeyError(passkeys.DID_NOT_WORK)
+            user = passkeys.authenticate(session.get("pk_bind", ""), body.get("ticket"), credential)
+            if user.id != session["user_id"]:
+                raise passkeys.PasskeyError(passkeys.DID_NOT_WORK)
+        except passkeys.PasskeyError as exc:
+            throttle.fail(ip=ip, credential=cred_key)
+            return _error(str(exc))
+        mark_proved()
+        flash(CONFIRMED, "message")
+        return jsonify({"redirect": "/passkeys"})
 
     @app.route("/passkeys/offer", methods=["GET", "POST"])
     @login_required
@@ -184,11 +279,15 @@ def register(app, render, login_required, passkeys_login_required, csrf) -> None
     @app.post("/passkeys/register/options")
     @passkeys_login_required
     def passkey_register_options():
+        if not recently_proved():
+            return _error(STEP_UP, 403)
         return jsonify(passkeys.registration_options(session["user_id"], _bind()))
 
     @app.post("/passkeys/register/verify")
     @passkeys_login_required
     def passkey_register_verify():
+        if not recently_proved():
+            return _error(STEP_UP, 403)
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
             abort(400)
@@ -214,12 +313,16 @@ def register(app, render, login_required, passkeys_login_required, csrf) -> None
         user = accounts.get(uid)
         return render(PAGE, rows=passkeys.list_for(uid), password_signin=user.password_signin,
                       email_on=mailer.enabled(), from_app=bool(session.get("from_app")), account=user.email,
+                      recent=recently_proved(),
                       after_reset=request.args.get("after") == "reset", name_max=passkeys.NAME_MAX,
                       default_name=passkeys.default_name(request.headers.get("User-Agent", "")))
 
     def _change(uid: int):
         """One form action on the Passkeys page. A passkey id that is not the person's own is a 404."""
         action = request.form.get("action")
+        if (action == "remove" or (action == "password_signin" and request.form.get("on") == "0")) and not recently_proved():
+            flash(STEP_UP, "err")
+            return redirect("/passkeys#confirm")
         try:
             if action in ("rename", "remove"):
                 try:

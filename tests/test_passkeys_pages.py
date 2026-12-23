@@ -716,16 +716,17 @@ def test_app_link_session_opens_only_the_passkeys_page(web):
 def test_app_link_session_is_not_a_full_sign_in(web):
     _open(web, _app_link(web))
     page = web.get("/passkeys").text
-    assert 'href="/profile"' not in page and "Sign out" not in page  # no site navigation
+    assert 'href="/profile"' not in page and "<nav>" not in page  # no site navigation
     # A POST elsewhere is refused too, CSRF token or not.
     csrf = _session(web)["csrf"]
-    r = web.post("/logout", data={"csrf": csrf})
+    r = web.post("/upload", data={"csrf": csrf})
     assert _goes_to_login(r)
     assert web.get("/api/v1/me").status_code == 401  # the API never reads the cookie
 
 
 def test_app_link_session_can_use_the_passkeys_page(web):
     _open(web, _app_link(web))
+    _confirm_password(web)
     _add_on_page(web, name="From the app")
     assert [p.name for p in _passkey_rows()] == ["From the app"]
     r = _action(web, action="rename", passkey=str(_passkey_rows()[0].id), name="Phone")
@@ -808,3 +809,237 @@ def test_caddy_keeps_the_app_link_out_of_the_access_log():
     # Once in Caddy's own log (failed requests are written there with their URI) and once in the access log.
     rule = r"request>uri regexp \^/passkeys/open/\S+ /passkeys/open/REDACTED"
     assert len(re.findall(rule, caddyfile)) == 2, caddyfile
+
+
+# ---------------------------------------------------------------- step-up before sensitive changes
+
+STEP_UP = "Confirm it is you first."
+CONFIRM = "Confirm it is you"
+CONFIRMED = "Thanks. You can change your passkeys for the next 10 minutes."
+
+
+def _confirm_password(client, password=TEST_PASSWORD, ip="10.0.0.1"):
+    r = client.post("/passkeys/confirm", data={"csrf": _page_csrf(client), "password": password},
+                    headers={"X-Forwarded-For": ip})
+    return r
+
+
+def _confirm_passkey(client, auth, ip="10.0.0.1"):
+    csrf = _page_csrf(client)
+    opts = _post(client, "/passkeys/confirm/options", csrf=csrf, ip=ip)
+    assert opts.status_code == 200, opts.text
+    opts = opts.get_json()
+    return _post(client, "/passkeys/confirm/verify", {"ticket": opts["ticket"], "credential": auth.get(opts)}, csrf=csrf, ip=ip)
+
+
+def _can_add(client) -> bool:
+    r = _post(client, "/passkeys/register/options", csrf=_page_csrf(client))
+    if r.status_code == 200:
+        return True
+    assert r.status_code == 403 and r.get_json() == {"error": STEP_UP}, (r.status_code, r.text)
+    return False
+
+
+def test_app_link_session_must_confirm_before_changes(web):
+    _key()
+    _open(web, _app_link(web))
+    page = web.get("/passkeys").text
+    assert CONFIRM in page and 'action="/passkeys/confirm"' in page and "Confirm with a passkey" in page
+    assert 'data-passkey="register"' not in page  # no Add button until confirmed
+    assert not _can_add(web)
+    r = web.post("/passkeys/register/verify", json={"ticket": "x", "credential": {}},
+                 headers={"X-CSRF-Token": _page_csrf(web)})
+    assert r.status_code == 403 and r.get_json() == {"error": STEP_UP}
+    _action(web, action="password_signin", on="0")
+    assert accounts.get(1).password_signin
+    assert STEP_UP in web.get("/passkeys").text
+    _action(web, action="remove", passkey=str(_passkey_rows()[0].id))
+    assert len(_passkey_rows()) == 1
+    # Renaming changes nothing that matters, so it needs no confirming.
+    _action(web, action="rename", passkey=str(_passkey_rows()[0].id), name="Renamed")
+    assert _passkey_rows()[0].name == "Renamed"
+
+
+def test_confirm_with_password(web):
+    _open(web, _app_link(web))
+    r = _confirm_password(web)
+    assert r.status_code == 302 and r.headers["Location"] == "/passkeys"
+    page = web.get("/passkeys").text
+    assert CONFIRMED in page and 'data-passkey="register"' in page and 'action="/passkeys/confirm"' not in page
+    assert _can_add(web)
+    assert _session(web)["scope"] == "passkeys"  # still the short session, only confirmed
+    assert _goes_to_login(web.get("/profile"))
+
+
+def test_confirm_with_a_passkey(web):
+    auth = _key()
+    _open(web, _app_link(web))
+    r = _confirm_passkey(web, auth)
+    assert r.get_json() == {"redirect": "/passkeys"}, r.get_json()
+    _action(web, action="password_signin", on="0")
+    assert not accounts.get(1).password_signin
+
+
+def test_confirm_with_another_accounts_passkey_refused(web):
+    other = accounts.create("sam@example.com", "sam's long test password", name="Sam Example")
+    theirs = _key(other.id)
+    _open(web, _app_link(web))
+    r = _confirm_passkey(web, theirs)
+    assert r.status_code == 400 and r.get_json() == {"error": DID_NOT_WORK}
+    assert not _can_add(web)
+
+
+def test_confirm_with_wrong_password_fails_and_is_throttled(web):
+    _open(web, _app_link(web))
+    r = _confirm_password(web, "not the password at all")
+    assert r.status_code == 302
+    page = web.get("/passkeys").text
+    assert NO_MATCH in page and HINT in page
+    assert not _can_add(web)
+    for _ in range(5):
+        _confirm_password(web, "not the password at all")
+    _confirm_password(web)  # the right password, but blocked now
+    assert TOO_MANY in web.get("/passkeys").text
+    assert not _can_add(web)
+
+
+def test_confirm_with_password_refused_when_password_sign_in_is_off(web):
+    _key()
+    accounts.set_password_signin(1, False)
+    _open(web, _app_link(web))
+    assert 'action="/passkeys/confirm"' not in web.get("/passkeys").text  # only the passkey is offered
+    _confirm_password(web)
+    assert NO_MATCH in web.get("/passkeys").text
+    assert not _can_add(web)
+
+
+def test_fresh_sign_in_can_add_at_once(web):
+    login(web)
+    assert CONFIRM not in web.get("/passkeys").text
+    _add_on_page(web, name="Laptop")
+
+
+def test_fresh_passkey_sign_in_can_add_at_once(web):
+    auth = _key()
+    csrf = _csrf(web)
+    opts = _options(web, csrf)
+    assert _verify(web, csrf, opts, auth.get(opts)).status_code == 200
+    assert _can_add(web)
+
+
+def test_confirm_again_after_10_minutes(web, monkeypatch):
+    import time
+
+    _key()
+    login(web)
+    real = time.time()
+    monkeypatch.setattr(time, "time", lambda: real + 590)
+    assert _can_add(web)
+    monkeypatch.setattr(time, "time", lambda: real + 601)
+    assert not _can_add(web)
+    assert CONFIRM in web.get("/passkeys").text
+    _action(web, action="password_signin", on="0")
+    assert accounts.get(1).password_signin
+    _confirm_password(web)
+    assert _can_add(web)
+
+
+def test_short_session_confirmation_also_lapses(web, monkeypatch):
+    import time
+
+    _open(web, _app_link(web))
+    _confirm_password(web)
+    real = time.time()
+    monkeypatch.setattr(time, "time", lambda: real + 601)
+    assert not _can_add(web)
+
+
+def test_reset_link_counts_as_confirming(web):
+    token = accounts.create_reset(1)
+    page = web.get(f"/reset/{token}").text
+    csrf = re.search(r'name=csrf value="([^"]*)"', page).group(1)
+    new = "a brand new long password"
+    r = web.post(f"/reset/{token}", data={"csrf": csrf, "password": new, "password2": new})
+    assert r.headers["Location"] == "/passkeys?after=reset"
+    assert CONFIRM not in web.get("/passkeys?after=reset").text
+    assert _can_add(web)
+
+
+def test_turning_password_sign_in_on_needs_no_confirming(web, monkeypatch):
+    import time
+
+    _key()
+    login(web)
+    _action(web, action="password_signin", on="0")
+    real = time.time()
+    monkeypatch.setattr(time, "time", lambda: real + 601)
+    _action(web, action="password_signin", on="1")
+    assert accounts.get(1).password_signin
+
+
+# ---------------------------------------------------------------- leaving the short session
+
+
+def test_this_is_not_me_ends_the_short_session(web):
+    _open(web, _app_link(web))
+    page = web.get("/passkeys").text
+    assert 'action="/passkeys/not-me"' in page and "This is not me" in page
+    r = web.post("/passkeys/not-me", data={"csrf": "wrong"})
+    assert r.status_code == 400 and _session(web).get("user_id") == 1  # needs the form's token
+    r = web.post("/passkeys/not-me", data={"csrf": _page_csrf(web)})
+    assert r.status_code == 200 and "Go back to the app and sign in with your own account." in r.text
+    assert "user_id" not in _session(web)
+    assert _goes_to_login(web.get("/passkeys"))
+
+
+def test_not_me_only_on_the_short_session(web):
+    login(web)
+    assert "This is not me" not in web.get("/passkeys").text
+
+
+def test_sign_out_from_the_short_session(web):
+    _open(web, _app_link(web))
+    page = web.get("/passkeys").text
+    assert re.search(r'<form method=post action="/logout">.*?Sign out</button></form>', page, re.S)
+    r = web.post("/logout", data={"csrf": "wrong"})
+    assert r.status_code == 400 and _session(web).get("user_id") == 1  # a deliberate sign-out, CSRF checked
+    r = web.post("/logout", data={"csrf": _page_csrf(web)})
+    assert _goes_to_login(r) and "user_id" not in _session(web)
+
+
+# ---------------------------------------------------------------- opening the link, edge cases
+
+
+def test_app_link_spent_even_if_opening_fails(web, monkeypatch, caplog):
+    import logging
+
+    path = _app_link(web)
+    token = path.rsplit("/", 1)[1]
+
+    def broken(_uid):
+        raise RuntimeError("database went away")
+
+    monkeypatch.setattr(accounts, "get", broken)
+    with caplog.at_level(logging.DEBUG):
+        r = web.get(path)
+    assert r.status_code == 410 and LINK_EXPIRED in r.text
+    assert token not in caplog.text
+    monkeypatch.undo()
+    assert web.get(path).status_code == 410  # spent, though opening failed
+
+
+def test_app_link_ignores_next(web):
+    path = _app_link(web)
+    r = web.get(path + "?next=https://evil.example/")
+    assert r.status_code == 302 and r.headers["Location"] == "/passkeys"
+
+
+def test_short_session_without_until_signs_out(web):
+    _open(web, _app_link(web))
+    with web.session_transaction() as s:
+        del s["until"]
+    assert _goes_to_login(web.get("/passkeys"))
+    _open(web, _app_link(web))
+    with web.session_transaction() as s:
+        s["until"] = "later"
+    assert _goes_to_login(web.get("/passkeys"))

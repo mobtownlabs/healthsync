@@ -611,7 +611,7 @@ def create_app() -> Flask:
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
-        from healthsync.web.passkeys_pages import safe_next
+        from healthsync.web.passkeys_pages import mark_proved, safe_next
 
         nxt = safe_next(request.args.get("next"))
         if request.method == "POST":
@@ -626,6 +626,7 @@ def create_app() -> Flask:
                 session.clear()
                 session.permanent = True
                 session.update(user_id=user.id, email=user.email, pwv=accounts.password_version(user))
+                mark_proved()
                 if accounts.passkey_offer_due(user):
                     return redirect(url_for("passkey_offer", next=nxt))
                 return redirect(nxt)
@@ -653,7 +654,7 @@ def create_app() -> Flask:
         )
 
     @app.post("/logout")
-    @login_required
+    @passkeys_login_required  # the app's short session can sign out deliberately too
     def logout():
         session.clear()
         return redirect(url_for("login"))
