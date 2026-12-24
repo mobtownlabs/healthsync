@@ -11,7 +11,7 @@ from datetime import datetime
 
 from sqlalchemy import select
 
-from healthsync import queries, tenancy
+from healthsync import assistants, queries, tenancy
 from healthsync.config import get_settings
 from healthsync.tenancy import user_token_store
 
@@ -54,6 +54,7 @@ def overview(session) -> dict:
         "garmin_key_saved": (key.get("saved_at") or "")[:10] or None,
         "garmin_bp_code_pending": garmin_bp.pending_login(store),
         "claude": queries.claude_connection(session, tenancy.require_user_id()),
+        "assistant_guides": assistants.guides(),
         "next_sync": timefmt.next_sync(),
         "mcp_url": get_settings().public_url.rstrip("/") + "/mcp",
     }

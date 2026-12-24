@@ -37,7 +37,11 @@ jest.mock('@/screens/HealthConnectCard', () => {
 
 const mockApi = {
   GET: jest.fn(async () => ({
-    data: { claude: { connected: true }, mcp_url: 'https://health.test/mcp' },
+    data: {
+      claude: { connected: true, clients: 1, assistants: ['Claude'] },
+      assistant_guides: [],
+      mcp_url: 'https://health.test/mcp',
+    },
     response: new Response(null, { status: 200 }),
   })),
   POST: jest.fn(),

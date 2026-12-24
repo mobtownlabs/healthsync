@@ -159,7 +159,8 @@ def test_app_redirects_and_resources(mcp, monkeypatch):
     assert r.status_code == 302 and "invalid_target" in r.headers["location"]
     page = mcp.get(urllib.parse.urlparse(_authorize(mcp, redirect="https://claude.ai/api/mcp/auth_callback", client_id=claude_id,
                                                     resource="https://health.test/mcp")[0].headers["location"]).path + "?request=x")
-    assert "Connect Claude" in page.text
+    # An unknown or expired request cannot say which assistant is asking.
+    assert "Connect your AI assistant" in page.text
     # With exp:// in the setting, Expo Go may sign in.
     from healthsync import config
 

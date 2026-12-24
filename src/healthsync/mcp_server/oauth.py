@@ -15,8 +15,10 @@ refused on /mcp, and Claude's tokens are for `{PUBLIC_URL}/mcp` and are refused 
 
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 from mcp.server.auth.provider import (
     AccessToken,
@@ -33,6 +35,7 @@ from mcp.shared.auth import InvalidRedirectUriError, OAuthClientInformationFull,
 from pydantic import AnyUrl
 from sqlalchemy import delete, select
 
+from healthsync import assistants
 from healthsync.config import get_settings
 from healthsync.db.models import OAuthClient, OAuthGrant, session_scope
 from healthsync.security import new_token, token_hash
@@ -58,6 +61,22 @@ def redirect_allowed(uri: str, allowed: list[str]) -> bool:
         elif uri == entry:
             return True
     return False
+
+
+log = logging.getLogger(__name__)
+
+
+def connector_redirect_allowed(uri: str) -> bool:
+    """An AI assistant's return address: a known assistant's (see `assistants`) or one in MCP_ALLOWED_REDIRECTS."""
+    return assistants.redirect_known(uri) or redirect_allowed(uri, get_settings().allowed_redirects)
+
+
+def _log_refused(uris: list[str]) -> None:
+    # Only scheme and host, so an assistant's per-person id in the path never reaches the logs.
+    for u in uris:
+        if not connector_redirect_allowed(u):
+            parts = urlsplit(u)
+            log.warning("Refused an MCP client's return address on %s://%s", parts.scheme, parts.hostname)
 
 
 def _base() -> str:
@@ -227,11 +246,11 @@ class OwnerOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, Ref
             return OAuthClientInformationFull.model_validate(row.info) if row else None
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
-        allowed = get_settings().allowed_redirects
         uris = [str(u) for u in (client_info.redirect_uris or [])]
         if client_info.client_id == APP_CLIENT_ID:
             raise RegistrationError(error="invalid_client_metadata", error_description="That client id is reserved.")
-        if not uris or not all(redirect_allowed(u, allowed) for u in uris):
+        if not uris or not all(connector_redirect_allowed(u) for u in uris):
+            _log_refused(uris)
             raise RegistrationError(
                 error="invalid_redirect_uri", error_description="Redirect URI is not on this server's allowlist."
             )
@@ -240,8 +259,8 @@ class OwnerOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, Ref
 
     async def authorize(self, client: OAuthClientInformationFull, params: AuthorizationParams) -> str:
         is_app = client.client_id == APP_CLIENT_ID
-        allowed = app_redirects() if is_app else get_settings().allowed_redirects
-        if not redirect_allowed(str(params.redirect_uri), allowed):
+        uri = str(params.redirect_uri)
+        if not (redirect_allowed(uri, app_redirects()) if is_app else connector_redirect_allowed(uri)):
             raise AuthorizeError(error="invalid_request", error_description="Redirect URI not allowed.")
         # Each client gets tokens for its own resource only (see the module docstring).
         if is_app:
@@ -258,6 +277,11 @@ class OwnerOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, Ref
         """The client id of a sign-in in progress, so the sign-in page can say who is asking."""
         g = _get("pending", request_id) if request_id else None
         return g.client_id if g else None
+
+    def pending_assistant(self, request_id: str) -> str:
+        """What to call the assistant asking in a sign-in in progress, from its return address."""
+        g = _get("pending", request_id) if request_id else None
+        return assistants.name_for(str((g.data or {}).get("redirect_uri") or "")) if g else assistants.UNKNOWN
 
     # Called by the sign-in page once a user has signed in.
     def complete_authorization(self, request_id: str, user_id: int) -> str:

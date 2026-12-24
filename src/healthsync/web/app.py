@@ -166,12 +166,14 @@ sign-in, this card turns red and the home page says so.</p></details>
 <p class=muted>The app sends new data in the background. To stop, turn off its access in {{ 'the Health app' if src == 'apple_health' else 'Health Connect' }} on your phone.</p>
 </section>{% endfor %}
 
-<section class=card>{{ head('Claude', {'level': 'ok' if claude.connected else 'off', 'label': 'Connected' if claude.connected else 'Not connected'}, 'claude') }}
-<p>Lets Claude read your data, log meals and doses, and add lab results and blood pressure readings.</p>
-{% if not claude.connected %}<p>In Claude, open Settings, then Connectors, choose Add custom connector, and paste this address. Sign in with your healthsync email and password when asked.</p>{% endif %}
+<section class=card>{{ head('AI assistants', {'level': 'ok' if claude.connected else 'off', 'label': ('Connected, ' ~ claude.assistants|join(', ')) if claude.assistants else ('Connected' if claude.connected else 'Not connected')}, 'claude') }}
+<p>Use healthsync from Claude, ChatGPT, Gemini, Grok, Meta Muse or another AI assistant that supports MCP connectors. Each one can read your data, log meals and doses, and add lab results and blood pressure readings. You can connect more than one.</p>
 <div class=row><input id=mcp-url value="{{ mcp_url }}" readonly aria-label="Connector address">
 <button type=button onclick="navigator.clipboard.writeText(document.getElementById('mcp-url').value);this.textContent='Copied'">Copy</button></div>
-<p class=muted>After healthsync gains new tools, remove and re-add the connector so Claude sees them.</p>
+{% for g in assistant_guides %}<details{% if not claude.connected and loop.first %} open{% endif %}><summary>{{ g.name }}</summary>
+<ol>{% for step in g.steps %}<li>{{ step }}</li>{% endfor %}</ol>{% if g.note %}<p class=muted>{{ g.note }}</p>{% endif %}</details>
+{% endfor %}
+<p class=muted>After healthsync gains new tools, remove and re-add the connector so your assistant sees them.</p>
 </section>
 </div>"""
 
@@ -904,6 +906,7 @@ def create_app() -> Flask:
             key_saved=c["garmin_key_saved"] or "",
             needs_code=session.get("garmin_code_until", 0) > datetime.now().timestamp() and c["garmin_bp_code_pending"],
             claude=c["claude"],
+            assistant_guides=c["assistant_guides"],
             next_sync=c["next_sync"],
             mcp_url=c["mcp_url"],
         )

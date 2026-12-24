@@ -1,6 +1,6 @@
 """Copyright, disclaimer, Terms of Use and Privacy Policy text.
 
-The web pages (/disclaimer, /terms, /privacy), the sign-up form and the Claude sign-in page all read
+The web pages (/disclaimer, /terms, /privacy), the sign-up form and the AI assistant sign-in page all read
 from here, and the docs pages docs/terms.md and docs/privacy-policy.md are generated from it:
 
     python -m healthsync.legal --write-docs
@@ -25,7 +25,7 @@ REPO_URL = "https://github.com/mobtownlabs/healthsync"
 # Shown on both documents. Bump TERMS_VERSION whenever the Terms or the Privacy Policy change in
 # substance; each account records the version it accepted (users.terms_version).
 EFFECTIVE_DATE = "December 23, 2026"
-TERMS_VERSION = "2026-12-23.1"
+TERMS_VERSION = "2026-12-23.2"
 
 DISCLAIMER_SHORT = (
     f"healthsync is open-source software provided as is. {COMPANY} does not guarantee the security or "
@@ -72,7 +72,7 @@ TERMS: list[Section] = [
         f"These Terms of Use are an agreement between you and {_C} (“{_S}”, “we” or “us”). They cover the "
         f"healthsync server that {_S} runs (the “Service”) and the healthsync software "
         f"published at {REPO_URL} (the “Software”).",
-        "By creating an account, ticking the acceptance box, signing in, connecting Claude or otherwise using "
+        "By creating an account, ticking the acceptance box, signing in, connecting an AI assistant such as Claude or otherwise using "
         "the Service, you agree to these terms. The Privacy Policy and the Disclaimer are part of these terms. "
         "If you do not agree, do not use the Service.",
         "The Software is also licensed under the PolyForm Noncommercial License 1.0.0. That license governs "
@@ -85,7 +85,7 @@ TERMS: list[Section] = [
         "You may use the Service only to keep and look at your own health data, for your own personal and "
         "noncommercial purposes. Give accurate account details, keep your password secret, and tell us at "
         f"{SECURITY_EMAIL} if you think someone else has used your account. You are responsible for everything "
-        "done through your account, including by Claude or any other tool you connect to it.",
+        "done through your account, including by any AI assistant or other tool you connect to it.",
     ]),
     ("Not medical advice and not a medical device", [
         "healthsync is not a medical device and does not provide medical advice, diagnosis or treatment. It is "
@@ -169,11 +169,12 @@ TERMS: list[Section] = [
     ("Third-party services", [
         "The Service works with services run by other companies, including Oura, Garmin, Dexcom, Anthropic "
         "(Claude and the Anthropic API), Amazon Web Services, GitHub, Google and Apple (for example through your "
-        "browser, phone, email or app accounts). Each is governed by its own terms and privacy policy, between "
+        "browser, phone, email or app accounts), and the company behind any other AI assistant you connect, such "
+        "as OpenAI (ChatGPT), Google (Gemini), xAI (Grok) or Meta (Muse). Each is governed by its own terms and privacy policy, between "
         f"you and that company. {_S} does not control them and is not responsible for what they do, how they "
         "handle your data, whether they are available, or any change they make that stops healthsync working.",
-        "Anything you send to Claude through the healthsync connector, and anything Claude says back, is "
-        "governed by your agreement with Anthropic and your Claude account’s settings. Meal descriptions and "
+        "Anything you send to an AI assistant through the healthsync connector, and anything it says back, is "
+        "governed by your agreement with the company that runs that assistant and your account’s settings there. Meal descriptions and "
         "photos sent to Anthropic for meal help go under our agreement with Anthropic, as the Privacy Policy "
         "describes.",
     ]),
@@ -262,12 +263,12 @@ PRIVACY: list[Section] = [
         "from them.",
         "Health data you upload or enter. Dexcom Clarity exports (glucose readings, meals and events), lab "
         "results, medication doses, blood pressure readings, the visit details, questions, symptoms, goals and "
-        "lab requests you add to a visit report, and anything you or Claude add through the connector. The "
+        "lab requests you add to a visit report, and anything you or an AI assistant add through the connector. The "
         "uploaded files themselves are kept too.",
         "Data the Service works out from yours, such as food tags, food groups and estimated nutrition for "
         "your meals.",
         "Connection credentials. Sign-in tokens for Oura, your Garmin API key and the tokens it is exchanged "
-        "for, your Garmin Connect session if you connect blood pressure, and Claude connector sign-ins (stored "
+        "for, your Garmin Connect session if you connect blood pressure, and AI assistant connector sign-ins (stored "
         "only as hashes). Your Garmin password is passed to Garmin to sign in and is never stored.",
         "Logs. Like most websites, the servers record the network address, time, requested page and browser "
         "details of requests, and the results and errors of each sync. Failed sign-in attempts are counted by "
@@ -280,7 +281,7 @@ PRIVACY: list[Section] = [
     ]),
     ("How we use it", [
         "We use your data only to provide the Service to you. That means storing it, syncing it, showing it "
-        "in charts, answering Claude when you use the connector, grouping your meals into foods, sending "
+        "in charts, answering the AI assistants you connect, grouping your meals into foods, sending "
         "sign-up codes, invite and password reset emails, and keeping the Service running, secure and fixed.",
         f"We do not sell or rent your data, share it for advertising, show ads, or build marketing profiles. "
         f"{_S} does not use your data to train AI models. People who run the Service for {_S} can technically "
@@ -306,8 +307,9 @@ PRIVACY: list[Section] = [
         "agreement with Anthropic governs how it handles what it receives. If what you type or say for a meal "
         "in the app names a time or several meals, those words are sent as you wrote them, so that the meals "
         "and times can be filled in for you to check.",
-        "Claude, when you use the connector. Whatever the healthsync tools return for your questions goes to "
-        "Claude. That is governed by your Claude account and its data settings.",
+        "The AI assistants you connect, such as Claude, ChatGPT, Gemini, Grok or Meta Muse, when you use the "
+        "connector. Whatever the healthsync tools return for your questions goes to that assistant. That is "
+        "governed by your account with the company that runs it and its data settings.",
         "Oura and Garmin. Only the requests needed to fetch your data, signed with your own credentials.",
         "GitHub. The code and the documentation site (GitHub Pages) are hosted on GitHub. No health data is "
         "stored there. Issues you open on the repository are public.",
@@ -322,15 +324,15 @@ PRIVACY: list[Section] = [
         "On the Profile page you can download everything the Service stores for you, as a zip of spreadsheet "
         "files plus your profile.",
         "Also on the Profile page you can delete your account. That removes your rows in every table, your "
-        "uploaded files (every stored version), your tokens, Claude’s access, and your database "
+        "uploaded files (every stored version), your tokens, AI assistants’ access, and your database "
         "views. It cannot be undone. Copies in nightly backups remain for up to 120 days and are then gone.",
-        "Deleting your account does not delete copies held by other services, such as your Claude chats, your "
+        "Deleting your account does not delete copies held by other services, such as your chats with AI assistants, your "
         "Anthropic account, Oura, Garmin or Dexcom. Manage those with each service. You can also remove "
-        "healthsync’s access in your Oura, Garmin and Claude settings.",
+        "healthsync’s access in your Oura, Garmin and AI assistant settings.",
     ]),
     ("Security", [
         "The Service tries to protect your data. Accounts made on the sign-up page confirm their email first, passwords are hashed, every database "
-        "query is limited to the signed-in person, the SQL tool Claude can use is read-only and sees only your "
+        "query is limited to the signed-in person, the SQL tool AI assistants can use is read-only and sees only your "
         "own rows, forms are protected against forgery, repeated wrong passwords are slowed, and data is "
         "encrypted on disk and in transit.",
         "These are efforts, not guarantees. No system is perfectly secure, and the Service may be breached, "

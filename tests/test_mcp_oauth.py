@@ -218,3 +218,41 @@ def test_a_request_completes_once_even_when_two_race(client):
             provider.complete_authorization(request_id, 1)
     finally:
         oauth._get = real_get
+
+
+@pytest.mark.parametrize("uri", [
+    "https://chatgpt.com/connector_platform_oauth_redirect",
+    "https://grok.com/connectors-oauth-exchange-code/",
+    "https://agent.meta.ai/api/hatch/oauth/callback",
+])
+def test_other_assistants_may_register(client, uri):
+    r = client.post("/register", json={"redirect_uris": [uri], "token_endpoint_auth_method": "none"})
+    assert r.status_code == 201, r.text
+
+
+def test_gemini_registers_all_its_addresses_at_once(client):
+    gid = "user_bound_custom-mcp-557a97d817c3bb7ec9d8d287"
+    uris = [f"https://{h}.googleusercontent.com/{p}/{gid}" for h in ("oauth-redirect", "oauth-redirect-sandbox",
+                                                                     "oauth-redirect-test") for p in ("r", "a")]
+    r = client.post("/register", json={"redirect_uris": uris, "token_endpoint_auth_method": "client_secret_basic"})
+    assert r.status_code == 201, r.text
+
+
+def test_refused_address_is_logged_without_its_path(client, caplog):
+    with caplog.at_level("WARNING"):
+        client.post("/register", json={"redirect_uris": ["https://new-assistant.test/cb/secret-id"],
+                                       "token_endpoint_auth_method": "none"})
+    assert "new-assistant.test" in caplog.text and "secret-id" not in caplog.text
+
+
+def test_sign_in_page_names_the_assistant(client):
+    r = client.post("/register", json={"redirect_uris": ["https://chatgpt.com/connector_platform_oauth_redirect"],
+                                       "token_endpoint_auth_method": "none"})
+    cid = r.json()["client_id"]
+    r = client.get("/authorize", params={
+        "response_type": "code", "client_id": cid, "redirect_uri": "https://chatgpt.com/connector_platform_oauth_redirect",
+        "code_challenge": "x" * 43, "code_challenge_method": "S256", "state": "s", "resource": "https://health.test/mcp"},
+        follow_redirects=False)
+    assert r.status_code == 302, r.text
+    page = client.get(r.headers["location"].replace("https://health.test", ""))
+    assert "Connect ChatGPT to your health data" in page.text

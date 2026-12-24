@@ -27,7 +27,7 @@ This page describes how healthsync tries to protect data. It is a description of
 
 - Every table of personal data carries the owner's account. Every database query from the app is filtered to the signed-in person automatically, and a query with no signed-in person is refused rather than answered.
 - Claude's `run_sql` tool runs as a separate read-only database role that can see only views of the asking person's own rows, with a 10 second time limit. Account and sign-in tables are off limits.
-- Each person's Claude connector sign-in is tied to their account.
+- Each person's AI assistant connector sign-in is tied to their account. Only known assistants' return addresses are accepted at sign-in (Claude, ChatGPT, Gemini, Grok and Meta Muse, see `assistants.py`), so a stranger cannot make a connector link that sends someone's data to their own site.
 
 ## Signing in
 

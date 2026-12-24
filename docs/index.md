@@ -28,7 +28,7 @@ Oura and Garmin sync on their own twice a day. Everything else arrives when you 
 
 ![Weekly meal trends](images/charts-meal-trends.png)
 
-**A private Claude connector.** Add healthsync to Claude and ask things like "how did my sleep change after I started running in the mornings?" or "which meals raised my glucose most this month?". Claude reads your data through about twenty tools, and can add lab results, blood pressure readings and doses for you.
+**A private connector for your AI assistant.** Add healthsync to Claude, ChatGPT, Gemini, Grok or Meta Muse and ask things like "how did my sleep change after I started running in the mornings?" or "which meals raised my glucose most this month?". Claude reads your data through about twenty tools, and can add lab results, blood pressure readings and doses for you.
 
 **Connections at a glance.** Every source shows a status light, green when it is healthy and red with the fix when it needs attention.
 

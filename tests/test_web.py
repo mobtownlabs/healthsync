@@ -260,3 +260,12 @@ def test_strava_card_for_a_connected_member_offers_only_disconnect(web, monkeypa
         assert "Connect with Strava" not in page and "Reconnect Strava" not in page
     finally:
         config.get_settings.cache_clear()
+
+
+def test_connections_page_guides_every_assistant(web):
+    login(web)
+    page = web.get("/connections").data.decode()
+    assert "AI assistants" in page and "Not connected" in page
+    for name in ("Claude", "ChatGPT", "Gemini", "Grok", "Meta Muse"):
+        assert f"<summary>{name}</summary>" in page
+    assert "Claude Duet" in page and "Apps and Connectors" in page

@@ -39,7 +39,8 @@ function connections(over: { strava_available: boolean; strava: boolean }) {
     status: over.strava
       ? { strava: { last_success: '2026-12-10T12:00:00+00:00', last_error: null } }
       : {},
-    claude: { connected: false },
+    claude: { connected: false, clients: 0, assistants: [] },
+    assistant_guides: [],
     garmin_bp_code_pending: false,
     next_sync: '2026-12-11T06:00:00+00:00',
     mcp_url: 'https://example.invalid/mcp',

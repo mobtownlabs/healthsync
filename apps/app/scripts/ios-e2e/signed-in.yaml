@@ -70,7 +70,7 @@ appId: ai.greenmountainsystems.healthsync
 - takeScreenshot: home
 
 # The Apple Health card, and no Health Connect on an iPhone. iOS reads a pressable row or tab as
-# one label made of all its text ("More, tab, 10 of 11", "Connections, Oura, Garmin and Claude"),
+# one label made of all its text ("More, tab, 10 of 11", "Connections, Oura, Garmin and AI assistants"),
 # so those are matched by their start.
 # A tap can land while the screen is still settling and do nothing (run 51157227883, More right
 # after sign-in), so each tap that opens another screen is retried until that screen shows.
