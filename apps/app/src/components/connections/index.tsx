@@ -19,7 +19,7 @@ import {
 import { apiBaseUrl, OURA_RETURN_URL, STRAVA_RETURN_URL } from '@/config';
 import { confirmAction } from '@/lib/confirm';
 import { formatDate, formatDateTime } from '@/lib/format';
-import { space } from '@/theme';
+import { space, useTheme } from '@/theme';
 
 export function lightFor(data: Connections, source: string): Light {
   const health = (data.health as Record<string, Light | undefined>)[source];
@@ -392,18 +392,16 @@ export function GarminBpCard({ data, api, onChange }: CardProps) {
   );
 }
 
-/** The same steps the website shows (connections.LIBRE_GUIDE on the server). */
-export const LIBRE_GUIDE =
-  'In the Libre app, open Connected Apps, then LibreLinkUp, and add yourself with the email of a ' +
-  'LibreLinkUp account. Accept the invite in the LibreLinkUp app. Then sign in here with that ' +
-  'LibreLinkUp account. healthsync passes the password to Abbott once and never stores it.';
-
 export function LibreCard({ data, api, onChange }: CardProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
+  const [guideOpen, setGuideOpen] = useState<boolean | null>(null);
+  const theme = useTheme();
   const connected = data.connected.libre;
+  // The steps are open until Libre is connected, then fold away unless the person opens them.
+  const showGuide = guideOpen ?? !connected;
   const light = lightFor(data, 'libre');
   const askToSignIn = !connected || light.level === 'error';
 
@@ -449,9 +447,33 @@ export function LibreCard({ data, api, onChange }: CardProps) {
         </AppText>
       ) : null}
       <FeedbackBanner value={feedback} />
+      <View style={[styles.guide, { borderColor: theme.border }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showGuide }}
+          onPress={() => setGuideOpen(!showGuide)}
+          style={styles.guideHead}
+        >
+          <AppText bold>How to set it up</AppText>
+          <AppText tone="secondary">{showGuide ? '−' : '+'}</AppText>
+        </Pressable>
+        {showGuide ? (
+          <View style={styles.steps}>
+            {data.libre_guide.steps.map((step, i) => (
+              <AppText key={step} variant="small">
+                {`${i + 1}. ${step}`}
+              </AppText>
+            ))}
+            {data.libre_guide.notes.map((note) => (
+              <AppText key={note} variant="caption" tone="secondary">
+                {note}
+              </AppText>
+            ))}
+          </View>
+        ) : null}
+      </View>
       {askToSignIn ? (
         <>
-          <AppText variant="small">{LIBRE_GUIDE}</AppText>
           <TextField
             label="LibreLinkUp email"
             value={email}
@@ -493,4 +515,12 @@ const styles = StyleSheet.create({
   stravaConnect: { width: 237, height: 48 },
   stravaPowered: { width: 178, height: 18 },
   row: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
+  guide: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.sm },
+  guideHead: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    minHeight: 44,
+  },
+  steps: { gap: space.xs, paddingBottom: space.sm },
 });

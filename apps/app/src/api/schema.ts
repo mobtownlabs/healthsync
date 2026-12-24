@@ -1873,6 +1873,8 @@ export interface components {
              * @description How to add healthsync to each AI assistant, in order
              */
             assistant_guides: components["schemas"]["AssistantGuide"][];
+            /** @description How to connect FreeStyle Libre through LibreLinkUp */
+            libre_guide: components["schemas"]["LibreGuide"];
             /** Next Sync */
             next_sync: string;
             /** Mcp Url */
@@ -2582,6 +2584,19 @@ export interface components {
             version: string;
             /** Copyright */
             copyright: string;
+        };
+        /** LibreGuide */
+        LibreGuide: {
+            /**
+             * Steps
+             * @description Setting up LibreLinkUp, in order
+             */
+            steps: string[];
+            /**
+             * Notes
+             * @description What to know about the connection
+             */
+            notes: string[];
         };
         /** LibreLogin */
         LibreLogin: {

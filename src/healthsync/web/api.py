@@ -935,6 +935,11 @@ class AssistantGuide(BaseModel):
     note: str
 
 
+class LibreGuide(BaseModel):
+    steps: list[str] = Field(description="Setting up LibreLinkUp, in order")
+    notes: list[str] = Field(description="What to know about the connection")
+
+
 class Connections(BaseModel):
     status: dict[str, SyncSource]
     connected: dict[str, bool]
@@ -944,6 +949,7 @@ class Connections(BaseModel):
     garmin_bp_code_pending: bool = Field(description="Garmin sent a one-time code; send it to /connections/garmin-bp/code")
     claude: ClaudeConnection
     assistant_guides: list[AssistantGuide] = Field(description="How to add healthsync to each AI assistant, in order")
+    libre_guide: LibreGuide = Field(description="How to connect FreeStyle Libre through LibreLinkUp")
     next_sync: str
     mcp_url: str
     strava_available: bool = Field(description="Show the Strava card; false until Strava is configured and open to this account")

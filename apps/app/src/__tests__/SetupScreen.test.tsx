@@ -66,6 +66,10 @@ function connections(claude: boolean) {
     health: {},
     status: {},
     claude: { connected: claude, clients: claude ? 1 : 0, assistants: claude ? ['ChatGPT'] : [] },
+    libre_guide: {
+      steps: ['Install LibreLinkUp from the App Store.', 'Come back here and sign in.'],
+      notes: ['The LibreLinkUp account must follow only you.'],
+    },
     assistant_guides: [
       { name: 'Claude', steps: ['Open Claude settings.'], note: 'Also in Claude Duet.' },
       { name: 'ChatGPT', steps: ['Open ChatGPT settings.', 'Choose Create.'], note: '' },

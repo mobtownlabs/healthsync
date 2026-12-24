@@ -52,6 +52,10 @@ function connections(over: Over) {
     },
     claude: { connected: false, clients: 0, assistants: [] },
     assistant_guides: [],
+    libre_guide: {
+      steps: ['Install LibreLinkUp from the App Store.', 'Come back here and sign in.'],
+      notes: ['The LibreLinkUp account must follow only you.'],
+    },
     garmin_bp_code_pending: false,
     next_sync: '2026-12-11T06:00:00+00:00',
     mcp_url: 'https://example.invalid/mcp',
@@ -219,7 +223,8 @@ describe('ConnectionsScreen FreeStyle Libre', () => {
 
   it('shows the LibreLinkUp guide and connects with email and password', async () => {
     const calls = await renderScreen({ strava_available: false, strava: false });
-    expect(await screen.findByText(/open Connected Apps, then LibreLinkUp/)).toBeTruthy();
+    expect(await screen.findByText('1. Install LibreLinkUp from the App Store.')).toBeTruthy();
+    expect(screen.getByText('The LibreLinkUp account must follow only you.')).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText('LibreLinkUp email'), ' person@example.com ');
     await fireEvent.changeText(screen.getByLabelText('LibreLinkUp password'), 'made-up-pw');
     await act(async () => {
@@ -236,7 +241,7 @@ describe('ConnectionsScreen FreeStyle Libre', () => {
 
   it('shows the refusal and clears the password', async () => {
     const calls = await renderScreen({ strava_available: false, strava: false });
-    await screen.findByText(/open Connected Apps, then LibreLinkUp/);
+    await screen.findByText('1. Install LibreLinkUp from the App Store.');
     await fireEvent.changeText(screen.getByLabelText('LibreLinkUp email'), 'person@example.com');
     await fireEvent.changeText(screen.getByLabelText('LibreLinkUp password'), 'wrong');
     await act(async () => {
@@ -253,6 +258,12 @@ describe('ConnectionsScreen FreeStyle Libre', () => {
     const calls = await renderScreen({ strava_available: false, strava: false, libre: true });
     expect(await screen.findByLabelText('FreeStyle Libre, Healthy')).toBeTruthy();
     expect(screen.queryByLabelText('LibreLinkUp password')).toBeNull();
+    // Once connected, the steps fold away behind their heading.
+    expect(screen.queryByText('1. Install LibreLinkUp from the App Store.')).toBeNull();
+    await act(async () => {
+      fireEvent.press(screen.getByText('How to set it up'));
+    });
+    expect(screen.getByText('1. Install LibreLinkUp from the App Store.')).toBeTruthy();
     await act(async () => {
       fireEvent.press(screen.getByText('Disconnect FreeStyle Libre'));
     });

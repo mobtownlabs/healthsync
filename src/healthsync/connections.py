@@ -29,9 +29,25 @@ GARMIN_BP_SIGNED_OUT = "Signed out of Garmin Connect. Blood pressure stops synci
 OPTIONAL = ("strava", "libre")
 LIBRE_CONNECTED = "Libre connected. Readings from the last 12 hours are coming in now, then every 5 minutes."
 LIBRE_DISCONNECTED = "Libre disconnected. Readings already in healthsync stay."
-LIBRE_GUIDE = ("In the Libre app, open Connected Apps, then LibreLinkUp, and add yourself with the email of a "
-               "LibreLinkUp account. Accept the invite in the LibreLinkUp app. Then sign in here with that LibreLinkUp "
-               "account. healthsync passes the password to Abbott once and never stores it.")
+# The one copy of the Libre setup steps, shown by the website and the app (GET /api/v1/connections).
+LIBRE_STEPS = [
+    "Install LibreLinkUp from the App Store or Google Play. It is Abbott's app for caregivers, separate from the "
+    "Libre app that reads your sensor.",
+    "In LibreLinkUp, create an account. It can use a different email from your Libre app.",
+    "In the Libre app, open the menu, then Connected Apps (Share in some countries), then LibreLinkUp, and tap Add "
+    "Connection. Enter the LibreLinkUp account's email and tap Add.",
+    "Open LibreLinkUp, accept the invitation, and accept Abbott's terms if it asks. Your glucose should show there.",
+    "Come back here and sign in with that LibreLinkUp email and password.",
+]
+LIBRE_NOTES = [
+    "The LibreLinkUp account must follow only you. healthsync refuses an account that follows anyone else, so it "
+    "never reads someone else's glucose.",
+    "Readings reach LibreLinkUp only while the Libre app is running on your phone, near the sensor and online. "
+    "healthsync checks every 5 minutes.",
+    "LibreLinkUp keeps only 12 hours, so readings start from when you connect.",
+    "If you change the LibreLinkUp password, or LibreLinkUp asks you to accept new terms, sign in here again.",
+    "Your password goes to Abbott once and is never stored.",
+]
 OURA_CONNECTED = ("Oura connected. Your last 90 days are syncing now, which takes a few minutes. After that, new "
                   "data comes in twice a day.")
 STRAVA_CONNECTED = "Strava connected. The first sync pulls your last 90 days."
@@ -64,6 +80,7 @@ def overview(session) -> dict:
         "garmin_bp_code_pending": garmin_bp.pending_login(store),
         "claude": queries.claude_connection(session, tenancy.require_user_id()),
         "assistant_guides": assistants.guides(),
+        "libre_guide": {"steps": LIBRE_STEPS, "notes": LIBRE_NOTES},
         "next_sync": timefmt.next_sync(),
         "mcp_url": get_settings().public_url.rstrip("/") + "/mcp",
     }

@@ -164,7 +164,9 @@ sign-in, this card turns red and the home page says so.</p></details>
 <p>Glucose from a FreeStyle Libre 2 or 3, every 5 minutes, through LibreLinkUp.</p>{{ synced('libre') }}
 {% if not connected.libre or health.libre.level == 'error' %}
 <form method=post action="{{ url_for('libre_login') }}"><input type=hidden name=csrf value="{{ csrf }}">
-<p>{{ libre_guide }}</p>
+<details{% if not connected.libre %} open{% endif %}><summary>How to set it up</summary>
+<ol>{% for step in libre_guide.steps %}<li>{{ step }}</li>{% endfor %}</ol>
+<ul class=muted>{% for note in libre_guide.notes %}<li>{{ note }}</li>{% endfor %}</ul></details>
 <div class=row><input type=email name=email placeholder="LibreLinkUp email" autocomplete=off required>
 <input type=password name=password placeholder="LibreLinkUp password" autocomplete=off required>
 <button name=action value=connect>Connect</button></div></form>
@@ -922,7 +924,7 @@ def create_app() -> Flask:
             connected=c["connected"],
             strava_available=c["strava_available"],
             key_saved=c["garmin_key_saved"] or "",
-            libre_guide=conn.LIBRE_GUIDE,
+            libre_guide=c["libre_guide"],
             needs_code=session.get("garmin_code_until", 0) > datetime.now().timestamp() and c["garmin_bp_code_pending"],
             claude=c["claude"],
             assistant_guides=c["assistant_guides"],

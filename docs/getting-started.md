@@ -45,7 +45,14 @@ Open **Connections**. Each source has a card with a status light.
 - **Oura.** Choose Connect Oura and approve access on Oura's site.
 - **Garmin.** In Garmin Connect on the web, open Settings, then Personal API Key, create a key and paste it into the card. Keys last up to a year.
 - **Garmin blood pressure.** Garmin's official API does not share blood pressure, so this card signs in to Garmin Connect directly. Enter your Garmin email and password; if Garmin sends you a code, a box appears for it. Your password goes to Garmin and is never saved.
-- **FreeStyle Libre.** Abbott's Libre app does not share glucose with Apple Health, so healthsync reads it through LibreLinkUp, Abbott's app for caregivers. In the Libre app, open Connected Apps, then LibreLinkUp, and add yourself with the email of a LibreLinkUp account (create one in the LibreLinkUp app if you need to). Accept the invite in the LibreLinkUp app. Then enter that LibreLinkUp email and password in the card. The password goes to Abbott once and is never saved. Readings from the last 12 hours come in at once, then every 5 minutes. LibreLinkUp keeps only 12 hours, so earlier history is not available this way. The LibreLinkUp account must follow only you.
+- **FreeStyle Libre.** Abbott's Libre app does not share glucose with Apple Health, so healthsync reads it through LibreLinkUp, Abbott's app for caregivers. The card shows these steps too:
+  1. Install LibreLinkUp from the App Store or Google Play. It is Abbott's app for caregivers, separate from the Libre app that reads your sensor.
+  2. In LibreLinkUp, create an account. It can use a different email from your Libre app.
+  3. In the Libre app, open the menu, then Connected Apps (Share in some countries), then LibreLinkUp, and tap Add Connection. Enter the LibreLinkUp account's email and tap Add.
+  4. Open LibreLinkUp, accept the invitation, and accept Abbott's terms if it asks. Your glucose should show there.
+  5. Come back to the card and sign in with that LibreLinkUp email and password.
+
+  The LibreLinkUp account must follow only you; healthsync refuses one that follows anyone else. Readings reach LibreLinkUp only while the Libre app runs on your phone, near the sensor and online, and healthsync checks every 5 minutes. LibreLinkUp keeps only 12 hours, so readings start from when you connect. If you change the LibreLinkUp password, or LibreLinkUp asks you to accept new terms, sign in again. The password goes to Abbott once and is never saved.
 
 Connecting Oura or saving a Garmin key starts the first sync right away. It loads your last 90 days, which takes a few minutes, and after that new data comes in twice a day. Older history can be loaded by whoever runs the server.
 

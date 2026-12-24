@@ -279,7 +279,8 @@ def test_libre_card_connect_and_disconnect(web, monkeypatch):
     monkeypatch.setattr(libre, "start_login", _fake_libre_start)
     login(web)
     r = web.get("/connections")
-    assert b"FreeStyle Libre" in r.data and b"Connected Apps, then LibreLinkUp" in r.data
+    assert b"FreeStyle Libre" in r.data and b"How to set it up" in r.data
+    assert b"<li>Install LibreLinkUp" in r.data and b"tap Add Connection" in r.data and b"follow only you" in r.data
     csrf = _csrf(web)
     assert web.post("/connections/libre", data={"action": "connect", "email": "a@example.com", "password": "pw"}).status_code == 400
     r = web.post("/connections/libre", data={"csrf": csrf, "action": "connect", "email": "a@example.com", "password": "wrong"},

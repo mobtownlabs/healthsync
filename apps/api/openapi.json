@@ -6476,6 +6476,10 @@
             "title": "Assistant Guides",
             "type": "array"
           },
+          "libre_guide": {
+            "$ref": "#/components/schemas/LibreGuide",
+            "description": "How to connect FreeStyle Libre through LibreLinkUp"
+          },
           "next_sync": {
             "title": "Next Sync",
             "type": "string"
@@ -6499,6 +6503,7 @@
           "garmin_bp_code_pending",
           "claude",
           "assistant_guides",
+          "libre_guide",
           "next_sync",
           "mcp_url",
           "strava_available"
@@ -8204,6 +8209,32 @@
           "copyright"
         ],
         "title": "LegalText",
+        "type": "object"
+      },
+      "LibreGuide": {
+        "properties": {
+          "steps": {
+            "description": "Setting up LibreLinkUp, in order",
+            "items": {
+              "type": "string"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "notes": {
+            "description": "What to know about the connection",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "steps",
+          "notes"
+        ],
+        "title": "LibreGuide",
         "type": "object"
       },
       "LibreLogin": {

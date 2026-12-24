@@ -1001,7 +1001,10 @@ def test_libre_connect_and_disconnect(web, two_users, monkeypatch):
     assert r.status_code == 400 and r.json["error"] == {"code": "libre_login_failed", "message": libre.WRONG_PASSWORD}
     r = web.post("/api/v1/connections/libre/start", headers=h, json={"email": "a@example.com", "password": "pw"})
     assert r.status_code == 200 and r.json["message"] == connections.LIBRE_CONNECTED and started == ["libre"]
-    assert web.get("/api/v1/connections", headers=h).json["connected"]["libre"] is True
+    c = web.get("/api/v1/connections", headers=h).json
+    assert c["connected"]["libre"] is True
+    assert c["libre_guide"]["steps"][0].startswith("Install LibreLinkUp") and len(c["libre_guide"]["steps"]) == 5
+    assert any("only you" in n for n in c["libre_guide"]["notes"])
     # The other user's sign-in and disconnect never touch user 1's ticket.
     h2 = _h(_token(two_users)["access"])
     assert web.get("/api/v1/connections", headers=h2).json["connected"]["libre"] is False
