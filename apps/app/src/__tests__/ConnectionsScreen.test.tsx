@@ -26,19 +26,30 @@ jest.mock('@/lib/confirm', () => ({ confirmAction: jest.fn(async () => true) }))
 
 type Call = { method: string; path: string; body: unknown };
 
-function connections(over: { strava_available: boolean; strava: boolean }) {
+type Over = { strava_available: boolean; strava: boolean; libre?: boolean };
+
+function connections(over: Over) {
   return {
     connected: {
       oura: false,
       garmin: false,
       garmin_bp: false,
+      libre: over.libre ?? false,
       strava: over.strava,
     },
     strava_available: over.strava_available,
-    health: over.strava ? { strava: { level: 'ok', label: 'Syncing' } } : {},
-    status: over.strava
-      ? { strava: { last_success: '2026-12-10T12:00:00+00:00', last_error: null } }
-      : {},
+    health: {
+      ...(over.strava ? { strava: { level: 'ok', label: 'Syncing' } } : {}),
+      ...(over.libre ? { libre: { level: 'ok', label: 'Healthy' } } : {}),
+    },
+    status: {
+      ...(over.strava
+        ? { strava: { last_success: '2026-12-10T12:00:00+00:00', last_error: null } }
+        : {}),
+      ...(over.libre
+        ? { libre: { last_success: '2026-12-10T12:00:00+00:00', last_error: null } }
+        : {}),
+    },
     claude: { connected: false, clients: 0, assistants: [] },
     assistant_guides: [],
     garmin_bp_code_pending: false,
@@ -47,7 +58,7 @@ function connections(over: { strava_available: boolean; strava: boolean }) {
   };
 }
 
-async function renderScreen(over: { strava_available: boolean; strava: boolean }) {
+async function renderScreen(over: Over) {
   const calls: Call[] = [];
   const session = new Session(new TokenStore(memoryBackend()), 'http://test.invalid');
   const fetchFn = jest.fn(async (req: Request) => {
@@ -71,6 +82,21 @@ async function renderScreen(over: { strava_available: boolean; strava: boolean }
     if (path === '/api/v1/connections/strava/finish')
       return reply({ message: 'Strava connected. Pulling your workouts.' });
     if (path === '/api/v1/connections/strava') return reply({ message: 'Strava disconnected.' });
+    if (path === '/api/v1/connections/libre/start') {
+      const sent = body as { password?: string } | null;
+      if (sent?.password === 'wrong')
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: 'libre_login_failed',
+              message: 'LibreLinkUp did not accept that email and password.',
+            },
+          }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } },
+        );
+      return reply({ message: 'Libre connected.' });
+    }
+    if (path === '/api/v1/connections/libre') return reply({ message: 'Libre disconnected.' });
     return reply({});
   });
   const api = createApiClient('http://test.invalid', session, fetchFn);
@@ -185,5 +211,57 @@ describe('stravaParams', () => {
   it('returns null for other URLs', () => {
     expect(stravaParams('healthsync://strava/callback?error=access_denied')).toBeNull();
     expect(stravaParams('healthsync://strava/callback?code=abc')).toBeNull();
+  });
+});
+
+describe('ConnectionsScreen FreeStyle Libre', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('shows the LibreLinkUp guide and connects with email and password', async () => {
+    const calls = await renderScreen({ strava_available: false, strava: false });
+    expect(await screen.findByText(/open Connected Apps, then LibreLinkUp/)).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText('LibreLinkUp email'), ' person@example.com ');
+    await fireEvent.changeText(screen.getByLabelText('LibreLinkUp password'), 'made-up-pw');
+    await act(async () => {
+      fireEvent.press(screen.getByText('Connect FreeStyle Libre'));
+    });
+    expect(await screen.findByText('Libre connected.')).toBeTruthy();
+    expect(calls).toContainEqual({
+      method: 'POST',
+      path: '/api/v1/connections/libre/start',
+      body: { email: 'person@example.com', password: 'made-up-pw' },
+    });
+    await settled(calls);
+  });
+
+  it('shows the refusal and clears the password', async () => {
+    const calls = await renderScreen({ strava_available: false, strava: false });
+    await screen.findByText(/open Connected Apps, then LibreLinkUp/);
+    await fireEvent.changeText(screen.getByLabelText('LibreLinkUp email'), 'person@example.com');
+    await fireEvent.changeText(screen.getByLabelText('LibreLinkUp password'), 'wrong');
+    await act(async () => {
+      fireEvent.press(screen.getByText('Connect FreeStyle Libre'));
+    });
+    expect(
+      await screen.findByText('LibreLinkUp did not accept that email and password.'),
+    ).toBeTruthy();
+    expect(screen.getByLabelText('LibreLinkUp password').props.value).toBe('');
+    expect(calls.filter((c) => c.path === '/api/v1/connections/libre/start')).toHaveLength(1);
+  });
+
+  it('shows the light and disconnects when connected', async () => {
+    const calls = await renderScreen({ strava_available: false, strava: false, libre: true });
+    expect(await screen.findByLabelText('FreeStyle Libre, Healthy')).toBeTruthy();
+    expect(screen.queryByLabelText('LibreLinkUp password')).toBeNull();
+    await act(async () => {
+      fireEvent.press(screen.getByText('Disconnect FreeStyle Libre'));
+    });
+    expect(await screen.findByText('Libre disconnected.')).toBeTruthy();
+    expect(calls).toContainEqual({
+      method: 'DELETE',
+      path: '/api/v1/connections/libre',
+      body: null,
+    });
+    await settled(calls);
   });
 });

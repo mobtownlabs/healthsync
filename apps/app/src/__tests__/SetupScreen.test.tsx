@@ -61,7 +61,7 @@ const ME = {
 
 function connections(claude: boolean) {
   return {
-    connected: { oura: false, garmin: false, garmin_bp: false, strava: false },
+    connected: { oura: false, garmin: false, garmin_bp: false, libre: false, strava: false },
     strava_available: true,
     health: {},
     status: {},
@@ -308,7 +308,13 @@ describe('SetupScreen', () => {
     phoneStore('health_connect', true);
     await renderSetup({ step: 'source' });
     await screen.findByText('Health Connect card');
-    const order = ['Health Connect card', 'Oura', 'Garmin', 'Upload a Clarity file'];
+    const order = [
+      'Health Connect card',
+      'Oura',
+      'Garmin',
+      'FreeStyle Libre',
+      'Upload a Clarity file',
+    ];
     for (const t of order) expect(screen.getByText(t)).toBeTruthy();
     const json = JSON.stringify(screen.toJSON());
     const at = order.map((t) => json.indexOf(t));

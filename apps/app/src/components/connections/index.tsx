@@ -392,6 +392,96 @@ export function GarminBpCard({ data, api, onChange }: CardProps) {
   );
 }
 
+/** The same steps the website shows (connections.LIBRE_GUIDE on the server). */
+export const LIBRE_GUIDE =
+  'In the Libre app, open Connected Apps, then LibreLinkUp, and add yourself with the email of a ' +
+  'LibreLinkUp account. Accept the invite in the LibreLinkUp app. Then sign in here with that ' +
+  'LibreLinkUp account. healthsync passes the password to Abbott once and never stores it.';
+
+export function LibreCard({ data, api, onChange }: CardProps) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const connected = data.connected.libre;
+  const light = lightFor(data, 'libre');
+  const askToSignIn = !connected || light.level === 'error';
+
+  async function run(action: () => Promise<{ message: string }>) {
+    setFeedback(null);
+    setBusy(true);
+    try {
+      const res = await action();
+      setFeedback({ ok: true, message: res.message });
+      await onChange();
+    } catch (err) {
+      setFeedback({ ok: false, message: errorMessage(err) });
+    } finally {
+      setPassword('');
+      setBusy(false);
+    }
+  }
+
+  const connect = () =>
+    run(() =>
+      unwrap(
+        api.POST('/api/v1/connections/libre/start', {
+          body: { email: email.trim(), password },
+        }),
+      ),
+    );
+  const disconnect = () => run(() => unwrap(api.DELETE('/api/v1/connections/libre')));
+  const fix = fixHint(data, 'libre');
+
+  return (
+    <Card>
+      <View style={styles.head}>
+        <AppText variant="subheading">FreeStyle Libre</AppText>
+        <StatusLight {...light} prefix="FreeStyle Libre" />
+      </View>
+      <AppText variant="small" tone="secondary">
+        Glucose from a FreeStyle Libre 2 or 3, every 5 minutes, through LibreLinkUp.{' '}
+        {lastSync(data, 'libre')}
+      </AppText>
+      {fix ? (
+        <AppText variant="small" tone="secondary">
+          {fix}
+        </AppText>
+      ) : null}
+      <FeedbackBanner value={feedback} />
+      {askToSignIn ? (
+        <>
+          <AppText variant="small">{LIBRE_GUIDE}</AppText>
+          <TextField
+            label="LibreLinkUp email"
+            value={email}
+            onChangeText={setEmail}
+            autoCapitalize="none"
+            keyboardType="email-address"
+            autoComplete="email"
+          />
+          <TextField
+            label="LibreLinkUp password"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            autoComplete="password"
+          />
+          <Button title="Connect FreeStyle Libre" onPress={connect} loading={busy} />
+        </>
+      ) : null}
+      {connected ? (
+        <Button
+          title="Disconnect FreeStyle Libre"
+          variant="secondary"
+          onPress={disconnect}
+          loading={busy}
+        />
+      ) : null}
+    </Card>
+  );
+}
+
 const styles = StyleSheet.create({
   head: {
     flexDirection: 'row',

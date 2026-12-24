@@ -7,7 +7,7 @@ import type { Me, ProfilePatch, SetupUpdate } from '@/api/types';
 import { errorMessage, useApi } from '@/api/useApi';
 import { useAuth } from '@/auth/AuthProvider';
 import { AssistantsCard } from '@/components/AssistantsCard';
-import { GarminCard, OuraCard, StravaCard } from '@/components/connections';
+import { GarminCard, LibreCard, OuraCard, StravaCard } from '@/components/connections';
 import { HeightField } from '@/components/HeightField';
 import { TimezonePicker } from '@/components/TimezonePicker';
 import {
@@ -270,6 +270,7 @@ function ConnectData({ onNext }: { onNext: () => void }) {
           {phoneHealth().supported ? <HealthConnectCard data={data} onChange={reload} /> : null}
           <OuraCard data={data} api={api} onChange={reload} />
           <GarminCard data={data} api={api} onChange={reload} />
+          <LibreCard data={data} api={api} onChange={reload} />
           <StravaCard data={data} api={api} onChange={reload} />
         </>
       ) : null}
