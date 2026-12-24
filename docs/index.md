@@ -13,6 +13,7 @@ healthsync gathers your health data from the devices and services you already us
 - **Garmin.** Steps, intensity minutes, VO2 max, the Index scale (weight and body composition), sleep and workouts.
 - **Garmin Index BPM.** Blood pressure readings from the cuff.
 - **Dexcom Stelo.** Glucose every five minutes and the meals you log, from Clarity exports.
+- **FreeStyle Libre.** Glucose every five minutes, through a LibreLinkUp sign-in.
 - **Lab results.** From a patient portal, PDF reports or a spreadsheet, loaded by Claude or as a CSV.
 - **Medication doses.** Logged on the web or by asking Claude.
 

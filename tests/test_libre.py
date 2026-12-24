@@ -223,3 +223,9 @@ def test_busy(abbott):
     abbott.status_for["/llu/connections"] = 429
     with pytest.raises(libre.LibreBusy):
         _sync(abbott)
+
+
+def test_instructions_name_libre():
+    from healthsync.mcp_server.app import instructions
+
+    assert "FreeStyle Libre" in instructions()

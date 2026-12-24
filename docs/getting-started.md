@@ -45,6 +45,7 @@ Open **Connections**. Each source has a card with a status light.
 - **Oura.** Choose Connect Oura and approve access on Oura's site.
 - **Garmin.** In Garmin Connect on the web, open Settings, then Personal API Key, create a key and paste it into the card. Keys last up to a year.
 - **Garmin blood pressure.** Garmin's official API does not share blood pressure, so this card signs in to Garmin Connect directly. Enter your Garmin email and password; if Garmin sends you a code, a box appears for it. Your password goes to Garmin and is never saved.
+- **FreeStyle Libre.** Abbott's Libre app does not share glucose with Apple Health, so healthsync reads it through LibreLinkUp, Abbott's app for caregivers. In the Libre app, open Connected Apps, then LibreLinkUp, and add yourself with the email of a LibreLinkUp account (create one in the LibreLinkUp app if you need to). Accept the invite in the LibreLinkUp app. Then enter that LibreLinkUp email and password in the card. The password goes to Abbott once and is never saved. Readings from the last 12 hours come in at once, then every 5 minutes. LibreLinkUp keeps only 12 hours, so earlier history is not available this way. The LibreLinkUp account must follow only you.
 
 Connecting Oura or saving a Garmin key starts the first sync right away. It loads your last 90 days, which takes a few minutes, and after that new data comes in twice a day. Older history can be loaded by whoever runs the server.
 
