@@ -46,7 +46,7 @@ Open **Connections**. Each source has a card with a status light.
 - **Garmin.** In Garmin Connect on the web, open Settings, then Personal API Key, create a key and paste it into the card. Keys last up to a year.
 - **Garmin blood pressure.** Garmin's official API does not share blood pressure, so this card signs in to Garmin Connect directly. Enter your Garmin email and password; if Garmin sends you a code, a box appears for it. Your password goes to Garmin and is never saved.
 
-The first sync runs at the next scheduled time (twice a day). Older history can be loaded by whoever runs the server.
+Connecting Oura or saving a Garmin key starts the first sync right away. It loads your last 90 days, which takes a few minutes, and after that new data comes in twice a day. Older history can be loaded by whoever runs the server.
 
 ## 4. Upload your glucose data
 

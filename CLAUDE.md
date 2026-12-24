@@ -66,7 +66,7 @@ are keyed to their account. The data is personal health information, so treat it
   - `reports.py`: the inputs, their limits and storage. `facts.py`: the numbers, all from `queries.py`. `document.py`: fixed rules that write the text. They state what the data shows, never a cause or a diagnosis, and say nothing when there is too little. `pdf.py` and `charts.py`: layout and drawing with ReportLab (no browser, about 40 MB over the web worker), fonts in `fonts/` (Source Serif 4 and Source Sans 3, OFL).
   - The PDF is made on request and never stored. No health data goes to any API. Text Claude supplies is escaped and marked as added.
   - Used by `web/visit_report_pages.py` (`/visit-reports`), `web/visit_reports_api.py` and the `make_visit_report` tool in `mcp_server/visit_report_tool.py`. A new statement needs a test in `tests/test_visit_report.py` that checks its numbers against the query.
-- `src/healthsync/jobs.py`: `sync-all`, run by the systemd timer.
+- `src/healthsync/jobs.py`: `sync-all`, run by the systemd timer. A source with no successful sync yet (Oura, Garmin) pulls `FIRST_SYNC_DAYS` (90) instead of 3, and connecting one starts that first sync on a background thread (`start_first_sync`); tests replace `jobs._background` (conftest).
 - `deploy/`: Dockerfile stack and the scripts that run on the instance.
   - Containers: `docker-compose.yml` with the `prod` profile.
   - Caddy: `Caddyfile`.

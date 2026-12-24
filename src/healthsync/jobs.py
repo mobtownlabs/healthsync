@@ -7,6 +7,7 @@ deploy/backup.sh, which runs pg_dump inside the Postgres container.
 from __future__ import annotations
 
 import logging
+import threading
 from datetime import date, datetime, timedelta, timezone
 
 from healthsync.db.models import SyncState, session_scope
@@ -30,8 +31,25 @@ def _record(source: str, error: str | None) -> None:
             state.last_error = None
 
 
+# A source that has never synced successfully pulls this much history instead, so a new connection
+# fills its charts. Strava picks its own window.
+FIRST_SYNC_DAYS = 90
+HISTORY_SOURCES = ("oura", "garmin")
+
+
+def _never_synced(source: str) -> bool:
+    from sqlalchemy import select
+
+    with session_scope() as s:
+        state = s.scalar(select(SyncState).where(SyncState.source == source))
+        return state is None or state.last_success is None
+
+
 def sync_source(source: str, days: int = 3) -> dict:
-    """Pull the last `days` days for one source. Overlap is harmless: rows upsert."""
+    """Pull the last `days` days for one source, or FIRST_SYNC_DAYS until it has synced once.
+    Overlap is harmless: rows upsert."""
+    if source in HISTORY_SOURCES and _never_synced(source):
+        days = max(days, FIRST_SYNC_DAYS)
     end = date.today()
     start = end - timedelta(days=days - 1)
     store = user_token_store()
@@ -70,6 +88,24 @@ def sync_source(source: str, days: int = 3) -> dict:
         log.exception("sync %s failed", source)
         _record(source, f"{type(exc).__name__}: {exc}")
         return {"error": str(exc)}
+
+
+def _background(fn) -> None:
+    threading.Thread(target=fn, daemon=True, name="first-sync").start()
+
+
+def start_first_sync(source: str) -> None:
+    """Sync a source that was just connected, in the background, for the current user. If the
+    process stops first, the next scheduled sync still pulls the history (see sync_source)."""
+    from healthsync.tenancy import require_user_id
+
+    user_id = require_user_id()
+
+    def run() -> None:
+        with as_user(user_id):
+            sync_source(source)
+
+    _background(run)
 
 
 def sync_user(days: int = 3) -> dict:
