@@ -1748,9 +1748,11 @@ def garmin_bp_disconnect(uid, session):
 def libre_start(uid, session, body: LibreLogin):
     """The LibreLinkUp account must follow exactly one person, the one signing in. The first sync starts at once."""
     from healthsync.collectors import libre
+    from healthsync.security import client_ip
 
+    ip = client_ip(request.headers.get("X-Forwarded-For"), request.remote_addr)
     try:
-        return {"message": connections.libre_start(body.email, body.password)}
+        return {"message": connections.libre_start(body.email, body.password, ip)}
     except libre.LoginError as exc:
         raise ApiError(400, "libre_login_failed", str(exc)) from None
 

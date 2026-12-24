@@ -80,14 +80,19 @@ def _get(client: httpx.Client, saved: dict, path: str) -> dict:
     try:
         r = client.get(_base(saved.get("region")) + path, headers=_auth(saved))
     except httpx.HTTPError:
-        raise RuntimeError(UNREACHABLE) from None
-    if r.status_code == 401:
+        raise LibreBusy(UNREACHABLE) from None
+    if r.status_code in (401, 403):
         raise LibreRefused(SIGN_IN_AGAIN)
     if r.status_code == 429:
         raise LibreBusy(BUSY)
-    if r.status_code >= 400:
-        raise RuntimeError(f"LibreLinkUp answered {r.status_code}")
-    body = r.json()
+    if r.status_code >= 400:  # an outage or a passing fault; the sign-in itself is fine
+        raise LibreBusy(UNREACHABLE)
+    try:
+        body = r.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise LibreBusy(UNEXPECTED)
     if body.get("status") not in (0, None):
         raise LibreRefused(SIGN_IN_AGAIN)
     return body
@@ -105,9 +110,12 @@ def _login(client: httpx.Client, base: str, email: str, password: str) -> dict:
     if r.status_code >= 400:
         raise LoginError(UNREACHABLE)
     try:
-        return r.json()
+        body = r.json()
     except ValueError:
         raise LoginError(UNEXPECTED) from None
+    if not isinstance(body, dict):
+        raise LoginError(UNEXPECTED)
+    return body
 
 
 def start_login(email: str, password: str, store, transport: httpx.BaseTransport | None = None) -> None:
@@ -146,8 +154,10 @@ def start_login(email: str, password: str, store, transport: httpx.BaseTransport
         }
         try:
             people = _get(client, saved, "/llu/connections").get("data") or []
-        except (LibreRefused, LibreBusy, RuntimeError):
-            raise LoginError(UNREACHABLE) from None
+        except LibreBusy as exc:
+            raise LoginError(LOGIN_BUSY if str(exc) == BUSY else UNREACHABLE) from None
+        except LibreRefused:
+            raise LoginError(UNEXPECTED) from None
     if not people:
         raise LoginError(FOLLOWS_NOBODY)
     if len(people) > 1:
@@ -195,6 +205,11 @@ def _spaced(session, rows: list[dict]) -> list[dict]:
     return kept
 
 
+def refused(saved: dict | None) -> bool:
+    """A ticket Abbott refused, kept so the card shows red with the sign-in form, but never used."""
+    return bool((saved or {}).get("refused"))
+
+
 def _renew(store, saved: dict, body: dict) -> None:
     ticket = body.get("ticket") or {}
     if ticket.get("token") and ticket["token"] != saved["token"]:
@@ -210,14 +225,20 @@ def sync(session, store, transport: httpx.BaseTransport | None = None) -> dict[s
     saved = dict(store.load(TOKEN_NAME) or {})
     if not saved.get("token"):
         raise LibreRefused(SIGN_IN_AGAIN)
-    with _client(transport) as client:
-        body = _get(client, saved, "/llu/connections")
-        _renew(store, saved, body)
-        people = body.get("data") or []
-        if len(people) != 1 or people[0].get("patientId") != saved.get("patient_id"):
-            raise LibreRefused(FOLLOWS_OTHER)
-        graph = _get(client, saved, f"/llu/connections/{saved['patient_id']}/graph")
-        _renew(store, saved, graph)
+    try:
+        with _client(transport) as client:
+            body = _get(client, saved, "/llu/connections")
+            _renew(store, saved, body)
+            people = body.get("data") or []
+            if len(people) != 1 or people[0].get("patientId") != saved.get("patient_id"):
+                raise LibreRefused(FOLLOWS_OTHER)
+            graph = _get(client, saved, f"/llu/connections/{saved['patient_id']}/graph")
+            _renew(store, saved, graph)
+    except LibreRefused:
+        # Stop asking Abbott (sync_libre skips a refused ticket) until the person signs in again, so a
+        # dead ticket is not retried 288 times a day and someone else's readings are not fetched.
+        store.save(TOKEN_NAME, {**saved, "refused": True})
+        raise
     points = list((graph.get("data") or {}).get("graphData") or [])
     if people[0].get("glucoseMeasurement"):
         points.append(people[0]["glucoseMeasurement"])

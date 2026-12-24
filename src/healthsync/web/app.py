@@ -973,7 +973,8 @@ def create_app() -> Flask:
             if request.form.get("action") == "disconnect":
                 flash(conn.libre_disconnect())
             else:
-                flash(conn.libre_start(request.form.get("email", ""), request.form.get("password", "")))
+                ip = client_ip(request.headers.get("X-Forwarded-For"), request.remote_addr)
+                flash(conn.libre_start(request.form.get("email", ""), request.form.get("password", ""), ip))
         except libre.LoginError as exc:
             flash(str(exc), "err")
         return redirect(url_for("connections") + "#libre")

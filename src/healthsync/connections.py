@@ -150,11 +150,24 @@ def garmin_bp_disconnect() -> str:
 # ---------------------------------------------------------------- FreeStyle Libre
 
 
-def libre_start(email: str, password: str) -> str:
-    """Sign in to LibreLinkUp and start the first sync. Raises libre.LoginError."""
-    from healthsync.collectors import libre
+LIBRE_TOO_MANY = "Too many LibreLinkUp sign-ins that failed. Wait 15 minutes and try again."
 
-    libre.start_login(email, password, user_token_store())
+
+def libre_start(email: str, password: str, ip: str = "") -> str:
+    """Sign in to LibreLinkUp and start the first sync. Raises libre.LoginError. Failed tries are limited
+    per account and per address (security.throttle), so the server cannot be used to guess LibreLinkUp
+    passwords, which could get its address blocked by Abbott for everyone."""
+    from healthsync.collectors import libre
+    from healthsync.security import throttle
+
+    who = f"libre-u{tenancy.require_user_id()}"
+    if throttle.blocked(who, ip):
+        raise libre.LoginError(LIBRE_TOO_MANY)
+    try:
+        libre.start_login(email, password, user_token_store())
+    except libre.LoginError:
+        throttle.fail(who, ip)
+        raise
     clear_error("libre")
     jobs.start_first_sync("libre")
     return LIBRE_CONNECTED

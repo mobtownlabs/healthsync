@@ -229,3 +229,60 @@ def test_instructions_name_libre():
     from healthsync.mcp_server.app import instructions
 
     assert "FreeStyle Libre" in instructions()
+
+
+def test_marks_refused_ticket(abbott):
+    """Review I3: a refused ticket is marked so the timer leaves it alone."""
+    _login(abbott)
+    abbott.status_for["/llu/connections"] = 401
+    with pytest.raises(libre.LibreRefused):
+        _sync(abbott)
+    assert user_token_store().load(libre.TOKEN_NAME)["refused"] is True
+
+
+def test_race_with_another_sync_is_harmless(abbott, monkeypatch):
+    """Review I2: the first sync and the timer can both insert the same reading."""
+    abbott.graph = [_point(8, 0)]
+    _login(abbott)
+    _sync(abbott)
+    monkeypatch.setattr(libre, "_spaced", lambda session, rows: rows)  # as if the other run had not committed yet
+    from healthsync.db import dedupe
+
+    monkeypatch.setattr(dedupe, "glucose_rivals", lambda index, r: (False, []))
+    _sync(abbott)
+    assert len(_rows()) == 1
+
+
+@pytest.mark.parametrize("status", [500, 503])
+def test_server_error_is_busy_not_refused(abbott, status):
+    """Review M2: an Abbott outage is amber and retried, not a request to sign in again."""
+    _login(abbott)
+    abbott.status_for["/llu/connections"] = status
+    with pytest.raises(libre.LibreBusy):
+        _sync(abbott)
+
+
+def test_odd_answer_is_busy(abbott, monkeypatch):
+    """Review M6: a body that is not a JSON object is treated as a passing problem."""
+    _login(abbott)
+    real = abbott.__call__
+
+    def odd(request):
+        if request.url.path == "/llu/connections":
+            return httpx.Response(200, text="<html>maintenance</html>")
+        return real(request)
+
+    with pytest.raises(libre.LibreBusy):
+        with session_scope() as s:
+            libre.sync(s, user_token_store(), transport=httpx.MockTransport(odd))
+
+
+def test_network_error_is_busy(abbott):
+    _login(abbott)
+
+    def down(request):
+        raise httpx.ConnectError("down")
+
+    with pytest.raises(libre.LibreBusy):
+        with session_scope() as s:
+            libre.sync(s, user_token_store(), transport=httpx.MockTransport(down))

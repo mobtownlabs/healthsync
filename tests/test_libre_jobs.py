@@ -117,3 +117,64 @@ def test_unconnected_libre_does_not_dim_the_summary(db, monkeypatch):
     with session_scope() as s:
         o = connections.overview(s)
     assert o["connected"]["libre"] is False and o["summary"] == "ok"
+
+
+def test_token_store_failure_does_not_stop_the_next_user(calls, monkeypatch):
+    """Review I1: the token read can fail (SSM throttled); the next user still syncs."""
+    from healthsync import tenancy
+
+    _add_users()
+    real = jobs.user_token_store
+
+    def flaky():
+        if tenancy.require_user_id() == 2:
+            raise RuntimeError("throttled")
+        return real()
+
+    monkeypatch.setattr(jobs, "user_token_store", flaky)
+    jobs.sync_libre()
+    assert calls == ["t3"]
+
+
+def test_refused_ticket_is_not_polled_again(db, monkeypatch):
+    """Review I3: after Abbott refuses the ticket, the timer stops calling Abbott until a new sign-in."""
+    user_token_store().save(libre.TOKEN_NAME, {"token": "t1", "patient_id": "p", "account_id": "a"})
+    seen = []
+
+    def refuse(session, store, transport=None):  # what libre.sync does on a refusal (test_marks_refused_ticket)
+        seen.append(1)
+        store.save(libre.TOKEN_NAME, {**store.load(libre.TOKEN_NAME), "refused": True})
+        raise libre.LibreRefused(libre.SIGN_IN_AGAIN)
+
+    monkeypatch.setattr(libre, "sync", refuse)
+    jobs.sync_libre()
+    jobs.sync_libre()
+    assert seen == [1]
+    from healthsync import connections
+    assert connections.connected_sources({})["libre"] is True  # the card still shows red with the sign-in form
+
+
+def test_fix_hint_for_libre(db):
+    assert queries.FIX_HINTS["libre"] == "Sign in to LibreLinkUp again on the Connections page."
+
+
+def test_libre_sign_in_is_throttled(db, monkeypatch):
+    """Review I4: wrong LibreLinkUp passwords are limited per account and per address."""
+    from healthsync import connections
+    from healthsync.security import throttle
+
+    throttle.reset()
+    tries = []
+
+    def wrong(email, password, store, transport=None):
+        tries.append(1)
+        raise libre.LoginError(libre.WRONG_PASSWORD)
+
+    monkeypatch.setattr(libre, "start_login", wrong)
+    for _ in range(5):
+        with pytest.raises(libre.LoginError, match="did not accept"):
+            connections.libre_start("a@example.com", "x", ip="203.0.113.9")
+    with pytest.raises(libre.LoginError, match="Too many"):
+        connections.libre_start("a@example.com", "x", ip="203.0.113.9")
+    assert len(tries) == 5
+    throttle.reset()

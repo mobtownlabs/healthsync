@@ -929,6 +929,7 @@ FIX_HINTS = {
     "garmin": "Check the Garmin key on the Connections page; keys expire after at most a year.",
     "strava": "Reconnect Strava on the Connections page.",
     "garmin_bp": "Garmin's sign-in may have expired or changed. Sign in again on the Connections page.",
+    "libre": "Sign in to LibreLinkUp again on the Connections page.",
     "apple_health": PHONE_HINT,
     "health_connect": PHONE_HINT,
 }

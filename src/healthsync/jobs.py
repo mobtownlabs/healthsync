@@ -160,9 +160,10 @@ def sync_libre() -> dict:
         if user.dormant:
             continue
         with as_user(user.id):
-            if not (user_token_store().load(libre.TOKEN_NAME) or {}).get("token"):
-                continue
             try:
+                saved = user_token_store().load(libre.TOKEN_NAME) or {}
+                if not saved.get("token") or libre.refused(saved):
+                    continue  # not connected, or waiting for the person to sign in again
                 results[user.id] = sync_source("libre")
             except Exception as exc:  # sync_source records its own failures; this catches anything else
                 log.exception("libre sync for user %s failed", user.id)

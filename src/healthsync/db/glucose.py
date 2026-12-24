@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, select
 
 from healthsync.db import dedupe
 from healthsync.db.models import GlucoseReading
@@ -46,8 +46,10 @@ def store_readings(session, readings: list[dict]) -> tuple[int, int]:
     for i in range(0, len(drop), 500):
         session.execute(delete(GlucoseReading).where(GlucoseReading.id.in_(drop[i : i + 500])))
     if new:
-        from healthsync.tenancy import owned
+        from healthsync.db.upsert import insert_ignore
 
-        session.execute(insert(GlucoseReading), owned(new))
+        # Another run (the first sync after connecting, and the timer) may have stored the same reading
+        # since it was read above; the unique key then skips it instead of failing the whole sync.
+        insert_ignore(session, GlucoseReading, new)
     return len(new), len(drop)
 
