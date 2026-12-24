@@ -225,7 +225,7 @@ See [Sending phone health data](#sending-phone-health-data) below for the payloa
 
 | Method and path | What it does |
 |---|---|
-| `GET /connections` | Oura, Garmin, Garmin blood pressure, Strava when `strava_available` is true, and Apple Health or Health Connect once the app has sent data, with lights, and whether Claude is connected |
+| `GET /connections` | Oura, Garmin, Garmin blood pressure, FreeStyle Libre, Strava when `strava_available` is true, and Apple Health or Health Connect once the app has sent data, with lights, and whether Claude is connected |
 | `POST /connections/oura/start` | A URL to open in an in-app browser to connect Oura |
 | `POST /connections/oura/finish` | Finish connecting Oura with the `code` and `state` the app received |
 | `POST /connections/strava/start` | A URL to open in an in-app browser to connect Strava. 403 unless `strava_available` |
@@ -236,6 +236,8 @@ See [Sending phone health data](#sending-phone-health-data) below for the payloa
 | `POST /connections/garmin-bp/code` | Finish with the one-time code Garmin sent |
 | `POST /connections/garmin-bp/cancel` | Cancel a sign-in waiting for its code |
 | `DELETE /connections/garmin-bp` | Sign out of Garmin Connect |
+| `POST /connections/libre/start` | Connect FreeStyle Libre with a LibreLinkUp `email` and `password`. The password goes to Abbott once and is never stored. 400 `libre_login_failed` with a message to show |
+| `DELETE /connections/libre` | Disconnect FreeStyle Libre. Readings already stored stay |
 
 Connecting Oura from the app takes three steps, so only the person who started it can finish it.
 
@@ -246,6 +248,8 @@ Connecting Oura from the app takes three steps, so only the person who started i
 So a link passed to someone else cannot connect their Oura account to the starter's account. The scheme is the app's own, taken from the first custom-scheme entry in `APP_ALLOWED_REDIRECTS`. The website's Connections page keeps its own flow, finished by the signed-in browser.
 
 Strava works the same way, returning to `healthsync://strava/callback`. `strava_available` in `GET /connections` is false until the server has a Strava client id, and then true only for owners and admins until the server setting `STRAVA_OPEN` is turned on. While it is false, `connected` has no `strava` entry unless the person has a Strava token (then it is present, so they can disconnect), and `start` and `finish` answer 403. `DELETE` always works for a token holder, even when Strava is not available. If Strava refuses the code (the person said no, or this Strava app is at its limit of connected athletes), `finish` answers 400 `invalid_state` with the message `Strava did not connect. Try again, or check that this Strava app may connect more athletes.` The website shows the same message on the Connections page. Disconnecting deletes the token and every Strava workout of the account, even when Strava cannot be told.
+
+FreeStyle Libre signs in to LibreLinkUp, Abbott's app for caregivers, through an API Abbott has not published. The LibreLinkUp account must follow exactly one person, checked at sign-in and on every sync. The server then pulls every 5 minutes (LibreLinkUp keeps only the last 12 hours), and its light turns amber after an hour without a successful sync.
 
 ### Admin (owners and admins)
 

@@ -102,3 +102,18 @@ def test_sync_all_leaves_libre_out(calls):
     user_token_store().save(libre.TOKEN_NAME, {"token": "t1"})
     jobs.sync_user()
     assert calls == []
+
+
+def test_unconnected_libre_does_not_dim_the_summary(db, monkeypatch):
+    from healthsync import connections
+
+    store = user_token_store()
+    store.save("oura", {"access_token": "a"})
+    store.save(connections.GARMIN_KEY_NAME, {"key": "k"})
+    store.save("garmin_connect", {"tokens": "t"})
+    monkeypatch.setattr(connections, "strava_available", lambda: False)
+    monkeypatch.setattr(queries, "connection_health",
+                        lambda status, connected, now=None: {"level": "ok" if connected else "off", "label": ""})
+    with session_scope() as s:
+        o = connections.overview(s)
+    assert o["connected"]["libre"] is False and o["summary"] == "ok"

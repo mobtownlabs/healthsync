@@ -1,4 +1,4 @@
-"""Connections to Oura and Garmin: their status lights and the steps to connect each one. Apple
+"""Connections to Oura, Garmin and FreeStyle Libre: their status lights and the steps to connect each one. Apple
 Health and Health Connect are listed with their lights once the healthsync app has sent data.
 
 The web Connections page and /api/v1/connections both call these, so the two never drift apart.
@@ -25,6 +25,13 @@ GARMIN_KEY_SAVED = ("Garmin key saved. It is stored encrypted and never shown ag
 GARMIN_BP_SIGNED_IN = "Signed in to Garmin Connect. Blood pressure readings arrive with the next sync."
 GARMIN_BP_NEEDS_CODE = "Garmin sent you a one-time code. Enter it to finish signing in."
 GARMIN_BP_SIGNED_OUT = "Signed out of Garmin Connect. Blood pressure stops syncing until you sign in again."
+# Sources most people never connect. Unconnected, they stay out of the overall light.
+OPTIONAL = ("strava", "libre")
+LIBRE_CONNECTED = "Libre connected. Readings from the last 12 hours are coming in now, then every 5 minutes."
+LIBRE_DISCONNECTED = "Libre disconnected. Readings already in healthsync stay."
+LIBRE_GUIDE = ("In the Libre app, open Connected Apps, then LibreLinkUp, and add yourself with the email of a "
+               "LibreLinkUp account. Accept the invite in the LibreLinkUp app. Then sign in here with that LibreLinkUp "
+               "account. healthsync passes the password to Abbott once and never stores it.")
 OURA_CONNECTED = ("Oura connected. Your last 90 days are syncing now, which takes a few minutes. After that, new "
                   "data comes in twice a day.")
 STRAVA_CONNECTED = "Strava connected. The first sync pulls your last 90 days."
@@ -44,8 +51,8 @@ def overview(session) -> dict:
     strava_ok = strava_available()
     connected = connected_sources(status, strava_ok)
     health = {src: queries.connection_health(status.get(src), connected[src]) for src in connected}
-    # A Strava that was never connected is an option, not a fault, so it stays out of the overall light.
-    lights = [h["level"] for src, h in health.items() if src != "strava" or connected["strava"]]
+    # A Strava or Libre that was never connected is an option, not a fault, so it stays out of the overall light.
+    lights = [h["level"] for src, h in health.items() if src not in OPTIONAL or connected[src]]
     summary = "ok" if all(level == "ok" for level in lights) else ("error" if "error" in lights else "stale")
     return {
         "status": status,
@@ -73,6 +80,7 @@ def connected_sources(status: dict, strava_ok: bool | None = None) -> dict[str, 
         "oura": bool(store.load("oura")),
         "garmin": bool((store.load(GARMIN_KEY_NAME) or {}).get("key")),
         "garmin_bp": bool((store.load(garmin_bp.TOKEN_NAME) or {}).get("tokens")),
+        "libre": bool((store.load("libre") or {}).get("token")),
     }
     strava_token = store.load("strava")
     # A person with a Strava token always sees it, so they can always disconnect and delete their data.
@@ -137,6 +145,26 @@ def garmin_bp_disconnect() -> str:
 
     user_token_store().save(garmin_bp.TOKEN_NAME, {})
     return GARMIN_BP_SIGNED_OUT
+
+
+# ---------------------------------------------------------------- FreeStyle Libre
+
+
+def libre_start(email: str, password: str) -> str:
+    """Sign in to LibreLinkUp and start the first sync. Raises libre.LoginError."""
+    from healthsync.collectors import libre
+
+    libre.start_login(email, password, user_token_store())
+    clear_error("libre")
+    jobs.start_first_sync("libre")
+    return LIBRE_CONNECTED
+
+
+def libre_disconnect() -> str:
+    from healthsync.collectors import libre
+
+    user_token_store().save(libre.TOKEN_NAME, {})
+    return LIBRE_DISCONNECTED
 
 
 # ---------------------------------------------------------------- Oura

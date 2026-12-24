@@ -962,6 +962,11 @@ class GarminLogin(Strict):
     password: str = Field(description="Passed to Garmin and never stored")
 
 
+class LibreLogin(Strict):
+    email: str
+    password: str = Field(description="Passed to Abbott once to sign in, and never stored")
+
+
 class GarminLoginResult(BaseModel):
     status: Literal["ok", "needs_code"]
     message: str
@@ -1736,6 +1741,24 @@ def garmin_bp_cancel(uid, session):
 @endpoint("DELETE", "/connections/garmin-bp", summary="Sign out of Garmin Connect", tag="Connections", response=Message)
 def garmin_bp_disconnect(uid, session):
     return {"message": connections.garmin_bp_disconnect()}
+
+
+@endpoint("POST", "/connections/libre/start", summary="Connect FreeStyle Libre with a LibreLinkUp account", tag="Connections",
+          body=LibreLogin, response=Message)
+def libre_start(uid, session, body: LibreLogin):
+    """The LibreLinkUp account must follow exactly one person, the one signing in. The first sync starts at once."""
+    from healthsync.collectors import libre
+
+    try:
+        return {"message": connections.libre_start(body.email, body.password)}
+    except libre.LoginError as exc:
+        raise ApiError(400, "libre_login_failed", str(exc)) from None
+
+
+@endpoint("DELETE", "/connections/libre", summary="Disconnect FreeStyle Libre", tag="Connections", response=Message)
+def libre_disconnect(uid, session):
+    """Readings already stored stay."""
+    return {"message": connections.libre_disconnect()}
 
 
 # ---------------------------------------------------------------- admin

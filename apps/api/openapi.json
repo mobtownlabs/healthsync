@@ -4417,6 +4417,104 @@
         }
       }
     },
+    "/api/v1/connections/libre/start": {
+      "post": {
+        "operationId": "libre_start",
+        "summary": "Connect FreeStyle Libre with a LibreLinkUp account",
+        "tags": [
+          "Connections"
+        ],
+        "description": "The LibreLinkUp account must follow exactly one person, the one signing in. The first sync starts at once.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibreLogin"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid; message says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connections/libre": {
+      "delete": {
+        "operationId": "libre_disconnect",
+        "summary": "Disconnect FreeStyle Libre",
+        "tags": [
+          "Connections"
+        ],
+        "description": "Readings already stored stay.",
+        "security": [
+          {
+            "oauth2": [
+              "health"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired or wrong access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/users": {
       "get": {
         "operationId": "admin_users",
@@ -8106,6 +8204,26 @@
           "copyright"
         ],
         "title": "LegalText",
+        "type": "object"
+      },
+      "LibreLogin": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "description": "Passed to Abbott once to sign in, and never stored",
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "LibreLogin",
         "type": "object"
       },
       "Light": {
