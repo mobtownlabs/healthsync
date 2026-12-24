@@ -11,7 +11,7 @@ from datetime import datetime
 
 from sqlalchemy import select
 
-from healthsync import queries, tenancy
+from healthsync import assistants, jobs, queries, tenancy
 from healthsync.config import get_settings
 from healthsync.tenancy import user_token_store
 
@@ -20,11 +20,13 @@ OURA_STATE_KIND = "oura_state"
 OURA_STATE_TTL = 900
 STRAVA_STATE_KIND = "strava_state"
 
-GARMIN_KEY_SAVED = "Garmin key saved. It is stored encrypted and never shown again."
+GARMIN_KEY_SAVED = ("Garmin key saved. It is stored encrypted and never shown again. Your last 90 days are "
+                    "syncing now, which takes a few minutes.")
 GARMIN_BP_SIGNED_IN = "Signed in to Garmin Connect. Blood pressure readings arrive with the next sync."
 GARMIN_BP_NEEDS_CODE = "Garmin sent you a one-time code. Enter it to finish signing in."
 GARMIN_BP_SIGNED_OUT = "Signed out of Garmin Connect. Blood pressure stops syncing until you sign in again."
-OURA_CONNECTED = "Oura connected. The first sync runs on the next timer, or run a backfill."
+OURA_CONNECTED = ("Oura connected. Your last 90 days are syncing now, which takes a few minutes. After that, new "
+                  "data comes in twice a day.")
 STRAVA_CONNECTED = "Strava connected. The first sync pulls your last 90 days."
 STRAVA_DISCONNECTED = "Strava disconnected. Its workouts were removed from healthsync."
 STRAVA_REFUSED = "Strava did not connect. Try again, or check that this Strava app may connect more athletes."
@@ -54,6 +56,7 @@ def overview(session) -> dict:
         "garmin_key_saved": (key.get("saved_at") or "")[:10] or None,
         "garmin_bp_code_pending": garmin_bp.pending_login(store),
         "claude": queries.claude_connection(session, tenancy.require_user_id()),
+        "assistant_guides": assistants.guides(),
         "next_sync": timefmt.next_sync(),
         "mcp_url": get_settings().public_url.rstrip("/") + "/mcp",
     }
@@ -97,6 +100,7 @@ def save_garmin_key(key: str) -> str:
     store.save(GARMIN_KEY_NAME, {"key": key, "saved_at": datetime.now().isoformat()})
     store.save("garmin_token", {})
     clear_error("garmin")
+    jobs.start_first_sync("garmin")
     return GARMIN_KEY_SAVED
 
 
@@ -203,6 +207,8 @@ def oura_finish(code: str) -> str:
     from healthsync.collectors import oura
 
     oura.exchange_code(code, user_token_store())
+    clear_error("oura")
+    jobs.start_first_sync("oura")
     return OURA_CONNECTED
 
 

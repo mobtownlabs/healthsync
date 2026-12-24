@@ -25,7 +25,7 @@ healthsync pulls data from the devices and services you already use into a Postg
 
 - **Charts** for glucose, meals, body and fitness, and labs, with healthy ranges from the ADA, AHA and ACC, NCEP, KDIGO, the Endocrine Society, NIH, WHO, CDC and published CGM studies. Ranges are personalised by age, sex and height, and each links to its source.
 - **Meal analysis.** Claude groups meal descriptions into foods and estimates calories and macronutrients, so you can see which foods raise glucose most and how eating changes week to week.
-- **A Claude connector** with about twenty tools. Ask "which meals raised my glucose most this month?" or "get me ready for my endocrinology appointment", or have Claude import lab results and log doses.
+- **A connector for Claude, ChatGPT, Gemini, Grok and Meta Muse** (any MCP client) with about twenty tools. Ask "which meals raised my glucose most this month?" or "get me ready for my endocrinology appointment", or have Claude import lab results and log doses.
 - **Status at a glance.** Each connection shows a green, amber or red light, with the fix when something breaks.
 
 ![Weekly meal trends](docs/images/charts-meal-trends.png)

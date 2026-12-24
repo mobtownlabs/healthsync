@@ -5,7 +5,7 @@ nav_order: 11
 
 # Privacy Policy
 
-Effective December 23, 2026. Version 2026-12-23.1.
+Effective December 23, 2026. Version 2026-12-23.2.
 
 <!-- Generated from src/healthsync/legal.py by `python -m healthsync.legal --write-docs`. Edit that file, not this one. -->
 
@@ -23,11 +23,11 @@ Account details. Your email, name, password (stored only as a scrypt hash), time
 
 Health data from the services you connect. From Oura and Garmin, for example sleep, readiness, activity, workouts, heart rate, heart rate variability, blood oxygen, VO2 max, weight, body composition and blood pressure. We keep both the records each service returns and the tables built from them.
 
-Health data you upload or enter. Dexcom Clarity exports (glucose readings, meals and events), lab results, medication doses, blood pressure readings, the visit details, questions, symptoms, goals and lab requests you add to a visit report, and anything you or Claude add through the connector. The uploaded files themselves are kept too.
+Health data you upload or enter. Dexcom Clarity exports (glucose readings, meals and events), lab results, medication doses, blood pressure readings, the visit details, questions, symptoms, goals and lab requests you add to a visit report, and anything you or an AI assistant add through the connector. The uploaded files themselves are kept too.
 
 Data the Service works out from yours, such as food tags, food groups and estimated nutrition for your meals.
 
-Connection credentials. Sign-in tokens for Oura, your Garmin API key and the tokens it is exchanged for, your Garmin Connect session if you connect blood pressure, and Claude connector sign-ins (stored only as hashes). Your Garmin password is passed to Garmin to sign in and is never stored.
+Connection credentials. Sign-in tokens for Oura, your Garmin API key and the tokens it is exchanged for, your Garmin Connect session if you connect blood pressure, and AI assistant connector sign-ins (stored only as hashes). Your Garmin password is passed to Garmin to sign in and is never stored.
 
 Logs. Like most websites, the servers record the network address, time, requested page and browser details of requests, and the results and errors of each sync. Failed sign-in attempts are counted by email and network address to slow down password guessing.
 
@@ -37,7 +37,7 @@ Meal help. For each request to describe a photo, read a sentence, or estimate or
 
 ## How we use it
 
-We use your data only to provide the Service to you. That means storing it, syncing it, showing it in charts, answering Claude when you use the connector, grouping your meals into foods, sending sign-up codes, invite and password reset emails, and keeping the Service running, secure and fixed.
+We use your data only to provide the Service to you. That means storing it, syncing it, showing it in charts, answering the AI assistants you connect, grouping your meals into foods, sending sign-up codes, invite and password reset emails, and keeping the Service running, secure and fixed.
 
 We do not sell or rent your data, share it for advertising, show ads, or build marketing profiles. GMS does not use your data to train AI models. People who run the Service for GMS can technically reach the database, and they look at personal data only when it is needed to operate, fix or secure the Service, or when the law requires it.
 
@@ -49,7 +49,7 @@ Your data is handled by these services:
 
 - Amazon Web Services, in the United States. The database is on an AWS server with an encrypted disk. Uploaded files and nightly database backups are in a private, encrypted S3 bucket. Tokens and API keys are stored as encrypted SSM SecureString parameters, kept separately for each account. Sign-up codes, invites, password reset links and sign-in notices are emailed through Amazon SES and carry only the code, the link or the notice.
 - Anthropic, under our agreement with it. Meal descriptions, and any carb count you logged with a meal, are sent to group meals into foods and estimate nutrition. No dates, glucose readings, names or other data go with them. If you choose to have a meal described from a photo, the photo is sent too, after its location and other metadata are removed. Anything visible in the photo is part of what is sent. The Service does not store the photo, and it keeps the description only if you save the meal. Our agreement with Anthropic governs how it handles what it receives. If what you type or say for a meal in the app names a time or several meals, those words are sent as you wrote them, so that the meals and times can be filled in for you to check.
-- Claude, when you use the connector. Whatever the healthsync tools return for your questions goes to Claude. That is governed by your Claude account and its data settings.
+- The AI assistants you connect, such as Claude, ChatGPT, Gemini, Grok or Meta Muse, when you use the connector. Whatever the healthsync tools return for your questions goes to that assistant. That is governed by your account with the company that runs it and its data settings.
 - Oura and Garmin. Only the requests needed to fetch your data, signed with your own credentials.
 - GitHub. The code and the documentation site (GitHub Pages) are hosted on GitHub. No health data is stored there. Issues you open on the repository are public.
 - Dexcom data reaches the Service only in the files you export from Clarity and upload yourself.
@@ -62,13 +62,13 @@ Your data is kept for as long as your account exists, unless you delete it soone
 
 On the Profile page you can download everything the Service stores for you, as a zip of spreadsheet files plus your profile.
 
-Also on the Profile page you can delete your account. That removes your rows in every table, your uploaded files (every stored version), your tokens, Claude’s access, and your database views. It cannot be undone. Copies in nightly backups remain for up to 120 days and are then gone.
+Also on the Profile page you can delete your account. That removes your rows in every table, your uploaded files (every stored version), your tokens, AI assistants’ access, and your database views. It cannot be undone. Copies in nightly backups remain for up to 120 days and are then gone.
 
-Deleting your account does not delete copies held by other services, such as your Claude chats, your Anthropic account, Oura, Garmin or Dexcom. Manage those with each service. You can also remove healthsync’s access in your Oura, Garmin and Claude settings.
+Deleting your account does not delete copies held by other services, such as your chats with AI assistants, your Anthropic account, Oura, Garmin or Dexcom. Manage those with each service. You can also remove healthsync’s access in your Oura, Garmin and AI assistant settings.
 
 ## Security
 
-The Service tries to protect your data. Accounts made on the sign-up page confirm their email first, passwords are hashed, every database query is limited to the signed-in person, the SQL tool Claude can use is read-only and sees only your own rows, forms are protected against forgery, repeated wrong passwords are slowed, and data is encrypted on disk and in transit.
+The Service tries to protect your data. Accounts made on the sign-up page confirm their email first, passwords are hashed, every database query is limited to the signed-in person, the SQL tool AI assistants can use is read-only and sees only your own rows, forms are protected against forgery, repeated wrong passwords are slowed, and data is encrypted on disk and in transit.
 
 These are efforts, not guarantees. No system is perfectly secure, and the Service may be breached, misconfigured or fail. As the Terms of Use explain, GMS does not guarantee the security of your data and is not liable for any breach, unauthorized access, loss or disclosure. If the law requires us to tell you about a breach, we will do so as the law requires.
 

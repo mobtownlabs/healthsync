@@ -157,8 +157,17 @@ const setupCalls = (fetchFn: jest.Mock) =>
   fetchFn.mock.calls.filter(([req]) => new URL((req as Request).url).pathname === '/api/v1/setup');
 
 describe('the walkthrough after a sign-in', () => {
-  it('opens when a step of an account that finished setup is missing', async () => {
-    await mountSignedOut(setupStatus([true, false, true, true]), false);
+  it('stays closed when only optional connections are missing', async () => {
+    // An account that finished setup and connected only this phone's health data, as many will.
+    await mountSignedOut(setupStatus([true, false, true, false]), false);
+    await act(async () => {
+      fireEvent.press(screen.getByText('sign in'));
+    });
+    expect(await screen.findByText('loaded true wanted false')).toBeTruthy();
+  });
+
+  it('opens when this phone has not connected its health data, until it is finished', async () => {
+    await mountSignedOut(setupStatus([true, true, true, true]), true);
     await act(async () => {
       fireEvent.press(screen.getByText('sign in'));
     });
@@ -168,14 +177,6 @@ describe('the walkthrough after a sign-in', () => {
       fireEvent.press(screen.getByText('done'));
     });
     expect(screen.getByText('loaded true wanted false')).toBeTruthy();
-  });
-
-  it('opens when this phone has not connected its health data', async () => {
-    await mountSignedOut(setupStatus([true, true, true, true]), true);
-    await act(async () => {
-      fireEvent.press(screen.getByText('sign in'));
-    });
-    expect(await screen.findByText('loaded true wanted true')).toBeTruthy();
   });
 
   it('stays closed when every step is done', async () => {

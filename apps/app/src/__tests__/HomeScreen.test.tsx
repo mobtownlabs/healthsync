@@ -404,8 +404,8 @@ describe('HomeScreen', () => {
       expect(JSON.stringify(recent.children![3])).toContain('recent-glucose');
     });
 
-    it('skips the phone item off Android, and counts out of 3', async () => {
-      Platform.OS = 'ios';
+    it('skips the phone item on the web, and counts out of 3', async () => {
+      Platform.OS = 'web';
       setupStatus = {
         ...SETUP,
         items: SETUP.items.map((i) =>
@@ -416,6 +416,16 @@ describe('HomeScreen', () => {
       expect(await screen.findByText('Finish setting up, 2 of 3 done')).toBeTruthy();
       // The phone item is open but not shown, so the first open one is Claude.
       expect(screen.getByText('Next, Add healthsync to Claude')).toBeTruthy();
+    });
+
+    it('counts Apple Health on an iPhone', async () => {
+      Platform.OS = 'ios';
+      setupStatus = {
+        ...SETUP,
+        items: SETUP.items.map((i) => ({ ...i, done: i.key === 'phone' || i.key === 'profile' })),
+      };
+      await renderHome(DASHBOARD);
+      expect(await screen.findByText('Finish setting up, 2 of 4 done')).toBeTruthy();
     });
 
     it('stays with an error when Hide fails', async () => {
@@ -463,7 +473,7 @@ describe('HomeScreen', () => {
     });
 
     it('is absent when every shown item is done', async () => {
-      Platform.OS = 'ios';
+      Platform.OS = 'web';
       setupStatus = {
         ...SETUP,
         items: SETUP.items.map((i) => ({ ...i, done: i.key !== 'phone' })),

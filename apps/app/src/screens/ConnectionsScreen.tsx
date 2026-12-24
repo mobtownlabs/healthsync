@@ -1,14 +1,12 @@
-import { StyleSheet, View } from 'react-native';
-
 import { unwrap } from '@/api/client';
 import { useApi } from '@/api/useApi';
 import { useAuth } from '@/auth/AuthProvider';
 import { GarminBpCard, GarminCard, OuraCard, StravaCard } from '@/components/connections';
-import { AppText, Card, ErrorBanner, Screen, StatusLight } from '@/components/ui';
+import { AssistantsCard } from '@/components/AssistantsCard';
+import { AppText, ErrorBanner, Screen } from '@/components/ui';
 import { syncHealthConnect } from '@/health/service';
 import { formatDateTime } from '@/lib/format';
 import { HealthConnectCard } from '@/screens/HealthConnectCard';
-import { space } from '@/theme';
 
 export default function ConnectionsScreen() {
   const { api } = useAuth();
@@ -36,23 +34,7 @@ export default function ConnectionsScreen() {
           <GarminCard data={data} api={api} onChange={reload} />
           <GarminBpCard data={data} api={api} onChange={reload} />
           <HealthConnectCard data={data} onChange={reload} />
-          <Card>
-            <View style={styles.head}>
-              <AppText variant="subheading">Claude</AppText>
-              <StatusLight
-                level={data.claude.connected ? 'ok' : 'off'}
-                label={data.claude.connected ? 'Connected' : 'Not connected'}
-                prefix="Claude"
-              />
-            </View>
-            <AppText variant="small" tone="secondary">
-              Add this address as a custom connector in Claude, then sign in with your healthsync
-              email and password.
-            </AppText>
-            <AppText selectable variant="small">
-              {data.mcp_url}
-            </AppText>
-          </Card>
+          <AssistantsCard data={data} />
           <AppText variant="caption" tone="secondary">
             Next sync {formatDateTime(data.next_sync)}.
           </AppText>
@@ -61,13 +43,3 @@ export default function ConnectionsScreen() {
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  head: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: space.sm,
-  },
-});

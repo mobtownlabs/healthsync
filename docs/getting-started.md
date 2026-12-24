@@ -46,7 +46,7 @@ Open **Connections**. Each source has a card with a status light.
 - **Garmin.** In Garmin Connect on the web, open Settings, then Personal API Key, create a key and paste it into the card. Keys last up to a year.
 - **Garmin blood pressure.** Garmin's official API does not share blood pressure, so this card signs in to Garmin Connect directly. Enter your Garmin email and password; if Garmin sends you a code, a box appears for it. Your password goes to Garmin and is never saved.
 
-The first sync runs at the next scheduled time (twice a day). Older history can be loaded by whoever runs the server.
+Connecting Oura or saving a Garmin key starts the first sync right away. It loads your last 90 days, which takes a few minutes, and after that new data comes in twice a day. Older history can be loaded by whoever runs the server.
 
 ## 4. Upload your glucose data
 
@@ -59,11 +59,17 @@ Uploading the same file again is harmless; nothing is stored twice. After a meal
 
 You can also log meals in healthsync itself, on the **Meals** tab of the Charts page, in the app or by telling Claude what you ate. A meal you log in both places is kept as one.
 
-## 5. Add healthsync to Claude
+## 5. Add healthsync to your AI assistant
 
-In Claude, open Settings, then Connectors, choose **Add custom connector**, and paste the connector address from the Claude card on your Connections page (it ends in `/mcp`). Claude opens a healthsync sign-in page; sign in with your healthsync email and password.
+healthsync is an MCP server, so it works with Claude, ChatGPT, Gemini, Grok, Meta Muse and other AI assistants that support MCP connectors. You can connect more than one. Copy the connector address from the **AI assistants** card on your Connections page (it ends in `/mcp`), then add it to your assistant.
 
-The connector works in claude.ai, the Claude apps and Claude Code. See [Using Claude with healthsync](using-claude.html) for what to ask.
+- **Claude.** Open Settings, then Connectors, choose **Add custom connector**, name it healthsync and paste the address. It works in claude.ai, the Claude apps, Claude Code and Claude Duet.
+- **ChatGPT.** On the web, open Settings, then Apps and Connectors. If there is no **Create** button, turn on Developer mode under Advanced settings. Choose **Create**, name it healthsync, paste the address and pick OAuth. Custom connectors need a paid ChatGPT plan.
+- **Gemini.** On gemini.google.com, open Settings, then Connectors, add a custom connector and paste the address.
+- **Grok.** On grok.com, open Connectors, choose **New Connector**, then **Custom**, and paste the address.
+- **Meta Muse.** Open Settings, then Connectors, and choose **Add custom connector**. If there is no place for the address, ask Muse in a chat to add a custom connector with it.
+
+Each assistant then opens a healthsync sign-in page that names it. Sign in with your healthsync email and password. The same steps are in the app's setup walkthrough and on the Connections page. See [Using Claude with healthsync](using-claude.html) for what to ask; the same questions work in the other assistants.
 
 ## Lab results
 

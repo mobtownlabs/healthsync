@@ -1,4 +1,3 @@
-import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -7,7 +6,9 @@ import { unwrap } from '@/api/client';
 import type { Me, ProfilePatch, SetupUpdate } from '@/api/types';
 import { errorMessage, useApi } from '@/api/useApi';
 import { useAuth } from '@/auth/AuthProvider';
+import { AssistantsCard } from '@/components/AssistantsCard';
 import { GarminCard, OuraCard, StravaCard } from '@/components/connections';
+import { HeightField } from '@/components/HeightField';
 import { TimezonePicker } from '@/components/TimezonePicker';
 import {
   AppText,
@@ -17,12 +18,12 @@ import {
   ErrorBanner,
   FeedbackBanner,
   Screen,
-  StatusLight,
   TextField,
   type Feedback,
   useScrollToTop,
 } from '@/components/ui';
 import { phoneHealth } from '@/health/service';
+import { cmToFeetInches, feetInchesToCm, HEIGHT_ERROR } from '@/lib/height';
 import { useIncomingFile } from '@/lib/incomingFile';
 import { HealthConnectCard } from '@/screens/HealthConnectCard';
 import { space } from '@/theme';
@@ -130,7 +131,7 @@ export default function SetupScreen() {
           <AppText variant="title">Welcome to healthsync</AppText>
           <AppText>
             healthsync brings your glucose, sleep, activity and meals together, and lets you ask
-            Claude about them. Setup takes about two minutes.
+            Claude, ChatGPT or another AI assistant about them. Setup takes about two minutes.
           </AppText>
           <View style={styles.row}>
             <Button title="Next" onPress={next} disabled={finishing} />
@@ -182,7 +183,7 @@ function AboutYou({
   const { api } = useAuth();
   const [sex, setSex] = useState(me.sex as '' | 'female' | 'male');
   const [birthDate, setBirthDate] = useState(me.birth_date);
-  const [height, setHeight] = useState(me.height_cm ? String(me.height_cm) : '');
+  const [height, setHeight] = useState(() => cmToFeetInches(me.height_cm));
   // A new account starts on UTC. The phone usually knows better.
   const [timezone, setTimezone] = useState(() =>
     me.timezone === 'UTC' || !me.timezone ? phoneTimeZone() || me.timezone : me.timezone,
@@ -192,16 +193,19 @@ function AboutYou({
 
   async function save() {
     setFeedback(null);
-    const heightCm = height.trim() ? Number(height) : 0;
-    if (Number.isNaN(heightCm)) {
-      setFeedback({ ok: false, message: 'Height must be a number of centimetres.' });
+    const heightCm = feetInchesToCm(height.feet, height.inches);
+    if (heightCm === null) {
+      setFeedback({ ok: false, message: HEIGHT_ERROR });
       return;
     }
-    // Only what changed, so a field left alone is never cleared.
+    // Only what changed, so a field left alone is never cleared or rounded to the half inch.
+    const saved = cmToFeetInches(me.height_cm);
+    const heightChanged =
+      height.feet.trim() !== saved.feet || height.inches.trim() !== saved.inches;
     const body: Partial<ProfilePatch> = {};
     if (sex !== me.sex) body.sex = sex;
     if (birthDate.trim() !== me.birth_date) body.birth_date = birthDate.trim();
-    if (heightCm !== me.height_cm) body.height_cm = heightCm;
+    if (heightChanged && heightCm !== me.height_cm) body.height_cm = heightCm;
     if (timezone && timezone !== me.timezone) body.timezone = timezone;
     if (!Object.keys(body).length) {
       onNext();
@@ -238,12 +242,7 @@ function AboutYou({
           hint="YYYY-MM-DD"
           autoCapitalize="none"
         />
-        <TextField
-          label="Height in cm"
-          value={height}
-          onChangeText={setHeight}
-          keyboardType="decimal-pad"
-        />
+        <HeightField value={height} onChange={setHeight} />
         <TimezonePicker value={timezone} onChange={setTimezone} />
       </Card>
       <FeedbackBanner value={feedback} />
@@ -293,59 +292,29 @@ function ConnectData({ onNext }: { onNext: () => void }) {
   );
 }
 
-/** How often the Claude light is checked while this step is open. */
+/** How often the assistants light is checked while this step is open. */
 const CLAUDE_POLL_MS = 5000;
 
 function UseInClaude({ onFinish, finishing }: { onFinish: () => void; finishing: boolean }) {
   const { data, error, reload } = useApi((a) => unwrap(a.GET('/api/v1/connections')));
-  const [copied, setCopied] = useState(false);
   const connected = !!data?.claude.connected;
 
-  // The light turns green once Claude signs in, which happens in another app.
+  // The light turns green once an assistant signs in, which happens in another app.
   useEffect(() => {
     if (connected) return;
     const timer = setInterval(() => void reload(), CLAUDE_POLL_MS);
     return () => clearInterval(timer);
   }, [connected, reload]);
 
-  async function copy() {
-    if (!data) return;
-    await Clipboard.setStringAsync(data.mcp_url);
-    setCopied(true);
-  }
-
   return (
     <>
-      <AppText variant="title">Use it in Claude</AppText>
+      <AppText variant="title">Use it with your AI assistant</AppText>
       <AppText tone="secondary">
-        Add healthsync to Claude, then ask about your glucose, sleep and meals in plain words.
+        Add healthsync to the AI assistant you use, then ask about your glucose, sleep and meals in
+        plain words.
       </AppText>
       {error ? <ErrorBanner message={error} onRetry={() => reload()} /> : null}
-      <Card>
-        <View style={styles.head}>
-          <AppText variant="subheading">Claude</AppText>
-          <StatusLight
-            level={connected ? 'ok' : 'off'}
-            label={connected ? 'Connected' : 'Not connected'}
-            prefix="Claude"
-          />
-        </View>
-        {data ? (
-          <>
-            <AppText selectable variant="small">
-              {data.mcp_url}
-            </AppText>
-            <Button
-              title={copied ? 'Copied' : 'Copy address'}
-              variant="secondary"
-              onPress={() => void copy()}
-            />
-          </>
-        ) : null}
-        <AppText variant="small">1. Open Claude&apos;s connector settings.</AppText>
-        <AppText variant="small">2. Add a custom connector with this address.</AppText>
-        <AppText variant="small">3. Sign in with your healthsync email and password.</AppText>
-      </Card>
+      {data ? <AssistantsCard data={data} /> : null}
       <View style={styles.row}>
         <Button title="Finish" onPress={onFinish} loading={finishing} />
         <Button title="Skip" variant="secondary" onPress={onFinish} disabled={finishing} />

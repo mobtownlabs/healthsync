@@ -17,7 +17,7 @@ export function moreItems(isAdmin: boolean): Item[] {
   const items: Item[] = [
     {
       title: 'Connections',
-      detail: 'Oura, Garmin and Claude',
+      detail: 'Oura, Garmin and AI assistants',
       href: '/connections',
       icon: 'link-outline',
     },

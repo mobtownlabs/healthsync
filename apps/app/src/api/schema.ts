@@ -999,7 +999,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Oura, Garmin and Claude connections */
+        /** Oura, Garmin and AI assistant connections */
         get: operations["connections_status"];
         put?: never;
         post?: never;
@@ -1621,6 +1621,15 @@ export interface components {
              */
             api_key: string;
         };
+        /** AssistantGuide */
+        AssistantGuide: {
+            /** Name */
+            name: string;
+            /** Steps */
+            steps: string[];
+            /** Note */
+            note: string;
+        };
         /** AuthConfig */
         AuthConfig: {
             /** Client Id */
@@ -1764,12 +1773,20 @@ export interface components {
             /** Empty Message */
             empty_message: string;
         };
-        /** ClaudeConnection */
+        /**
+         * ClaudeConnection
+         * @description AI assistant sign-ins (Claude, ChatGPT, Gemini, Grok, Meta Muse and others), not only Claude's.
+         */
         ClaudeConnection: {
             /** Connected */
             connected: boolean;
             /** Clients */
             clients: number;
+            /**
+             * Assistants
+             * @description Names of the connected assistants, such as Claude or ChatGPT
+             */
+            assistants: string[];
         };
         /** CodeIn */
         CodeIn: {
@@ -1811,6 +1828,11 @@ export interface components {
              */
             garmin_bp_code_pending: boolean;
             claude: components["schemas"]["ClaudeConnection"];
+            /**
+             * Assistant Guides
+             * @description How to add healthsync to each AI assistant, in order
+             */
+            assistant_guides: components["schemas"]["AssistantGuide"][];
             /** Next Sync */
             next_sync: string;
             /** Mcp Url */

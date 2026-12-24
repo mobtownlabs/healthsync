@@ -53,12 +53,10 @@ class Settings(BaseSettings):
     # scrypt hash of the owner's passphrase, from `healthsync hash-passphrase`. Gates the web UI
     # and the MCP OAuth login. Empty means login is impossible (fail closed).
     owner_passphrase_hash: str = ""
-    # Redirect URIs that MCP clients may register. Anything else is refused at registration.
-    mcp_allowed_redirects: str = (
-        "https://claude.ai/api/mcp/auth_callback,"
-        "https://claude.com/api/mcp/auth_callback,"
-        "http://localhost,http://127.0.0.1"
-    )
+    # Return addresses MCP clients may register besides the known AI assistants' (healthsync.assistants):
+    # exact addresses, plus localhost on any port for apps on the person's computer. Anything else is
+    # refused at registration and logged by host.
+    mcp_allowed_redirects: str = "http://localhost,http://127.0.0.1"
     # Where the healthsync app (client id healthsync-app) may be sent back after sign-in: the app's
     # own scheme, and localhost entries on any port. {PUBLIC_URL}/auth/callback, the app's web build,
     # is always allowed. For Expo Go in development add "exp://", which allows any exp:// address.

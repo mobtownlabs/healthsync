@@ -998,10 +998,11 @@ def connection_health(status: dict | None, connected: bool, now: datetime | None
 
 
 def claude_connection(session: Session, user_id: int) -> dict:
-    """Whether this user has a live Claude connector sign-in, and when it was last renewed."""
+    """Whether this user has a live AI assistant sign-in (Claude, ChatGPT and others), and which assistants."""
     import time
 
-    from healthsync.db.models import OAuthGrant
+    from healthsync import assistants
+    from healthsync.db.models import OAuthClient, OAuthGrant
     from healthsync.mcp_server.oauth import APP_CLIENT_ID
 
     grants = session.scalars(
@@ -1010,7 +1011,12 @@ def claude_connection(session: Session, user_id: int) -> dict:
                                  OAuthGrant.expires_at > time.time())
     ).all()
     mine = [g for g in grants if (g.data or {}).get("user_id") == user_id]
-    return {"connected": bool(mine), "clients": len({g.client_id for g in mine})}
+    ids = {g.client_id for g in mine}
+    names = set()
+    for c in session.scalars(select(OAuthClient).where(OAuthClient.client_id.in_(ids))).all() if ids else []:
+        uris = (c.info or {}).get("redirect_uris") or [""]
+        names.add(assistants.name_for(str(uris[0])))
+    return {"connected": bool(mine), "clients": len(ids), "assistants": sorted(names)}
 
 
 def glucose_freshness(session: Session) -> dict:

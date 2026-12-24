@@ -3896,7 +3896,7 @@
     "/api/v1/connections": {
       "get": {
         "operationId": "connections_status",
-        "summary": "Oura, Garmin and Claude connections",
+        "summary": "Oura, Garmin and AI assistant connections",
         "tags": [
           "Connections"
         ],
@@ -5904,6 +5904,32 @@
         "title": "ApiKeyIn",
         "type": "object"
       },
+      "AssistantGuide": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "steps",
+          "note"
+        ],
+        "title": "AssistantGuide",
+        "type": "object"
+      },
       "AuthConfig": {
         "properties": {
           "client_id": {
@@ -6237,6 +6263,7 @@
         "type": "object"
       },
       "ClaudeConnection": {
+        "description": "AI assistant sign-ins (Claude, ChatGPT, Gemini, Grok, Meta Muse and others), not only Claude's.",
         "properties": {
           "connected": {
             "title": "Connected",
@@ -6245,11 +6272,20 @@
           "clients": {
             "title": "Clients",
             "type": "integer"
+          },
+          "assistants": {
+            "description": "Names of the connected assistants, such as Claude or ChatGPT",
+            "items": {
+              "type": "string"
+            },
+            "title": "Assistants",
+            "type": "array"
           }
         },
         "required": [
           "connected",
-          "clients"
+          "clients",
+          "assistants"
         ],
         "title": "ClaudeConnection",
         "type": "object"
@@ -6334,6 +6370,14 @@
           "claude": {
             "$ref": "#/components/schemas/ClaudeConnection"
           },
+          "assistant_guides": {
+            "description": "How to add healthsync to each AI assistant, in order",
+            "items": {
+              "$ref": "#/components/schemas/AssistantGuide"
+            },
+            "title": "Assistant Guides",
+            "type": "array"
+          },
           "next_sync": {
             "title": "Next Sync",
             "type": "string"
@@ -6356,6 +6400,7 @@
           "garmin_key_saved",
           "garmin_bp_code_pending",
           "claude",
+          "assistant_guides",
           "next_sync",
           "mcp_url",
           "strava_available"

@@ -17,7 +17,7 @@ from mcp.types import ToolAnnotations
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
-from healthsync import accounts, queries
+from healthsync import accounts, assistants, queries
 from healthsync.config import get_settings
 from healthsync.db.models import session_scope
 from healthsync.labs import LabRow
@@ -122,12 +122,14 @@ def build_server() -> MCPServer:
             else:
                 throttle.fail(email, ip)
                 errors = [passkey_login.NO_MATCH, passkey_login.HINT]
-        # The same page signs in Claude connectors and the healthsync app; only the wording differs.
+        # The same page signs in AI assistants and the healthsync app; only the wording differs.
         if provider.pending_client(request_id) == APP_CLIENT_ID:
             heading, lede, button = ("Sign in to the healthsync app", "Sign in with your healthsync account.", "Sign in")
         else:
-            heading, lede, button = ("Connect Claude to your health data",
-                                     "Sign in with your healthsync account to let this Claude client read your data.", "Allow")
+            name = provider.pending_assistant(request_id)
+            who = "your AI assistant" if name == assistants.UNKNOWN else name
+            heading, lede, button = (f"Connect {html.escape(who)} to your health data",
+                                     f"Sign in with your healthsync account to let {html.escape(who)} read your data.", "Allow")
         here = passkey_login.url(request_id)
         problems = "".join(f"<p class=e>{html.escape(e)}</p>" for e in errors)
         body = f"""<h2>{heading}</h2><p>{lede}</p>{problems}

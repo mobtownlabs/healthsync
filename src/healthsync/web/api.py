@@ -923,8 +923,16 @@ class UploadResult(BaseModel):
 
 
 class ClaudeConnection(BaseModel):
+    """AI assistant sign-ins (Claude, ChatGPT, Gemini, Grok, Meta Muse and others), not only Claude's."""
     connected: bool
     clients: int
+    assistants: list[str] = Field(description="Names of the connected assistants, such as Claude or ChatGPT")
+
+
+class AssistantGuide(BaseModel):
+    name: str
+    steps: list[str]
+    note: str
 
 
 class Connections(BaseModel):
@@ -935,6 +943,7 @@ class Connections(BaseModel):
     garmin_key_saved: str | None
     garmin_bp_code_pending: bool = Field(description="Garmin sent a one-time code; send it to /connections/garmin-bp/code")
     claude: ClaudeConnection
+    assistant_guides: list[AssistantGuide] = Field(description="How to add healthsync to each AI assistant, in order")
     next_sync: str
     mcp_url: str
     strava_available: bool = Field(description="Show the Strava card; false until Strava is configured and open to this account")
@@ -1628,7 +1637,7 @@ def upload(uid, session):
 # ---------------------------------------------------------------- connections
 
 
-@endpoint("GET", "/connections", summary="Oura, Garmin and Claude connections", tag="Connections", response=Connections)
+@endpoint("GET", "/connections", summary="Oura, Garmin and AI assistant connections", tag="Connections", response=Connections)
 def connections_status(uid, session):
     with session_scope() as s:
         return connections.overview(s)

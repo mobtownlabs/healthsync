@@ -65,7 +65,11 @@ function connections(claude: boolean) {
     strava_available: true,
     health: {},
     status: {},
-    claude: { connected: claude },
+    claude: { connected: claude, clients: claude ? 1 : 0, assistants: claude ? ['ChatGPT'] : [] },
+    assistant_guides: [
+      { name: 'Claude', steps: ['Open Claude settings.'], note: 'Also in Claude Duet.' },
+      { name: 'ChatGPT', steps: ['Open ChatGPT settings.', 'Choose Create.'], note: '' },
+    ],
     garmin_bp_code_pending: false,
     next_sync: '2026-12-11T06:00:00+00:00',
     mcp_url: 'https://example.invalid/mcp',
@@ -186,7 +190,7 @@ describe('SetupScreen', () => {
     expect(screen.getByText('Connect your data')).toBeTruthy();
     await press('Next');
     await screen.findByText('4 of 4');
-    expect(screen.getByText('Use it in Claude')).toBeTruthy();
+    expect(screen.getByText('Use it with your AI assistant')).toBeTruthy();
     expect(screen.getByText('Finish')).toBeTruthy();
     // Nothing was filled in, so nothing was saved and nothing is done yet.
     expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
@@ -234,7 +238,7 @@ describe('SetupScreen', () => {
   it('Skip on a middle screen moves on without saving', async () => {
     const { calls } = await renderSetup({ step: 'profile' });
     await screen.findByText('2 of 4');
-    await fireEvent.changeText(screen.getByLabelText('Height in cm'), '180');
+    await fireEvent.changeText(screen.getByLabelText('Feet'), '6');
     await press('Skip');
     await screen.findByText('3 of 4');
     expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
@@ -244,12 +248,24 @@ describe('SetupScreen', () => {
     const { calls } = await renderSetup({ step: 'profile' });
     await screen.findByText('2 of 4');
     await press('Female');
-    await fireEvent.changeText(screen.getByLabelText('Height in cm'), '170');
+    await fireEvent.changeText(screen.getByLabelText('Feet'), '5');
+    await fireEvent.changeText(screen.getByLabelText('Inches'), '7');
     await press('Next');
     await screen.findByText('3 of 4');
     expect(calls.filter((c) => c.method === 'PATCH')).toEqual([
-      { method: 'PATCH', path: '/api/v1/me', body: { sex: 'female', height_cm: 170 } },
+      { method: 'PATCH', path: '/api/v1/me', body: { sex: 'female', height_cm: 170.2 } },
     ]);
+  });
+
+  it('About you shows a saved height in feet and inches and leaves it alone', async () => {
+    const { calls } = await renderSetup({ step: 'profile', me: { height_cm: 167.6 } });
+    await screen.findByText('2 of 4');
+    expect(screen.getByLabelText('Feet').props.value).toBe('5');
+    expect(screen.getByLabelText('Inches').props.value).toBe('6');
+    expect(screen.queryByLabelText('Height in cm')).toBeNull();
+    await press('Next');
+    await screen.findByText('3 of 4');
+    expect(calls.filter((c) => c.method === 'PATCH')).toEqual([]);
   });
 
   it('About you fills the time zone from the phone while the profile is still UTC', async () => {
@@ -280,9 +296,9 @@ describe('SetupScreen', () => {
   it('About you shows a height that is not a number and stays', async () => {
     const { calls } = await renderSetup({ step: 'profile' });
     await screen.findByText('2 of 4');
-    await fireEvent.changeText(screen.getByLabelText('Height in cm'), 'tall');
+    await fireEvent.changeText(screen.getByLabelText('Feet'), 'tall');
     await press('Next');
-    expect(screen.getByText('Height must be a number of centimetres.')).toBeTruthy();
+    expect(screen.getByText('Height must be feet and inches, such as 5 and 9.')).toBeTruthy();
     expect(screen.getByText('2 of 4')).toBeTruthy();
     expect(calls.filter((c) => c.method === 'PATCH')).toEqual([]);
   });
@@ -331,18 +347,25 @@ describe('SetupScreen', () => {
     expect(router.push).toHaveBeenCalledWith('/setup-upload');
   });
 
-  it('Use it in Claude shows the connector address with a copy button and turns green when connected', async () => {
+  it('Use it with your AI assistant shows the address, a copy button and a guide for each assistant', async () => {
     await renderSetup({ step: 'claude' });
     await screen.findByText('https://example.invalid/mcp');
-    expect(screen.getByLabelText('Claude, Not connected')).toBeTruthy();
+    expect(screen.getByLabelText('AI assistants, Not connected')).toBeTruthy();
+    expect(screen.getByText(/works with Claude, ChatGPT, Gemini, Grok, Meta Muse/)).toBeTruthy();
     await press('Copy address');
     expect(Clipboard.setStringAsync).toHaveBeenCalledWith('https://example.invalid/mcp');
     expect(screen.getByText('Copied')).toBeTruthy();
+    // The first guide starts open, the others open when tapped.
+    expect(screen.getByText('1. Open Claude settings.')).toBeTruthy();
+    expect(screen.getByText('Also in Claude Duet.')).toBeTruthy();
+    expect(screen.queryByText('2. Choose Create.')).toBeNull();
+    await press('ChatGPT');
+    expect(screen.getByText('2. Choose Create.')).toBeTruthy();
   });
 
-  it('Use it in Claude turns green when Claude has signed in', async () => {
+  it('Use it with your AI assistant names the assistant that signed in', async () => {
     await renderSetup({ step: 'claude', claude: true });
-    expect(await screen.findByLabelText('Claude, Connected')).toBeTruthy();
+    expect(await screen.findByLabelText('AI assistants, Connected, ChatGPT')).toBeTruthy();
   });
 
   it('Finish still goes Home when the account cannot be read again', async () => {

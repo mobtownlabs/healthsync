@@ -15,9 +15,11 @@ import {
   FeedbackBanner,
   type Feedback,
 } from '@/components/ui';
+import { HeightField } from '@/components/HeightField';
 import { TimezonePicker } from '@/components/TimezonePicker';
 import { confirmAction } from '@/lib/confirm';
 import { exportMyData } from '@/lib/exportData';
+import { cmToFeetInches, feetInchesToCm, HEIGHT_ERROR } from '@/lib/height';
 import { openPasskeysPage } from '@/lib/passkeys';
 import { radius, space, useTheme } from '@/theme';
 
@@ -52,7 +54,7 @@ function ProfileForm({ me, onSaved }: { me: Me; onSaved: () => Promise<void> }) 
   const [name, setName] = useState(me.name);
   const [sex, setSex] = useState(me.sex);
   const [birthDate, setBirthDate] = useState(me.birth_date);
-  const [height, setHeight] = useState(me.height_cm ? String(me.height_cm) : '');
+  const [height, setHeight] = useState(() => cmToFeetInches(me.height_cm));
   const [timezone, setTimezone] = useState(me.timezone);
   const [medications, setMedications] = useState(me.medications);
   const [aliases, setAliases] = useState(me.drug_aliases);
@@ -61,11 +63,15 @@ function ProfileForm({ me, onSaved }: { me: Me; onSaved: () => Promise<void> }) 
 
   async function save() {
     setFeedback(null);
-    const heightCm = height.trim() ? Number(height) : 0;
-    if (Number.isNaN(heightCm)) {
-      setFeedback({ ok: false, message: 'Height must be a number of centimetres.' });
+    const entered = feetInchesToCm(height.feet, height.inches);
+    if (entered === null) {
+      setFeedback({ ok: false, message: HEIGHT_ERROR });
       return;
     }
+    // A height left alone keeps its exact value, not one rounded to the half inch.
+    const saved = cmToFeetInches(me.height_cm);
+    const unchanged = height.feet.trim() === saved.feet && height.inches.trim() === saved.inches;
+    const heightCm = unchanged ? me.height_cm || 0 : entered;
     const body: ProfilePatch = {
       name: name.trim(),
       sex: sex as ProfilePatch['sex'],
@@ -130,12 +136,7 @@ function ProfileForm({ me, onSaved }: { me: Me; onSaved: () => Promise<void> }) 
         hint="YYYY-MM-DD"
         autoCapitalize="none"
       />
-      <TextField
-        label="Height in cm"
-        value={height}
-        onChangeText={setHeight}
-        keyboardType="decimal-pad"
-      />
+      <HeightField value={height} onChange={setHeight} />
       <TimezonePicker value={timezone} onChange={setTimezone} />
       <TextField
         label="Medications"

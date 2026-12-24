@@ -53,3 +53,12 @@ def set_profile(**fields):
         for k, v in fields.items():
             setattr(user, k, v)
     tenancy._profile_cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def _no_background_sync(monkeypatch):
+    """Connecting a source starts its first sync on a thread (jobs.start_first_sync). Tests never
+    reach Oura or Garmin that way; tests of it replace jobs._background themselves."""
+    from healthsync import jobs
+
+    monkeypatch.setattr(jobs, "_background", lambda fn: None)

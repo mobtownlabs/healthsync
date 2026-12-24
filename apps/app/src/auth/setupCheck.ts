@@ -1,9 +1,9 @@
-import { unwrap, type ApiClient } from '@/api/client';
-import type { SetupStatus } from '@/api/types';
 import { getHealthConnectState, phoneHealth } from '@/health/service';
 
 /**
- * Whether this phone could read Apple Health or Health Connect and has not been connected. Phone
+ * Whether this phone could read Apple Health or Health Connect and has not been connected. After a
+ * sign-in to an account that finished setup, this alone reopens the walkthrough, as on a new phone.
+ * Optional connections such as Oura, Garmin or an AI assistant do not; the Home card offers them. Phone
  * health is per phone, so the account's own setup status cannot say. False on the web, and when
  * the phone cannot tell.
  */
@@ -15,20 +15,4 @@ export async function phoneHealthMissing(): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-/**
- * After a sign-in, whether the walkthrough should open: a step of the account's setup is missing,
- * or this phone has not connected its health data. When the server cannot be asked, no.
- */
-export async function setupWantedAfterSignIn(
-  api: ApiClient,
-  phoneMissing: () => Promise<boolean> = phoneHealthMissing,
-): Promise<boolean> {
-  const [status, phone] = await Promise.all([
-    (unwrap(api.GET('/api/v1/setup')) as Promise<SetupStatus>).catch(() => null),
-    phoneMissing(),
-  ]);
-  if (!status) return phone;
-  return phone || status.items.some((item) => !item.done);
 }
