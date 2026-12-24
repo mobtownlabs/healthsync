@@ -14,7 +14,7 @@ import { apiBaseUrl } from '@/config';
 
 import { appApiClient, appSession } from './appSession';
 import { Session, type SessionState } from './session';
-import { setupWantedAfterSignIn } from './setupCheck';
+import { phoneHealthMissing as defaultPhoneHealthMissing } from './setupCheck';
 import { signIn as runSignIn, type SignInOptions, type SignInResult } from './signIn';
 
 type AuthContextValue = {
@@ -118,15 +118,15 @@ export function AuthProvider({
     if (state === 'signedIn') void fetchMe();
   }, [state, fetchMe]);
 
-  // After a sign-in, ask whether a setup step is missing before Home shows.
+  // After a sign-in, ask whether this phone's health data is connected before Home shows.
   const checking = state === 'signedIn' && meLoaded && afterSignIn && setupWanted === null;
   useEffect(() => {
     if (!checking) return;
     const asked = generation.current;
-    void setupWantedAfterSignIn(api, phoneHealthMissing).then((wanted) => {
+    void (phoneHealthMissing ?? defaultPhoneHealthMissing)().then((wanted) => {
       if (generation.current === asked) setSetupWanted(wanted);
     });
-  }, [checking, api, phoneHealthMissing]);
+  }, [checking, phoneHealthMissing]);
 
   const signIn = useCallback(
     async (options?: SignInOptions) => {

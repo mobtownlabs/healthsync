@@ -8,9 +8,9 @@ import { errorMessage } from '@/api/useApi';
 import { useAuth } from '@/auth/AuthProvider';
 import { AppText, Button, Card, ErrorBanner } from '@/components/ui';
 
-/** The items to show. The phone item needs Health Connect, which the app offers only on Android. */
+/** The items to show. The phone item needs Apple Health or Health Connect, so not on the web. */
 export function shownItems(status: SetupStatus): SetupItem[] {
-  return status.items.filter((i) => i.key !== 'phone' || Platform.OS === 'android');
+  return status.items.filter((i) => i.key !== 'phone' || Platform.OS !== 'web');
 }
 
 /** Whether the card is on Home: not hidden, and something left to do. */
