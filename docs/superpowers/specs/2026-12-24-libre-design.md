@@ -91,11 +91,23 @@ The setup walkthrough counts Libre as a data source, like Oura and Garmin.
     example "FreeStyle Libre 3"), through the existing glucose dedupe. `SOURCE_PRIORITY["glucose"]`
     already ranks it at `"*"`, after Clarity and before the phone, so it needs no change.
   - Readings Abbott marks as out of range get `flag` "low" or "high", as Clarity's do.
+  - Each run calls the connections list first. It carries the current reading, and the run checks
+    that the saved patient is still the only one followed. If not, nothing is stored and the light
+    turns red with "This LibreLinkUp account now follows someone else. Sign in again." (my call)
+  - Spacing (my call). The graph gives points about every 15 minutes (5 on some sensors), and the
+    current reading changes every minute. A current reading within 4 minutes of one already stored
+    is skipped, so the series stays at most one reading per 5 minutes, like Stelo's. Charts and
+    time in range already handle uneven gaps from Clarity.
+  - Time zone (my call). The person's profile time zone, else the server's `TIMEZONE` setting, the
+    same fallback the rest of the app uses. Rows are not rewritten when the zone changes. A repeated
+    wall-clock hour at the end of DST is absorbed by the unique key and the 2-minute rule.
+  - The token is written back only when Abbott returns a new one, not on every run. (my call)
 - `connections.py`: `libre_start(email, password)`, `libre_disconnect()`, Libre in
   `connected_sources` and `overview`, and messages in the same style as the others. Connecting starts
   the first sync in the background (`jobs.start_first_sync("libre")`).
-- `jobs.py`: `sync_user` includes Libre when the token exists. A new `sync_libre()` runs Libre alone
-  for every user who has it. One user's failure never stops the next.
+- `jobs.py`: a new `sync_libre()` runs Libre alone for every user who has the token, skipping
+  dormant accounts like `sync_all`. One user's failure never stops the next. `sync_all` leaves Libre
+  out, since the 5-minute timer owns it. (my call)
 - A new CLI command `healthsync sync-libre`, and a systemd timer `healthsync-libre.timer` every
   5 minutes (`OnCalendar=*:0/5`, `RandomizedDelaySec=30`), installed by `remote-deploy.sh` like the
   sync timer. A run that finds no Libre users does nothing.
@@ -107,7 +119,8 @@ The setup walkthrough counts Libre as a data source, like Oura and Garmin.
   call the same functions, with CSRF.
 - Wording: the MCP server instructions and tool descriptions say "CGM glucose (Dexcom Stelo or
   FreeStyle Libre)". Terms and Privacy name Abbott with the other services and say Libre data
-  comes from LibreLinkUp with the person's sign-in. `TERMS_VERSION` moves on.
+  comes from LibreLinkUp with the person's sign-in. `TERMS_VERSION` moves on, which only changes
+  what new accounts record. Nobody is asked to accept again.
 - Docs: `getting-started.md` gets a Libre section, `CLAUDE.md` gets the `libre.py` entry, and
   `docs/api.md` the two endpoints.
 
