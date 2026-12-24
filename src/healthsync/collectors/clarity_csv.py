@@ -113,47 +113,18 @@ def load(path: str | Path, session) -> ClarityImport:
 def store(parsed: ClarityImport, session) -> ClarityImport:
     from datetime import timedelta
 
-    from sqlalchemy import delete, insert, select
+    from sqlalchemy import select
 
     from healthsync.db import dedupe
-    from healthsync.db.models import GlucoseReading, HealthEvent
+    from healthsync.db.models import HealthEvent
 
     pad = timedelta(minutes=5)
 
-    # Glucose: across devices, one reading per two-minute window, and a better source replaces a
-    # worse one. Within one device only exact repeats are skipped.
+    # Glucose: across devices, one reading per two-minute window (healthsync.db.glucose).
     if parsed.readings:
-        lo = min(r["ts"] for r in parsed.readings) - pad
-        hi = max(r["ts"] for r in parsed.readings) + pad
-        index = dedupe.TimeIndex()
-        for row in session.execute(
-            select(GlucoseReading.id, GlucoseReading.ts, GlucoseReading.device, GlucoseReading.source).where(
-                GlucoseReading.ts.between(lo, hi)
-            )
-        ):
-            index.add("g", row.ts, {"id": row.id, "ts": row.ts, "device": row.device, "source": row.source})
-        new, drop = [], []
-        for r in parsed.readings:
-            repeat, rivals = dedupe.glucose_rivals(index, r)
-            rank = dedupe.glucose_rank(r["source"])
-            if repeat or any(dedupe.glucose_rank(n["source"]) <= rank for n in rivals):
-                continue
-            for n in rivals:  # every rival here ranks below this reading
-                index.remove("g", n)
-                if n.get("id"):
-                    drop.append(n["id"])
-                else:
-                    new = [x for x in new if x is not n]
-            index.add("g", r["ts"], r)
-            new.append(r)
-        for i in range(0, len(drop), 500):
-            session.execute(delete(GlucoseReading).where(GlucoseReading.id.in_(drop[i : i + 500])))
-        if new:
-            from healthsync.tenancy import owned
+        from healthsync.db.glucose import store_readings
 
-            session.execute(insert(GlucoseReading), owned(new))
-        parsed.added_readings = len(new)
-        parsed.replaced_readings = len(drop)
+        parsed.added_readings, parsed.replaced_readings = store_readings(session, parsed.readings)
 
     # Events: same kind within two minutes is the same event. Fill blanks, never clear them. A meal
     # that was also logged in healthsync joins that one (healthsync.meals).
