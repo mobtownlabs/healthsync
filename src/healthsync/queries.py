@@ -929,6 +929,7 @@ FIX_HINTS = {
     "garmin": "Check the Garmin key on the Connections page; keys expire after at most a year.",
     "strava": "Reconnect Strava on the Connections page.",
     "garmin_bp": "Garmin's sign-in may have expired or changed. Sign in again on the Connections page.",
+    "libre": "Sign in to LibreLinkUp again on the Connections page.",
     "apple_health": PHONE_HINT,
     "health_connect": PHONE_HINT,
 }
@@ -969,6 +970,7 @@ def sync_status(session: Session) -> list[dict]:
 
 STALE_AFTER = timedelta(hours=26)  # two syncs a day, so a day with no success means something is off
 PHONE_STALE_AFTER = timedelta(days=2)  # the app sends when the phone lets it, so allow longer
+LIBRE_STALE_AFTER = timedelta(hours=1)  # synced every 5 minutes, and LibreLinkUp keeps only 12 hours
 
 
 def connection_health(status: dict | None, connected: bool, now: datetime | None = None) -> dict:
@@ -992,6 +994,9 @@ def connection_health(status: dict | None, connected: bool, now: datetime | None
     if status.get("source") in PHONE:
         if now - last_dt > PHONE_STALE_AFTER:
             return {"level": "stale", "label": "Nothing received in 2 days"}
+    elif status.get("source") == "libre":
+        if now - last_dt > LIBRE_STALE_AFTER:
+            return {"level": "stale", "label": "Not syncing"}
     elif now - last_dt > STALE_AFTER:
         return {"level": "stale", "label": "Not syncing"}
     return {"level": "ok", "label": "Healthy"}

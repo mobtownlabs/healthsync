@@ -19,7 +19,7 @@ import {
 import { apiBaseUrl, OURA_RETURN_URL, STRAVA_RETURN_URL } from '@/config';
 import { confirmAction } from '@/lib/confirm';
 import { formatDate, formatDateTime } from '@/lib/format';
-import { space } from '@/theme';
+import { space, useTheme } from '@/theme';
 
 export function lightFor(data: Connections, source: string): Light {
   const health = (data.health as Record<string, Light | undefined>)[source];
@@ -392,6 +392,118 @@ export function GarminBpCard({ data, api, onChange }: CardProps) {
   );
 }
 
+export function LibreCard({ data, api, onChange }: CardProps) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const [guideOpen, setGuideOpen] = useState<boolean | null>(null);
+  const theme = useTheme();
+  const connected = data.connected.libre;
+  // The steps are open until Libre is connected, then fold away unless the person opens them.
+  const showGuide = guideOpen ?? !connected;
+  const light = lightFor(data, 'libre');
+  const askToSignIn = !connected || light.level === 'error';
+
+  async function run(action: () => Promise<{ message: string }>) {
+    setFeedback(null);
+    setBusy(true);
+    try {
+      const res = await action();
+      setFeedback({ ok: true, message: res.message });
+      await onChange();
+    } catch (err) {
+      setFeedback({ ok: false, message: errorMessage(err) });
+    } finally {
+      setPassword('');
+      setBusy(false);
+    }
+  }
+
+  const connect = () =>
+    run(() =>
+      unwrap(
+        api.POST('/api/v1/connections/libre/start', {
+          body: { email: email.trim(), password },
+        }),
+      ),
+    );
+  const disconnect = () => run(() => unwrap(api.DELETE('/api/v1/connections/libre')));
+  const fix = fixHint(data, 'libre');
+
+  return (
+    <Card>
+      <View style={styles.head}>
+        <AppText variant="subheading">FreeStyle Libre</AppText>
+        <StatusLight {...light} prefix="FreeStyle Libre" />
+      </View>
+      <AppText variant="small" tone="secondary">
+        Glucose from a FreeStyle Libre 2 or 3, every 5 minutes, through LibreLinkUp.{' '}
+        {lastSync(data, 'libre')}
+      </AppText>
+      {fix ? (
+        <AppText variant="small" tone="secondary">
+          {fix}
+        </AppText>
+      ) : null}
+      <FeedbackBanner value={feedback} />
+      <View style={[styles.guide, { borderColor: theme.border }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showGuide }}
+          onPress={() => setGuideOpen(!showGuide)}
+          style={styles.guideHead}
+        >
+          <AppText bold>How to set it up</AppText>
+          <AppText tone="secondary">{showGuide ? '−' : '+'}</AppText>
+        </Pressable>
+        {showGuide ? (
+          <View style={styles.steps}>
+            {data.libre_guide.steps.map((step, i) => (
+              <AppText key={step} variant="small">
+                {`${i + 1}. ${step}`}
+              </AppText>
+            ))}
+            {data.libre_guide.notes.map((note) => (
+              <AppText key={note} variant="caption" tone="secondary">
+                {note}
+              </AppText>
+            ))}
+          </View>
+        ) : null}
+      </View>
+      {askToSignIn ? (
+        <>
+          <TextField
+            label="LibreLinkUp email"
+            value={email}
+            onChangeText={setEmail}
+            autoCapitalize="none"
+            keyboardType="email-address"
+            autoComplete="email"
+          />
+          <TextField
+            label="LibreLinkUp password"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            autoComplete="password"
+          />
+          <Button title="Connect FreeStyle Libre" onPress={connect} loading={busy} />
+        </>
+      ) : null}
+      {connected ? (
+        <Button
+          title="Disconnect FreeStyle Libre"
+          variant="secondary"
+          onPress={disconnect}
+          loading={busy}
+        />
+      ) : null}
+    </Card>
+  );
+}
+
 const styles = StyleSheet.create({
   head: {
     flexDirection: 'row',
@@ -403,4 +515,12 @@ const styles = StyleSheet.create({
   stravaConnect: { width: 237, height: 48 },
   stravaPowered: { width: 178, height: 18 },
   row: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
+  guide: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.sm },
+  guideHead: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    minHeight: 44,
+  },
+  steps: { gap: space.xs, paddingBottom: space.sm },
 });

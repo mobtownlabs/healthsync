@@ -1,7 +1,13 @@
 import { unwrap } from '@/api/client';
 import { useApi } from '@/api/useApi';
 import { useAuth } from '@/auth/AuthProvider';
-import { GarminBpCard, GarminCard, OuraCard, StravaCard } from '@/components/connections';
+import {
+  GarminBpCard,
+  GarminCard,
+  LibreCard,
+  OuraCard,
+  StravaCard,
+} from '@/components/connections';
 import { AssistantsCard } from '@/components/AssistantsCard';
 import { AppText, ErrorBanner, Screen } from '@/components/ui';
 import { syncHealthConnect } from '@/health/service';
@@ -33,6 +39,7 @@ export default function ConnectionsScreen() {
           <StravaCard data={data} api={api} onChange={reload} />
           <GarminCard data={data} api={api} onChange={reload} />
           <GarminBpCard data={data} api={api} onChange={reload} />
+          <LibreCard data={data} api={api} onChange={reload} />
           <HealthConnectCard data={data} onChange={reload} />
           <AssistantsCard data={data} />
           <AppText variant="caption" tone="secondary">

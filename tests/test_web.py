@@ -269,3 +269,25 @@ def test_connections_page_guides_every_assistant(web):
     for name in ("Claude", "ChatGPT", "Gemini", "Grok", "Meta Muse"):
         assert f"<summary>{name}</summary>" in page
     assert "Claude Duet" in page and "Apps and Connectors" in page
+
+
+def test_libre_card_connect_and_disconnect(web, monkeypatch):
+    from healthsync import connections
+    from healthsync.collectors import libre
+    from tests.test_api import _fake_libre_start
+
+    monkeypatch.setattr(libre, "start_login", _fake_libre_start)
+    login(web)
+    r = web.get("/connections")
+    assert b"FreeStyle Libre" in r.data and b"How to set it up" in r.data
+    assert b"<li>Install LibreLinkUp" in r.data and b"tap Add Connection" in r.data and b"follow only you" in r.data
+    csrf = _csrf(web)
+    assert web.post("/connections/libre", data={"action": "connect", "email": "a@example.com", "password": "pw"}).status_code == 400
+    r = web.post("/connections/libre", data={"csrf": csrf, "action": "connect", "email": "a@example.com", "password": "wrong"},
+                 follow_redirects=True)
+    assert libre.WRONG_PASSWORD.encode() in r.data
+    r = web.post("/connections/libre", data={"csrf": csrf, "action": "connect", "email": "a@example.com", "password": "pw"},
+                 follow_redirects=True)
+    assert connections.LIBRE_CONNECTED.encode() in r.data
+    r = web.post("/connections/libre", data={"csrf": csrf, "action": "disconnect"}, follow_redirects=True)
+    assert connections.LIBRE_DISCONNECTED.encode() in r.data

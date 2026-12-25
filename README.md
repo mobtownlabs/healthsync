@@ -18,6 +18,7 @@ healthsync pulls data from the devices and services you already use into a Postg
 | Garmin | Steps, intensity minutes, VO2 max, Index scale weight and body composition, sleep, workouts | Garmin Personal API, twice a day |
 | Garmin Index BPM | Blood pressure | Garmin Connect sign-in, twice a day |
 | Dexcom Stelo | Glucose every 5 minutes, logged meals | Clarity CSV and PDF uploads |
+| FreeStyle Libre 2 or 3 | Glucose, at most one reading every 5 minutes | LibreLinkUp sign-in, every 5 minutes |
 | Lab results | Any analyte, any date | Claude reads your portal or reports, or a CSV |
 | Medication doses | Drug, dose, time | Web form or Claude |
 

@@ -5,7 +5,7 @@ nav_order: 11
 
 # Privacy Policy
 
-Effective December 23, 2026. Version 2026-12-23.2.
+Effective December 24, 2026. Version 2026-12-24.1.
 
 <!-- Generated from src/healthsync/legal.py by `python -m healthsync.legal --write-docs`. Edit that file, not this one. -->
 
@@ -51,6 +51,7 @@ Your data is handled by these services:
 - Anthropic, under our agreement with it. Meal descriptions, and any carb count you logged with a meal, are sent to group meals into foods and estimate nutrition. No dates, glucose readings, names or other data go with them. If you choose to have a meal described from a photo, the photo is sent too, after its location and other metadata are removed. Anything visible in the photo is part of what is sent. The Service does not store the photo, and it keeps the description only if you save the meal. Our agreement with Anthropic governs how it handles what it receives. If what you type or say for a meal in the app names a time or several meals, those words are sent as you wrote them, so that the meals and times can be filled in for you to check.
 - The AI assistants you connect, such as Claude, ChatGPT, Gemini, Grok or Meta Muse, when you use the connector. Whatever the healthsync tools return for your questions goes to that assistant. That is governed by your account with the company that runs it and its data settings.
 - Oura and Garmin. Only the requests needed to fetch your data, signed with your own credentials.
+- Abbott, if you connect FreeStyle Libre. The Service signs in to LibreLinkUp, Abbott's app for caregivers, with the LibreLinkUp account you give it, and reads the glucose readings shared with that account every 5 minutes. Your LibreLinkUp password is sent to Abbott once to sign in and is never stored. Abbott has not published this way of reading the data, so it may stop working if Abbott changes it.
 - GitHub. The code and the documentation site (GitHub Pages) are hosted on GitHub. No health data is stored there. Issues you open on the repository are public.
 - Dexcom data reaches the Service only in the files you export from Clarity and upload yourself.
 
@@ -64,7 +65,7 @@ On the Profile page you can download everything the Service stores for you, as a
 
 Also on the Profile page you can delete your account. That removes your rows in every table, your uploaded files (every stored version), your tokens, AI assistants’ access, and your database views. It cannot be undone. Copies in nightly backups remain for up to 120 days and are then gone.
 
-Deleting your account does not delete copies held by other services, such as your chats with AI assistants, your Anthropic account, Oura, Garmin or Dexcom. Manage those with each service. You can also remove healthsync’s access in your Oura, Garmin and AI assistant settings.
+Deleting your account does not delete copies held by other services, such as your chats with AI assistants, your Anthropic account, Oura, Garmin, Dexcom or Abbott. Manage those with each service. You can also remove healthsync’s access in your Oura, Garmin and AI assistant settings.
 
 ## Security
 

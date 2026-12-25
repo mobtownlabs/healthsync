@@ -24,8 +24,8 @@ REPO_URL = "https://github.com/mobtownlabs/healthsync"
 
 # Shown on both documents. Bump TERMS_VERSION whenever the Terms or the Privacy Policy change in
 # substance; each account records the version it accepted (users.terms_version).
-EFFECTIVE_DATE = "December 23, 2026"
-TERMS_VERSION = "2026-12-23.2"
+EFFECTIVE_DATE = "December 24, 2026"
+TERMS_VERSION = "2026-12-24.1"
 
 DISCLAIMER_SHORT = (
     f"healthsync is open-source software provided as is. {COMPANY} does not guarantee the security or "
@@ -142,7 +142,7 @@ TERMS: list[Section] = [
         ["store or process another person’s health information without that person’s clear consent;",
         "provide healthcare, health coaching, clinical research, insurance, employment screening or any other "
         "service that is regulated or done for other people, or store data you hold for such a service;",
-        "break any law, or any term of a third-party service you connect, such as Oura, Garmin, Dexcom or "
+        "break any law, or any term of a third-party service you connect, such as Oura, Garmin, Dexcom, Abbott or "
         "Anthropic;",
         "get into another person’s account or data, get around any security or usage limit, test the security "
         "of the Service without permission, or overload or disrupt it;",
@@ -167,7 +167,7 @@ TERMS: list[Section] = [
         "your data at any time on the Profile page while your account exists.",
     ]),
     ("Third-party services", [
-        "The Service works with services run by other companies, including Oura, Garmin, Dexcom, Anthropic "
+        "The Service works with services run by other companies, including Oura, Garmin, Dexcom, Abbott (FreeStyle Libre), Anthropic "
         "(Claude and the Anthropic API), Amazon Web Services, GitHub, Google and Apple (for example through your "
         "browser, phone, email or app accounts), and the company behind any other AI assistant you connect, such "
         "as OpenAI (ChatGPT), Google (Gemini), xAI (Grok) or Meta (Muse). Each is governed by its own terms and privacy policy, between "
@@ -311,6 +311,10 @@ PRIVACY: list[Section] = [
         "connector. Whatever the healthsync tools return for your questions goes to that assistant. That is "
         "governed by your account with the company that runs it and its data settings.",
         "Oura and Garmin. Only the requests needed to fetch your data, signed with your own credentials.",
+        "Abbott, if you connect FreeStyle Libre. The Service signs in to LibreLinkUp, Abbott's app for caregivers, "
+        "with the LibreLinkUp account you give it, and reads the glucose readings shared with that account every 5 "
+        "minutes. Your LibreLinkUp password is sent to Abbott once to sign in and is never stored. Abbott has not "
+        "published this way of reading the data, so it may stop working if Abbott changes it.",
         "GitHub. The code and the documentation site (GitHub Pages) are hosted on GitHub. No health data is "
         "stored there. Issues you open on the repository are public.",
         "Dexcom data reaches the Service only in the files you export from Clarity and upload yourself."],
@@ -327,7 +331,7 @@ PRIVACY: list[Section] = [
         "uploaded files (every stored version), your tokens, AI assistants’ access, and your database "
         "views. It cannot be undone. Copies in nightly backups remain for up to 120 days and are then gone.",
         "Deleting your account does not delete copies held by other services, such as your chats with AI assistants, your "
-        "Anthropic account, Oura, Garmin or Dexcom. Manage those with each service. You can also remove "
+        "Anthropic account, Oura, Garmin, Dexcom or Abbott. Manage those with each service. You can also remove "
         "healthsync’s access in your Oura, Garmin and AI assistant settings.",
     ]),
     ("Security", [

@@ -45,6 +45,12 @@ def test_source_done_by_connection_or_clarity_upload(db):
     assert _done()["source"] is True
 
 
+def test_source_done_by_libre(db):
+    assert _done()["source"] is False
+    tenancy.user_token_store(1).save("libre", {"token": "made-up"})
+    assert _done()["source"] is True
+
+
 def test_source_done_by_clarity_upload(db):
     with session_scope() as s:
         s.add(Upload(kind="clarity_csv", status="failed"))

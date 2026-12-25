@@ -50,8 +50,8 @@ else
   rm -f "$SCHEDULE_DIR/schedule.conf"
 fi
 systemctl daemon-reload
-systemctl enable --now healthsync-sync.timer healthsync-backup.timer
-systemctl restart healthsync-sync.timer
+systemctl enable --now healthsync-sync.timer healthsync-backup.timer healthsync-libre.timer
+systemctl restart healthsync-sync.timer healthsync-libre.timer
 systemctl list-timers healthsync-sync.timer --no-pager | head -3
 
 # Keep the five newest releases.

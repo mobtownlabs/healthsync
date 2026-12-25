@@ -1,0 +1,9 @@
+[Unit]
+Description=healthsync: pull FreeStyle Libre from LibreLinkUp
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/healthsync/current/deploy
+EnvironmentFile=/opt/healthsync/current/.env
+ExecStart=/usr/bin/docker compose --profile prod run --rm --no-deps web healthsync sync-libre

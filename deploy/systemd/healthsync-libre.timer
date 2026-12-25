@@ -1,0 +1,10 @@
+[Unit]
+Description=healthsync sync of FreeStyle Libre every 5 minutes (LibreLinkUp keeps only 12 hours)
+
+[Timer]
+OnCalendar=*:0/5
+RandomizedDelaySec=30
+Persistent=false
+
+[Install]
+WantedBy=timers.target

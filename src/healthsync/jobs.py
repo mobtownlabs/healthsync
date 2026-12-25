@@ -67,6 +67,10 @@ def sync_source(source: str, days: int = 3) -> dict:
                 from healthsync.collectors import garmin_bp
 
                 result = garmin_bp.sync(s, store, start, end)
+            elif source == "libre":
+                from healthsync.collectors import libre
+
+                result = libre.sync(s, store)  # the last 12 hours, so `days` does not apply
             elif source == "strava":
                 from healthsync.collectors import strava
 
@@ -77,12 +81,13 @@ def sync_source(source: str, days: int = 3) -> dict:
         _record(source, f"partial: {errors}" if errors else None)
         return result
     except Exception as exc:  # recorded, then the next source still runs
+        from healthsync.collectors.libre import LibreBusy, LibreRefused
         from healthsync.collectors.strava import StravaBusy, StravaRevoked
 
-        if isinstance(exc, StravaBusy):
+        if isinstance(exc, (StravaBusy, LibreBusy)):
             _record(source, f"busy: {exc}")
             return {"error": str(exc)}
-        if isinstance(exc, StravaRevoked):
+        if isinstance(exc, (StravaRevoked, LibreRefused)):
             _record(source, str(exc))
             return {"error": str(exc)}
         log.exception("sync %s failed", source)
@@ -140,4 +145,27 @@ def sync_all(days: int = 3) -> dict:
     from healthsync.mcp_server.oauth import purge_expired
 
     purge_expired()
+    return results
+
+
+def sync_libre() -> dict:
+    """Libre for every user who has connected it, run every 5 minutes by its own timer, because
+    LibreLinkUp keeps only 12 hours. Dormant accounts are skipped. One user's failure never stops
+    the next. sync_all leaves Libre out."""
+    from healthsync import accounts
+    from healthsync.collectors import libre
+
+    results = {}
+    for user in accounts.all_users():
+        if user.dormant:
+            continue
+        with as_user(user.id):
+            try:
+                saved = user_token_store().load(libre.TOKEN_NAME) or {}
+                if not saved.get("token") or libre.refused(saved):
+                    continue  # not connected, or waiting for the person to sign in again
+                results[user.id] = sync_source("libre")
+            except Exception as exc:  # sync_source records its own failures; this catches anything else
+                log.exception("libre sync for user %s failed", user.id)
+                results[user.id] = {"error": str(exc)}
     return results

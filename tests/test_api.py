@@ -550,7 +550,7 @@ def test_connections(web, db, monkeypatch):
 
     h = _h(_token(1)["access"])
     c = web.get("/api/v1/connections", headers=h).json
-    assert c["connected"] == {"oura": False, "garmin": False, "garmin_bp": False} and c["mcp_url"] == "https://health.test/mcp"
+    assert c["connected"] == {"oura": False, "garmin": False, "garmin_bp": False, "libre": False} and c["mcp_url"] == "https://health.test/mcp"
     assert web.put("/api/v1/connections/garmin/key", headers=h, json={"key": " "}).status_code == 400
     assert web.put("/api/v1/connections/garmin/key", headers=h, json={"key": "made-up-key"}).status_code == 200
     assert web.get("/api/v1/connections", headers=h).json["connected"]["garmin"] is True
@@ -978,3 +978,38 @@ def test_from_meal_of_another_user_copies_nothing(web, two_users, monkeypatch):
     assert theirs["logged"]
     with tenancy.as_user(two_users), session_scope() as s:
         assert s.get(HealthEvent, theirs["meal"]["id"]).food_tags is None
+
+
+def _fake_libre_start(email, password, store, transport=None):
+    from healthsync.collectors import libre
+
+    if password == "wrong":
+        raise libre.LoginError(libre.WRONG_PASSWORD)
+    store.save(libre.TOKEN_NAME, {"token": "made-up", "expires": None, "account_id": "a", "patient_id": "p",
+                                  "region": None, "saved_at": "2026-12-24T00:00:00+00:00"})
+
+
+def test_libre_connect_and_disconnect(web, two_users, monkeypatch):
+    from healthsync import connections
+    from healthsync.collectors import libre
+
+    monkeypatch.setattr(libre, "start_login", _fake_libre_start)
+    started = []
+    monkeypatch.setattr(connections.jobs, "start_first_sync", started.append)
+    h = _h(_token(1)["access"])
+    r = web.post("/api/v1/connections/libre/start", headers=h, json={"email": "a@example.com", "password": "wrong"})
+    assert r.status_code == 400 and r.json["error"] == {"code": "libre_login_failed", "message": libre.WRONG_PASSWORD}
+    r = web.post("/api/v1/connections/libre/start", headers=h, json={"email": "a@example.com", "password": "pw"})
+    assert r.status_code == 200 and r.json["message"] == connections.LIBRE_CONNECTED and started == ["libre"]
+    c = web.get("/api/v1/connections", headers=h).json
+    assert c["connected"]["libre"] is True
+    assert c["libre_guide"]["steps"][0].startswith("Install LibreLinkUp") and len(c["libre_guide"]["steps"]) == 5
+    assert any("only you" in n for n in c["libre_guide"]["notes"])
+    # The other user's sign-in and disconnect never touch user 1's ticket.
+    h2 = _h(_token(two_users)["access"])
+    assert web.get("/api/v1/connections", headers=h2).json["connected"]["libre"] is False
+    assert web.delete("/api/v1/connections/libre", headers=h2).status_code == 200
+    assert web.get("/api/v1/connections", headers=h).json["connected"]["libre"] is True
+    r = web.delete("/api/v1/connections/libre", headers=h)
+    assert r.status_code == 200 and r.json["message"] == connections.LIBRE_DISCONNECTED
+    assert web.get("/api/v1/connections", headers=h).json["connected"]["libre"] is False

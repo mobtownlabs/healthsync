@@ -160,6 +160,26 @@ the unofficial python-garminconnect library, which signs in the way the Garmin C
 sign-in, this card turns red and the home page says so.</p></details>
 </section>
 
+<section class=card>{{ head('FreeStyle Libre', health.libre, 'libre') }}
+<p>Glucose from a FreeStyle Libre 2 or 3, every 5 minutes, through LibreLinkUp.</p>{{ synced('libre') }}
+{% if not connected.libre or health.libre.level == 'error' %}
+<form method=post action="{{ url_for('libre_login') }}"><input type=hidden name=csrf value="{{ csrf }}">
+<details{% if not connected.libre %} open{% endif %}><summary>How to set it up</summary>
+<ol>{% for step in libre_guide.steps %}<li>{{ step }}</li>{% endfor %}</ol>
+<ul class=muted>{% for note in libre_guide.notes %}<li>{{ note }}</li>{% endfor %}</ul></details>
+<div class=row><input type=email name=email placeholder="LibreLinkUp email" autocomplete=off required>
+<input type=password name=password placeholder="LibreLinkUp password" autocomplete=off required>
+<button name=action value=connect>Connect</button></div></form>
+{% else %}
+<form method=post action="{{ url_for('libre_login') }}"><input type=hidden name=csrf value="{{ csrf }}">
+<p class=muted>Connected through LibreLinkUp. <button class=link name=action value=disconnect>Disconnect</button></p></form>
+{% endif %}
+<details><summary>About this connection</summary><p>Abbott's Libre app does not share glucose with your phone's health app, so
+healthsync reads it the way Abbott's LibreLinkUp app does, through an API Abbott has not published. LibreLinkUp keeps
+only the last 12 hours, so readings start when you connect. If Abbott changes it, this card turns red and the home page
+says so.</p></details>
+</section>
+
 {% for src in ('apple_health', 'health_connect') if connected.get(src) %}
 <section class=card>{{ head(status[src].label, health[src], src|replace('_', '-')) }}
 <p>{{ status[src].brings }}.</p>{{ synced(src) }}
@@ -904,6 +924,7 @@ def create_app() -> Flask:
             connected=c["connected"],
             strava_available=c["strava_available"],
             key_saved=c["garmin_key_saved"] or "",
+            libre_guide=c["libre_guide"],
             needs_code=session.get("garmin_code_until", 0) > datetime.now().timestamp() and c["garmin_bp_code_pending"],
             claude=c["claude"],
             assistant_guides=c["assistant_guides"],
@@ -944,6 +965,21 @@ def create_app() -> Flask:
             session.pop("garmin_code_until", None)
             flash(str(exc), "err")
         return redirect(url_for("connections") + "#garmin-bp")
+
+    @app.post("/connections/libre")
+    @login_required
+    def libre_login():
+        from healthsync.collectors import libre
+
+        try:
+            if request.form.get("action") == "disconnect":
+                flash(conn.libre_disconnect())
+            else:
+                ip = client_ip(request.headers.get("X-Forwarded-For"), request.remote_addr)
+                flash(conn.libre_start(request.form.get("email", ""), request.form.get("password", ""), ip))
+        except libre.LoginError as exc:
+            flash(str(exc), "err")
+        return redirect(url_for("connections") + "#libre")
 
     from healthsync.web import accounts_pages, passkeys_pages, readout_page, visit_report_pages
 

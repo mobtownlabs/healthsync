@@ -331,6 +331,16 @@ def sync_all(days: int = typer.Option(3, help="Days back from today")) -> None:
     typer.echo(json.dumps(jobs.sync_all(days), default=str, indent=2))
 
 
+@app.command("sync-libre")
+def sync_libre() -> None:
+    """Pull FreeStyle Libre for every user who connected it. Run every 5 minutes by its own timer."""
+    import json
+
+    from healthsync import jobs
+
+    typer.echo(json.dumps(jobs.sync_libre(), default=str))
+
+
 @app.command("import-labs")
 def import_labs(path: Path) -> None:
     """Load lab results from a CSV (collected, test, analyte, value, units, ref_range, flag, ordering_doctor)."""

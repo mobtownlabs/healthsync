@@ -5,7 +5,7 @@ nav_order: 10
 
 # Terms of Use
 
-Effective December 23, 2026. Version 2026-12-23.2.
+Effective December 24, 2026. Version 2026-12-24.1.
 
 <!-- Generated from src/healthsync/legal.py by `python -m healthsync.legal --write-docs`. Edit that file, not this one. -->
 
@@ -59,7 +59,7 @@ You must not use the Service or the Software to:
 
 - store or process another person’s health information without that person’s clear consent;
 - provide healthcare, health coaching, clinical research, insurance, employment screening or any other service that is regulated or done for other people, or store data you hold for such a service;
-- break any law, or any term of a third-party service you connect, such as Oura, Garmin, Dexcom or Anthropic;
+- break any law, or any term of a third-party service you connect, such as Oura, Garmin, Dexcom, Abbott or Anthropic;
 - get into another person’s account or data, get around any security or usage limit, test the security of the Service without permission, or overload or disrupt it;
 - resell the Service or use it for any commercial purpose.
 
@@ -79,7 +79,7 @@ Keep your own copies of anything that matters to you. GMS has no duty to store, 
 
 ## Third-party services
 
-The Service works with services run by other companies, including Oura, Garmin, Dexcom, Anthropic (Claude and the Anthropic API), Amazon Web Services, GitHub, Google and Apple (for example through your browser, phone, email or app accounts), and the company behind any other AI assistant you connect, such as OpenAI (ChatGPT), Google (Gemini), xAI (Grok) or Meta (Muse). Each is governed by its own terms and privacy policy, between you and that company. GMS does not control them and is not responsible for what they do, how they handle your data, whether they are available, or any change they make that stops healthsync working.
+The Service works with services run by other companies, including Oura, Garmin, Dexcom, Abbott (FreeStyle Libre), Anthropic (Claude and the Anthropic API), Amazon Web Services, GitHub, Google and Apple (for example through your browser, phone, email or app accounts), and the company behind any other AI assistant you connect, such as OpenAI (ChatGPT), Google (Gemini), xAI (Grok) or Meta (Muse). Each is governed by its own terms and privacy policy, between you and that company. GMS does not control them and is not responsible for what they do, how they handle your data, whether they are available, or any change they make that stops healthsync working.
 
 Anything you send to an AI assistant through the healthsync connector, and anything it says back, is governed by your agreement with the company that runs that assistant and your account’s settings there. Meal descriptions and photos sent to Anthropic for meal help go under our agreement with Anthropic, as the Privacy Policy describes.
 

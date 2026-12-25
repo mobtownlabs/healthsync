@@ -1,6 +1,6 @@
 # healthsync
 
-A personal health data service. It pulls Oura, Garmin and Dexcom Stelo (CGM) data into
+A personal health data service. It pulls Oura, Garmin, Dexcom Stelo and FreeStyle Libre (CGM) data into
 Postgres on one small AWS instance, and exposes it to Claude through a private MCP connector.
 Anyone can create an account (email confirmed with a code), or be invited; sign-in is email and password or a passkey. Every user's data, tokens and Claude connection
 are keyed to their account. The data is personal health information, so treat it that way.
@@ -16,6 +16,7 @@ are keyed to their account. The data is personal health information, so treat it
   - `garmin.py`: Personal API key, exchanged for a 24 h bearer token.
   - `strava.py`: OAuth2 for people without Garmin (or as an extra). Refresh tokens rotate, so save before use. Activities only, with a field whitelist; disconnect deletes the rows. Brand assets in `web/static/strava/` are Strava's own.
   - `garmin_bp.py`: blood pressure (Index BPM) through the unofficial `garminconnect` library, the only Garmin source not on the official API. Tokens from `healthsync garmin-login` live in the token store as `garmin_connect` and are saved back after each refresh. Never store the Garmin password.
+  - `libre.py`: FreeStyle Libre glucose through LibreLinkUp, Abbott's unofficial caregiver API. The person shares with a LibreLinkUp account and signs in once; the password goes to Abbott and is never stored, only the ticket (token store `libre`, saved again when Abbott renews it). The account must follow exactly one person, checked at sign-in and every sync. `HEADERS` and `VERSION` hold what Abbott requires since October 2025. LibreLinkUp keeps 12 hours, so `healthsync sync-libre` runs every 5 minutes on `healthsync-libre.timer`, apart from `sync-all`. At most one reading per 4 minutes.
   - `clarity_csv.py`: CGM readings and events.
   - `clarity_pdf.py`: meal descriptions, which the CSV lacks.
   - `labs_csv.py`: lab results from a CSV.
@@ -30,10 +31,11 @@ are keyed to their account. The data is personal health information, so treat it
   - Raw provider JSON lives in `raw_records`.
   - Account tables: `users`, `invites`, `password_resets`, `passkeys` (public keys only).
   - Typed tables: `ai_usage` (Claude calls and tokens per person, day and task, never content; not in `run_sql`), `glucose_readings`, `health_events`, `hidden_meals`, `medication_doses`, `lab_results`, `blood_pressure`, `phone_samples` (Apple Health and Health Connect, from the app), `uploads`, `sync_state`, and the OAuth tables.
+- `src/healthsync/db/glucose.py`: `store_readings`, the one way imported glucose is stored (Clarity and Libre), under the dedupe rules.
 - `src/healthsync/db/dedupe.py`: the duplicate rules (events, doses, glucose, blood pressure, Garmin weigh-ins). Imports, the phone ingest, migration 0002 and `healthsync dedupe-report` all use it.
 - `src/healthsync/db/migrations/`: Alembic. `healthsync migrate` applies them; a pre-Alembic database is stamped at 0001 first.
 - `src/healthsync/uploads.py`: detects an upload's type from its content, and `handle_upload`, the one import path (type check, S3 archive, import, meal grouping, upload log) for the web Upload page and `POST /api/v1/uploads`.
-- `src/healthsync/connections.py`: Oura and Garmin connection status with lights, the Garmin key, the Garmin blood pressure sign-in steps and Oura sign-in for the web page and the API. An Oura sign-in started in the app keeps its state on the server (`oura_state` grant, tied to the user and app session). The callback never stores tokens for it, it hands the code back to the app, which finishes with `POST /api/v1/connections/oura/finish` and its own token, so a shared link cannot connect someone else's Oura account.
+- `src/healthsync/connections.py`: Oura and Garmin connection status with lights, the Garmin key, the Garmin blood pressure sign-in steps, the FreeStyle Libre sign-in and Oura sign-in for the web page and the API. Strava and Libre are `OPTIONAL`: unconnected, they stay out of the overall light. An Oura sign-in started in the app keeps its state on the server (`oura_state` grant, tied to the user and app session). The callback never stores tokens for it, it hands the code back to the app, which finishes with `POST /api/v1/connections/oura/finish` and its own token, so a shared link cannot connect someone else's Oura account.
 - `src/healthsync/charts.py`: chart specs for the web Charts tabs (Glucose, Meals, Body and fitness, Labs), built from `queries.py` on every page view. `web/static/charts.js` draws them as SVG with no dependencies; `charts.css` holds the light and dark palette.
 - `src/healthsync/labs.py`: lab results. Standard analyte names (`ANALYTES`, the one list everything uses), row checks, `add_results` for the `add_lab_results` MCP tool, and `guide()`, which renders `prompts/lab_extraction.md` for a CSV file or for the MCP tools.
 - `src/healthsync/lab_references.py`: guideline zones for the Labs charts (ADA, NCEP ATP III, NLA, ACG, KDIGO, AUA, Endocrine Society, NIH ODS, WHO, AHA/CDC), each with its source and URL. Charts shade a result only when its units match; sex-specific zones use the `SEX` setting. Entries marked "lab interval" are a reference lab's range where no association sets a threshold.
@@ -50,7 +52,7 @@ are keyed to their account. The data is personal health information, so treat it
 - `src/healthsync/meal_photo.py`: `POST /api/v1/meals/describe-photo`, a suggested meal description from a photo. The photo stays in memory (JSON base64, because form uploads spool to disk), is redrawn as a new JPEG so no metadata leaves, and is never stored or logged. At most 30 calls a day per person (`ai.LIMITS`). The app side is `apps/app/src/components/meals/MealPhoto.tsx` and `src/lib/mealPhoto.ts`.
 - `src/healthsync/meal_text.py`: reads meals and times from a sentence for the app's meal form. Claude gets only the words, and the dates are worked out here. `meal_photo.py` does the same for a photo. Both call Claude through `meal_ai.py`.
 - Nutrition estimates are kept food by food in `health_events.est_foods`, with their sums in the `est_` columns. `queries.meal_days` adds up each day on every read, so totals are never stored.
-- `src/healthsync/queries.py`: every read query. `home_highlights` builds the home page tiles (each measure's latest 7 days against the 4 weeks before, judged by direction or by distance to its healthy range); it is part of `dashboard`, which the website and the app share. The MCP tools, the web UI and the API all call it, so add new metrics here first. `dashboard()` is the home page's data. `SOURCE_PRIORITY` says which source wins a measure on a day (Oura, then Garmin, then the phone for sleep, HRV, resting heart rate and SpO2; Garmin, then the phone for steps, VO2 max and weight; Clarity, then the phone for glucose; cuff and manual, then the phone for blood pressure). The daily series pick one source per day with `_prefer` and tag rows with `source`.
+- `src/healthsync/queries.py`: every read query. `home_highlights` builds the home page tiles (each measure's latest 7 days against the 4 weeks before, judged by direction or by distance to its healthy range); it is part of `dashboard`, which the website and the app share. The MCP tools, the web UI and the API all call it, so add new metrics here first. `dashboard()` is the home page's data. `SOURCE_PRIORITY` says which source wins a measure on a day (Oura, then Garmin, then the phone for sleep, HRV, resting heart rate and SpO2; Garmin, then the phone for steps, VO2 max and weight; Clarity, then Libre, then the phone for glucose; cuff and manual, then the phone for blood pressure). The daily series pick one source per day with `_prefer` and tag rows with `source`.
 - `src/healthsync/mcp_server/`:
   - `app.py` holds the tools and the `/mcp-login` sign-in page, worded for the AI assistant that is asking (named from its return address) or for the app.
   - `passkey_login.py` is passkey sign-in on `/mcp-login` and the offer to add a passkey after a password sign-in. The offer keeps the signed-in person under a random single-use offer token, never under the request id in the URL.
@@ -73,7 +75,7 @@ are keyed to their account. The data is personal health information, so treat it
   - `fetch-env.sh` builds `.env` from SSM.
   - `remote-deploy.sh` runs on the instance during each deploy.
   - `backup.sh` dumps the database nightly to S3.
-  - Timers live in `systemd/`.
+  - Timers live in `systemd/`: the twice-daily sync, the 5-minute Libre sync and the nightly backup.
 - `infra/`: AWS CDK (TypeScript). It creates the VPC, instance, Elastic IP, S3 bucket, SSM parameters and the GitHub OIDC deploy role.
 - `.github/workflows/`:
   - `ci.yml` runs ruff, pytest, tsc and cdk synth. Its `browser` job runs `tests/browser`, passkeys in Chromium with its virtual authenticator against a whole server with made-up data, when the server, its pages or that test change. To run it locally, `pip install -r tests/browser/requirements.txt`, then `python -m playwright install chromium` (or set `PLAYWRIGHT_BROWSERS_PATH` to a folder that already holds Chromium), then `pytest tests/browser -q`. The normal suite skips it when Playwright is not installed.

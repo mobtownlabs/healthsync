@@ -32,7 +32,7 @@ def _source_done(session: Session) -> bool:
     except Exception:  # the token store can fail (throttled, offline); read as not connected
         log.warning("setup: could not read connections, counting none as connected")
         connected = {}
-    if any(connected.get(k) for k in ("oura", "garmin", "strava")):
+    if any(connected.get(k) for k in ("oura", "garmin", "strava", "libre")):
         return True
     return session.scalar(select(Upload.id).where(Upload.kind.in_(CLARITY_KINDS), Upload.status == "ok").limit(1)) is not None
 
