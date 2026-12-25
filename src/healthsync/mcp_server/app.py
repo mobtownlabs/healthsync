@@ -27,6 +27,8 @@ from healthsync.security import client_ip, throttle
 from healthsync.vitals import BPReading
 
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+MAX_ID = 2**31 - 1  # Postgres refuses a larger integer
+NO_SUCH_MEAL = "No such meal. Look up its id with meal_responses, with without_glucose true."
 
 
 def instructions(settings=None) -> str:
@@ -46,7 +48,7 @@ or a cuff not synced automatically) go to add_blood_pressure. To prepare for a d
 clinician without diagnosing. To make a PDF report to bring along, call make_visit_report. For "when is my next dose?" or "how long since my last dose?", call
 dose_schedule: it gives each scheduled drug's last dose, next due time (in the user's time zone) and
 whether it is due or overdue. When the user says what they ate, or shares a photo of a meal, and wants it
-logged, call log_meal. This is personal health information, not for sharing."""
+logged, call log_meal. To correct or remove a logged meal, call change_meal or delete_meal. This is personal health information, not for sharing."""
 
 
 def _d(value: str | None, default: date) -> date:
@@ -313,14 +315,60 @@ data-verify-url="{html.escape(passkey_login.url(request_id, 'verify'))}" hidden>
         from a label. Do not estimate it, because healthsync estimates nutrition itself.
         Log everything from one sitting as one meal. If a meal was already logged within 2 minutes, nothing
         is added and the result has duplicate=true with that meal; tell the user rather than retrying. A
-        meal that also came from Dexcom Clarity is kept as one. Meals are changed or deleted on the
-        healthsync website or app. Tell the user what `message` says."""
+        meal that also came from Dexcom Clarity is kept as one. To correct a meal already logged, use
+        change_meal with its id rather than logging it again. Tell the user what `message` says."""
         from healthsync import meals
 
         try:
             return meals.log_and_group(description, datetime.fromisoformat(when) if when else None, carbs_g, "mcp")
         except ValueError as exc:
             return {"logged": False, "error": str(exc)}
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True))
+    def change_meal(meal_id: int, description: str | None = None, when: str | None = None,
+                    carbs_g: float | None = None, clear_carbs: bool = False) -> dict:
+        """Correct a meal logged in healthsync. Send only what changes; everything left out stays as it is.
+        `meal_id` is the `id` in log_meal's `meal`, or in meal_responses (with without_glucose true, so
+        that recent meals are included). `description` replaces the whole description, so name every food of the
+        meal, not only the corrected one; its nutrition is then estimated again. `when` is ISO local time in
+        the user's time zone. `carbs_g` is only for a count the user gives or reads from a label, and
+        clear_carbs removes that count. Meals imported from Dexcom Clarity cannot be changed. If it is unclear
+        which meal the user means, ask. Tell the user what `message` says, or the `error`."""
+        from healthsync import meals
+
+        if clear_carbs and carbs_g is not None:
+            return {"changed": False, "error": "Send carbs_g or clear_carbs, not both."}
+        fields = {k: v for k, v in (("description", description), ("carbs_g", carbs_g)) if v is not None}
+        if clear_carbs:
+            fields["carbs_g"] = None
+        if when:
+            try:
+                fields["when"] = datetime.fromisoformat(when)
+            except ValueError:
+                return {"changed": False, "error": "Send when as an ISO time, e.g. 2026-12-05T12:30."}
+        if not fields:
+            return {"changed": False, "error": "Say what to change, the description, when or the carbs."}
+        try:
+            done = meals.change_and_tell(meal_id, **fields) if 0 < meal_id <= MAX_ID else None
+        except meals.MealError as exc:
+            return {"changed": False, "error": str(exc)}
+        return done or {"changed": False, "error": NO_SUCH_MEAL}
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True))
+    def delete_meal(meal_id: int) -> dict:
+        """Delete a meal logged in healthsync, for good. Use it only when the user asks to delete a meal, and
+        confirm which one first, by its description and time. To correct a meal, use change_meal instead.
+        `meal_id` is the `id` in log_meal's `meal`, or in meal_responses (with without_glucose true, so
+        that recent meals are included). Meals imported from Dexcom Clarity cannot be deleted. Tell the user what
+        `message` says, or the `error`."""
+        from healthsync import meals
+
+        try:
+            with session_scope() as s:
+                message = meals.delete(s, meal_id) if 0 < meal_id <= MAX_ID else None
+        except meals.MealError as exc:
+            return {"deleted": False, "error": str(exc)}
+        return {"deleted": True, "message": message} if message else {"deleted": False, "error": NO_SUCH_MEAL}
 
     @server.tool(annotations=READ)
     def lab_results(analyte: str | None = None) -> list[dict]:

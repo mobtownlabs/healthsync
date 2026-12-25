@@ -138,6 +138,16 @@ def test_tags_groups_and_nutrition_are_filled_with_a_key(db, monkeypatch):
     assert len(both.made) == 1 and moved["food_tags"] == ["soup"]
     meals.change_and_group(r["meal"]["id"], description="Tomato soup")
     assert len(both.made) == 2
+    told = meals.change_and_tell(r["meal"]["id"], description="Bean soup")
+    assert len(both.made) == 3 and told["changed"] and told["meal"]["description"] == "Bean soup"
+    assert told["message"].startswith("Meal changed. It is saved as Bean soup, ")
+    assert "Estimate: 500 calories" in told["message"] and "Total for Sep 07, 1 meal: 500 calories" in told["message"]
+    assert told["day"]["kcal"] == 500
+
+
+def test_a_changed_meal_says_when_there_is_no_estimate(db):
+    r = meals.change_and_tell(log("Oatmeal")["meal"]["id"], description="Cortado")
+    assert "worked out when meal help is available" in r["message"] and "Estimate" not in r["message"]
 
 
 def test_only_the_newest_pending_meals_are_sent(db):
@@ -193,6 +203,7 @@ def test_another_users_meals_are_untouchable(db):
     other = accounts.create("sam@example.com", "sam's long test password", name="Sam Example")
     with tenancy.as_user(other.id):
         assert meals.change_and_group(mine, description="Hacked") is None
+        assert meals.change_and_tell(mine, description="Hacked") is None
         with session_scope() as s:
             assert meals.delete(s, mine) is None
         import_csv((0, 99))  # their import never joins my meal

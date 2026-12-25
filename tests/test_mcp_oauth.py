@@ -171,7 +171,28 @@ def test_full_flow_and_tool_call(client, monkeypatch):
     assert meal["logged"] and meal["meal"]["description"] == "Lentil soup" and meal["meal"]["source"] == "mcp"
     assert json.loads(tool("log_meal", {"description": "Lentil soup", "when": "2026-12-01T12:31"}))["duplicate"]
     assert "Describe" in json.loads(tool("log_meal", {"description": " "}))["error"]
+
+    meal_id = meal["meal"]["id"]
+    changed = json.loads(tool("change_meal", {"meal_id": meal_id, "carbs_g": 30}))
+    assert changed["changed"] and changed["meal"]["carbs_g"] == 30 and changed["meal"]["description"] == "Lentil soup"
+    changed = json.loads(tool("change_meal", {"meal_id": meal_id, "when": "2026-12-01T13:00"}))
+    assert changed["meal"]["ts"] == "2026-12-01T13:00" and changed["meal"]["carbs_g"] == 30
+    changed = json.loads(tool("change_meal", {"meal_id": meal_id, "clear_carbs": True}))
+    assert changed["meal"]["carbs_g"] is None
+    for bad, why in [({}, "Say what to change"), ({"carbs_g": 5, "clear_carbs": True}, "not both"),
+                     ({"description": " "}, "Describe"), ({"when": "yesterday"}, "ISO")]:
+        refused = json.loads(tool("change_meal", {"meal_id": meal_id, **bad}))
+        assert refused["changed"] is False and why in refused["error"]
+    for missing in (999999, 10**12, -1):
+        assert json.loads(tool("change_meal", {"meal_id": missing, "description": "x"}))["error"].startswith("No such meal")
+        assert json.loads(tool("delete_meal", {"meal_id": missing}))["error"].startswith("No such meal")
+    extra = json.loads(tool("log_meal", {"description": "Pear", "when": "2026-12-01T16:00"}))["meal"]["id"]
+    gone = json.loads(tool("delete_meal", {"meal_id": extra}))
+    assert gone == {"deleted": True, "message": "Meal deleted."}
+    assert json.loads(tool("delete_meal", {"meal_id": extra}))["deleted"] is False
+
     span = {"start": "2026-12-01", "end": "2026-12-01"}
+    assert "Pear" not in tool("meal_responses", {**span, "without_glucose": True})
     assert "Lentil" not in tool("meal_responses", span)
     assert "Lentil soup" in tool("meal_responses", {**span, "without_glucose": True, "sort": "rise"})
     tools = client.post("/mcp", headers=h, json={"jsonrpc": "2.0", "id": 99, "method": "tools/list", "params": {}}).text
@@ -179,6 +200,9 @@ def test_full_flow_and_tool_call(client, monkeypatch):
     log_meal, log_dose = (next(t for t in listed["result"]["tools"] if t["name"] == n) for n in ("log_meal", "log_dose"))
     assert log_meal["annotations"] == log_dose["annotations"]
     assert "photo" in log_meal["description"] and "never receives or stores" in log_meal["description"]
+    assert "change_meal" in log_meal["description"] and "website or app" not in log_meal["description"]
+    change_meal, delete_meal = (next(t for t in listed["result"]["tools"] if t["name"] == n) for n in ("change_meal", "delete_meal"))
+    assert all(t["annotations"]["destructiveHint"] and not t["annotations"]["readOnlyHint"] for t in (change_meal, delete_meal))
 
 
 def test_readonly_sql_guard(db):

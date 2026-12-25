@@ -22,7 +22,7 @@ Claude starts by reading your profile (age, sex, time zone and medications), so 
 
 ## The tools
 
-Read-only tools are marked so Claude can use them without asking each time. Tools that add data say so.
+Read-only tools are marked so Claude can use them without asking each time. Tools that add, change or delete data say so.
 
 | Tool | What it does |
 |---|---|
@@ -49,6 +49,8 @@ Read-only tools are marked so Claude can use them without asking each time. Tool
 | `run_sql` | A read-only SQL query over your own data, for questions no other tool answers |
 | `log_dose` | Adds a dose (adds data) |
 | `log_meal` | Adds a meal from what you tell Claude, or from its description of a photo you share. The photo itself is never sent to healthsync or stored (adds data) |
+| `change_meal` | Corrects the description, time or carbs of a meal logged in healthsync, and estimates it again when the description changes (changes data) |
+| `delete_meal` | Deletes a meal logged in healthsync, after checking with you which one (deletes data) |
 | `add_blood_pressure` | Adds blood pressure readings (adds data) |
 | `lab_import_guide` | How to turn lab reports into rows for `add_lab_results` |
 | `add_lab_results` | Adds lab results, with a dry run to preview first (adds data) |
