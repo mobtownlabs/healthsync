@@ -1,0 +1,1 @@
+Connect a FreeStyle Libre 2 or 3 through LibreLinkUp, and your glucose comes in every 5 minutes. Find it in Connections, with the setup steps.
