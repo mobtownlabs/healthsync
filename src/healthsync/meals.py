@@ -438,17 +438,35 @@ def _estimate_words(meal: dict, day: dict) -> str:
             + (f" The total leaves out {count(missing, 'meal')} with no estimate." if missing else ""))
 
 
-def change_and_group(meal_id: int, **fields) -> dict | None:
-    """change, then new food tags and nutrition when the description or carbs changed. Approved `foods`
-    are kept as they are, so only tags are worked out."""
+def _change_and_group(meal_id: int, **fields) -> tuple[dict, str] | None:
+    """The changed meal, and a sentence when its foods and nutrition could not be worked out."""
     with session_scope() as s:
         meal = change(s, meal_id, **fields)
         if meal is None:
             return None
         stale = meal.est_kcal is None or meal.food_tags is None
-    if stale:
-        _group()
-    return _read(meal_id)
+    problem = _group() if stale else ""
+    return _read(meal_id), problem
+
+
+def change_and_group(meal_id: int, **fields) -> dict | None:
+    """change, then new food tags and nutrition when the description or carbs changed. Approved `foods`
+    are kept as they are, so only tags are worked out."""
+    done = _change_and_group(meal_id, **fields)
+    return done and done[0]
+
+
+def change_and_tell(meal_id: int, **fields) -> dict | None:
+    """change_and_group for an AI assistant, answered as log_and_group is: a message with the new estimate
+    and the totals of the meal's day."""
+    done = _change_and_group(meal_id, **fields)
+    if done is None:
+        return None
+    meal, problem = done
+    ts = datetime.fromisoformat(meal["ts"])
+    day = _day(ts)
+    message = f"Meal changed. It is saved as {meal['description'] or 'a meal without a description'}, {_clock(ts)}."
+    return {"changed": True, "message": message + problem + _estimate_words(meal, day), "meal": meal, "day": day}
 
 
 def recent(session: Session, days: int = 30, limit: int = 20) -> list[dict]:
