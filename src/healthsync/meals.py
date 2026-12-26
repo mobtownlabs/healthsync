@@ -100,15 +100,21 @@ def _description(value: str | None) -> str:
     return text
 
 
+CLOCK_SLACK = timedelta(minutes=10)  # for a phone whose clock is a little fast
+
+
 def _when(value: datetime | None) -> datetime:
+    """The meal's time on the profile's clock. A time still to come is refused, because it is nearly always
+    PM picked for AM, and charts end now, so the meal would seem lost. The app sends the phone's zone, so
+    a phone where it is already tomorrow is not refused."""
     from healthsync import timefmt
 
     now = timefmt.now_local().replace(tzinfo=None)
     ts = value or now
     if ts.tzinfo is not None:
         ts = ts.astimezone(timefmt.tz()).replace(tzinfo=None)
-    if ts > now + timedelta(days=1):  # a day of slack for a phone in another time zone
-        raise MealError("That time is in the future.")
+    if ts > now + CLOCK_SLACK:
+        raise MealError(f"{ts:%b %-d at %-I:%M %p} is still to come. Check the day, and AM or PM.")
     if ts.year < 2000:
         raise MealError("Check the year of the meal.")
     return ts.replace(second=0, microsecond=0)
