@@ -77,6 +77,21 @@ appId: ai.greenmountainsystems.healthsync
 - assertNotVisible: 'made up test passphrase'
 - runFlow: keyboard-away.yaml
 - tapOn: 'Confirm with your password'
+# iOS may offer to save the password, in a box over the page (run 51983514988, attempt 2). Maestro sees
+# neither the box nor the page under it, so Not Now is tapped by its place on this simulator when the
+# page's answer does not show. The answer must still show afterwards.
+- extendedWaitUntil:
+    visible: 'Thanks\. You can change your passkeys for the next 10 minutes\.'
+    timeout: 15000
+    optional: true
+- runFlow:
+    when:
+      notVisible: 'Thanks\. You can change your passkeys for the next 10 minutes\.'
+    commands:
+      - takeScreenshot: pk-03-save-password
+      - tapOn:
+          point: '32%,63%'
+      - waitForAnimationToEnd
 - extendedWaitUntil:
     visible: 'Thanks\. You can change your passkeys for the next 10 minutes\.'
     timeout: 30000

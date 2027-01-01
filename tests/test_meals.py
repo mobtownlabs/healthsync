@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import func, select
@@ -84,7 +85,7 @@ def test_a_time_with_an_offset_becomes_local(db):
     [
         ("   ", NOON, None, "Describe"),
         ("x" * 501, NOON, None, "500"),
-        ("Soup", datetime.now() + timedelta(days=3), None, "future"),
+        ("Soup", datetime.now() + timedelta(days=3), None, "still to come"),
         ("Soup", datetime(26, 9, 7), None, "year"),
         ("Soup", NOON, -1, "Carbs"),
         ("Soup", NOON, 501, "Carbs"),
@@ -95,6 +96,24 @@ def test_refused_meals(db, text, ts, carbs, why):
     with pytest.raises(meals.MealError, match=why):
         log(text, ts, carbs)
     assert rows() == []
+
+
+def test_a_time_still_to_come_is_refused(db, monkeypatch):
+    """10:14 PM picked for a breakfast at 10:14 AM. The chart ends now, so the meal would seem lost."""
+    set_profile(timezone="America/New_York")
+    now = datetime(2026, 9, 7, 16, 18, tzinfo=timezone.utc)  # 12:18 PM for the person
+    monkeypatch.setattr("healthsync.timefmt.now_local", lambda: now.astimezone(ZoneInfo("America/New_York")))
+    with pytest.raises(meals.MealError, match="still to come. Check the day, and AM or PM"):
+        log("Eggs", datetime(2026, 9, 7, 22, 14))
+    assert rows() == []
+    meal = log("Eggs", datetime(2026, 9, 7, 10, 14))["meal"]["id"]
+    with pytest.raises(meals.MealError, match="AM or PM"):
+        meals.change_and_group(meal, when=datetime(2026, 9, 7, 22, 14))
+    assert rows()[0]["ts"] == datetime(2026, 9, 7, 10, 14)
+    # A clock a few minutes fast is fine, and so is a phone in a zone where it is already tomorrow.
+    assert log("Apple", datetime(2026, 9, 7, 12, 27))["logged"]
+    tokyo = datetime(2026, 9, 8, 1, 10, tzinfo=ZoneInfo("Asia/Tokyo"))
+    assert log("Rice", tokyo)["meal"]["ts"] == "2026-09-07T12:10"
 
 
 def test_logging_twice_within_two_minutes_is_one_meal(db):

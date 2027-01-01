@@ -7,11 +7,12 @@ import type { Timeline, TimelinePoint, TimelineSteps } from '@/api/types';
 import { Legend, type LegendItem } from '@/charts/Legend';
 import { TEXT_SIZE, useChartPalette, useChartTextSize, type ChartPalette } from '@/charts/palette';
 import { Plot, type Pointer, type Tip } from '@/charts/Plot';
-import { DAY_MS, dayLabel, fitText, textWidth, thinTicks, toBaseline } from '@/charts/scale';
+import { DAY_MS, dayLabel, textWidth, thinTicks, toBaseline } from '@/charts/scale';
 import { AppText } from '@/components/ui';
 import { space } from '@/theme';
 
 import { clock, parseLocal, timeTicks } from './format';
+import { placeMealLabels } from './mealLabels';
 import { useTimeGestures } from './useTimeGestures';
 import type { Win } from './window';
 
@@ -386,13 +387,11 @@ function GlucosePanel({
     );
   }
 
-  // Meal names beside their markers, only where the next marker leaves room.
-  const mealXs = meals.map((m) => sx(m.ms));
-  const mealLabel = (m: (typeof meals)[number], i: number) => {
-    const room = (i + 1 < mealXs.length ? mealXs[i + 1]! : f.left + f.plotW) - mealXs[i]! - 14;
-    if (!m.description || room < textWidth('Lunch', f.size)) return null;
-    return fitText(m.description, Math.min(room, 140), f.size);
-  };
+  const mealLabels = placeMealLabels(
+    meals.map((m) => ({ x: sx(m.ms), name: m.description })),
+    { left: f.left, right: f.left + f.plotW },
+    f.size,
+  );
 
   return (
     <View>
@@ -438,7 +437,7 @@ function GlucosePanel({
         <YGrid f={f} ticks={ticks} sy={sy} palette={palette} />
         <SvgText
           x={f.left + f.plotW - 4}
-          y={sy(IN_RANGE.lo) - 4}
+          y={sy(IN_RANGE.hi) + f.size}
           fontSize={f.size}
           fill={palette.textSecondary}
           textAnchor="end"
@@ -455,7 +454,7 @@ function GlucosePanel({
         />
         {meals.map((m, i) => {
           const x = sx(m.ms);
-          const label = mealLabel(m, i);
+          const label = mealLabels[i];
           const chosen = m.id === selectedMeal;
           return (
             <G key={m.id}>
@@ -477,8 +476,14 @@ function GlucosePanel({
                 strokeWidth={2}
               />
               {label ? (
-                <SvgText x={x + 8} y={bottom - 6} fontSize={f.size} fill={palette.textSecondary}>
-                  {label}
+                <SvgText
+                  x={label.x}
+                  y={bottom - 6 - label.row * (f.size + 3)}
+                  fontSize={f.size}
+                  fill={palette.textSecondary}
+                  textAnchor={label.anchor}
+                >
+                  {label.text}
                 </SvgText>
               ) : null}
             </G>

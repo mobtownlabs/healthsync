@@ -119,8 +119,21 @@ appId: ai.greenmountainsystems.healthsync
     visible: 'Turn On All.*'
     timeout: 60000
 - takeScreenshot: health-sheet
-- tapOn: 'Turn On All.*'
-- tapOn: 'Allow'
+# A tap while the sheet is still settling can be lost, which leaves every type off and Allow grey (run
+# 51983514988, attempt 1). Allow works only once the types are on, so that is what says the tap took.
+- waitForAnimationToEnd
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn: 'Turn On All.*'
+      - extendedWaitUntil:
+          visible:
+            text: 'Allow'
+            enabled: true
+          timeout: 10000
+- tapOn:
+    text: 'Allow'
+    enabled: true
 # The simulator's Health store is empty, so the first sync sends one empty batch and reports it.
 - extendedWaitUntil:
     visible: "Last sync .* new\\..*"
