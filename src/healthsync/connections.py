@@ -33,7 +33,9 @@ LIBRE_DISCONNECTED = "Libre disconnected. Readings already in healthsync stay."
 LIBRE_STEPS = [
     "Install LibreLinkUp from the App Store or Google Play. It is Abbott's app for caregivers, separate from the "
     "Libre app that reads your sensor.",
-    "In LibreLinkUp, create an account. It can use a different email from your Libre app.",
+    "In LibreLinkUp, create a new account with an email you do not use for the Libre app or LibreView. If it says "
+    "the email already has an account, use another email. Do not reset the password there, because that can change "
+    "the password of your Libre app and LibreView too.",
     "In the Libre app, open the menu, then Connected Apps (Share in some countries), then LibreLinkUp, and tap Add "
     "Connection. Enter the LibreLinkUp account's email and tap Add.",
     "Open LibreLinkUp, accept the invitation, and accept Abbott's terms if it asks. Your glucose should show there.",
@@ -47,6 +49,8 @@ LIBRE_NOTES = [
     "LibreLinkUp keeps only 12 hours, so readings start from when you connect.",
     "If you change the LibreLinkUp password, or LibreLinkUp asks you to accept new terms, sign in here again.",
     "Your password goes to Abbott once and is never stored.",
+    "When you are done, check that you can still sign in at libreview.com with your main account. If you cannot, "
+    "reset that password at libreview.com, then update it in any app or assistant that saved it.",
 ]
 OURA_CONNECTED = ("Oura connected. Your last 90 days are syncing now, which takes a few minutes. After that, new "
                   "data comes in twice a day.")
