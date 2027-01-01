@@ -286,3 +286,16 @@ def test_network_error_is_busy(abbott):
     with pytest.raises(libre.LibreBusy):
         with session_scope() as s:
             libre.sync(s, user_token_store(), transport=httpx.MockTransport(down))
+
+
+def test_the_guide_keeps_the_two_abbott_accounts_apart():
+    """An existing LibreView account also signs in to LibreLinkUp, so resetting its password there can lock
+    the person out of their main account. The guide and the docs both have to say so."""
+    from pathlib import Path
+
+    from healthsync import connections
+
+    docs = (Path(__file__).parents[1] / "docs/getting-started.md").read_text()
+    assert "Do not reset the password there" in connections.LIBRE_STEPS[1]
+    assert "libreview.com" in connections.LIBRE_NOTES[-1]
+    assert connections.LIBRE_STEPS[1] in docs and connections.LIBRE_NOTES[-1] in docs
